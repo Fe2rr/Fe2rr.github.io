@@ -17,6 +17,7 @@ export const COMMUNITY_API_BASE = resolveCommunityApiBase();
 export const RATINGS_API_BASE = `${COMMUNITY_API_BASE}/ratings`;
 // Read authoritative aggregates directly; voting writes still use the existing Worker route.
 export const RATINGS_READ_API_URL = "https://gsksanvcdbdoevairzpj.supabase.co/functions/v1/ratings";
+export const LOOKUP_METADATA_API_URL = "https://gsksanvcdbdoevairzpj.supabase.co/functions/v1/lookup-metadata";
 export const POPULARITY_API_BASE = `${COMMUNITY_API_BASE}/popularity`;
 // Compatibility reads are cached at Cloudflare; community writes are forwarded to Supabase.
 export const COMPATIBILITY_API_URL = `${COMMUNITY_API_BASE}/compatibility`;

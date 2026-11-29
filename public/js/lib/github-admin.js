@@ -13,6 +13,7 @@ import {
     parseGithubRepo,
     parseGitlabProject,
 } from "./source-parsers.js";
+import { LOOKUP_METADATA_API_URL } from "./config.js";
 
 const LEGACY_PAT_SESSION_KEY = "napl_github_pat_v1";
 const VAULT_STORAGE_KEY = "napl_github_vault_v1";
@@ -961,6 +962,18 @@ function isLocalPreviewOrigin() {
     }
 }
 
+const lookupResultCache = new Map();
+const LOOKUP_CACHE_MAX = 48;
+
+function setCachedLookupResult(key, data) {
+    if (!key || !data) return;
+    if (lookupResultCache.size >= LOOKUP_CACHE_MAX) {
+        const oldestKey = lookupResultCache.keys().next().value;
+        if (oldestKey) lookupResultCache.delete(oldestKey);
+    }
+    lookupResultCache.set(key, data);
+}
+
 async function tryLocalLookup(mode, url) {
     if (!isLocalPreviewOrigin()) return null;
     try {
@@ -986,6 +999,47 @@ async function tryLocalLookup(mode, url) {
             return null;
         }
         return payload.data;
+    } catch (error) {
+        if (error?.fromLookupApi) throw error;
+        return null;
+    }
+}
+
+async function tryEdgeLookup(mode, url, pat) {
+    if (!LOOKUP_METADATA_API_URL || !pat) return null;
+    try {
+        const res = await fetch(LOOKUP_METADATA_API_URL, {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json",
+                Accept: "application/json",
+                Authorization: `Bearer ${pat}`,
+            },
+            body: JSON.stringify({ mode, url }),
+            cache: "no-store",
+            signal: AbortSignal.timeout(9000),
+        });
+        if (
+            res.status === 401 ||
+            res.status === 404 ||
+            res.status === 405 ||
+            res.status === 501 ||
+            res.status === 502 ||
+            res.status === 503 ||
+            res.status === 504
+        ) {
+            return null;
+        }
+        const payload = await res.json().catch(() => null);
+        if (!res.ok || !payload?.ok) {
+            if ((res.status === 400 || res.status === 422) && payload?.error) {
+                const err = new Error(payload.error);
+                err.fromLookupApi = true;
+                throw err;
+            }
+            return null;
+        }
+        return payload.data || null;
     } catch (error) {
         if (error?.fromLookupApi) throw error;
         return null;
@@ -1258,17 +1312,26 @@ export async function runGithubLookup(mode, url, options = {}) {
     const cleanUrl = String(url || "").trim();
     const cfg = { ...getSessionConfig(), ...options.configOverrides };
     const pat = options.pat || getStoredGithubPat();
+    const cacheKey = cleanMode !== "optimize_cover" ? `${cleanMode}|${cleanUrl}` : "";
+
+    if (cacheKey && lookupResultCache.has(cacheKey)) {
+        return lookupResultCache.get(cacheKey);
+    }
 
     if (cleanMode === "port_source" || cleanMode === "source") {
         if (parseGithubRepo(cleanUrl)) {
             try {
-                return await inspectGithubRepoDirect(cleanUrl, pat);
+                const res = await inspectGithubRepoDirect(cleanUrl, pat);
+                setCachedLookupResult(cacheKey, res);
+                return res;
             } catch {
                 // Fall back to local endpoint or GitHub Actions
             }
         } else if (parseGitlabProject(cleanUrl)) {
             try {
-                return await inspectGitlabProjectDirect(cleanUrl);
+                const res = await inspectGitlabProjectDirect(cleanUrl);
+                setCachedLookupResult(cacheKey, res);
+                return res;
             } catch {
                 // Fall back to local endpoint or GitHub Actions
             }
@@ -1277,7 +1340,16 @@ export async function runGithubLookup(mode, url, options = {}) {
 
     if (cleanMode !== "optimize_cover") {
         const localData = await tryLocalLookup(cleanMode, cleanUrl);
-        if (localData) return localData;
+        if (localData) {
+            setCachedLookupResult(cacheKey, localData);
+            return localData;
+        }
+
+        const edgeData = await tryEdgeLookup(cleanMode, cleanUrl, pat);
+        if (edgeData) {
+            setCachedLookupResult(cacheKey, edgeData);
+            return edgeData;
+        }
     }
 
     const requestId = `req_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
@@ -1291,11 +1363,13 @@ export async function runGithubLookup(mode, url, options = {}) {
         { pat, configOverrides: cfg }
     );
 
-    return waitForLookupResultFile(cfg, requestId, dispatchedAt, {
+    const result = await waitForLookupResultFile(cfg, requestId, dispatchedAt, {
         pat,
         timeoutMs: options.timeoutMs || 180_000,
         pollIntervalMs: options.pollIntervalMs || 1000,
     });
+    setCachedLookupResult(cacheKey, result);
+    return result;
 }
 
 export async function triggerCatalogSync({
@@ -1406,6 +1480,20 @@ export async function updateCommunityLinkReportStatus(
         updatedAt: nextDoc.updatedAt,
         reports: updatedReports,
     };
+}
+
+export async function readPendingLinkReports({ pat, configOverrides = {} } = {}) {
+    const token = pat || getStoredGithubPat();
+    if (!token) return [];
+    const reportsRes = await readRepoJsonFile("private/link-reports.json", {
+        pat: token,
+        configOverrides,
+        optional: true,
+    });
+    const list = Array.isArray(reportsRes?.data?.reports) ? reportsRes.data.reports : [];
+    return list
+        .map((item) => normalizeLinkReportEntry(item))
+        .filter((item) => item.status !== "resolved");
 }
 
 export async function fetchCommunityAdminDashboard({ pat, configOverrides = {} } = {}) {

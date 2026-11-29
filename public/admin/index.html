@@ -67,6 +67,8 @@
       <div class="brand">NAPL <span>ADMIN</span></div>
       <div id="connection-state" class="topbar-state">Conectando…</div>
       <div class="topbar-actions">
+        <button id="publish-button" type="button" class="button primary" disabled>Publicar</button>
+        <button id="discard-draft-button" type="button" class="button quiet small" hidden>Descartar</button>
         <button id="sync-button" class="button secondary">Sincronizar fuentes</button>
         <button id="import-button" class="button secondary">Importar CSV</button>
         <button id="community-button" class="button secondary">Comunidad y reportes</button>
@@ -81,7 +83,7 @@
           <button id="new-game" class="button primary">+ Juego</button>
         </div>
         <input id="search" class="search-input" type="search" placeholder="Buscar juego, consola o port…">
-        <div id="sync-filter" class="sync-filter-buttons" role="group" aria-label="Filtrar juegos"><button type="button" class="sync-filter-button active" data-sync-filter="all">Todos</button><button type="button" class="sync-filter-button" data-sync-filter="synced">Sync</button><button type="button" class="sync-filter-button" data-sync-filter="unsynced">No sync</button></div>
+        <div id="sync-filter" class="sync-filter-buttons" role="group" aria-label="Filtrar juegos"><button type="button" class="sync-filter-button active" data-sync-filter="all">Todos</button><button type="button" class="sync-filter-button" data-sync-filter="synced">Sync</button><button type="button" class="sync-filter-button" data-sync-filter="unsynced">No sync</button><button type="button" class="sync-filter-button" data-sync-filter="alerts">Alertas <span id="alerts-filter-count" class="sync-filter-count" hidden>0</span></button></div>
         <div id="game-list" class="platform-list"></div>
       </aside>
       <section class="editor">
@@ -91,6 +93,7 @@
             <div><small class="editor-eyebrow">CATÁLOGO / EDICIÓN</small><h1 id="editor-title">Juego</h1></div>
             <button id="delete-game" type="button" class="button danger">Eliminar juego</button>
           </div>
+          <div id="editor-alerts" class="editor-alerts" hidden></div>
           <section class="section game-main-section">
             <h2>Juego</h2>
             <div class="autofill-box">
@@ -116,8 +119,8 @@
             <div id="ports-list" class="admin-port-grid"></div>
           </section>
           <div class="editor-footer">
-            <span id="save-hint">Los cambios se guardan en NAPL-Data.</span>
-            <button id="save-game" type="submit" class="button primary">Guardar y publicar</button>
+            <span id="save-hint">Guardá tus cambios localmente y usá Publicar arriba para subirlos.</span>
+            <button id="save-game" type="submit" class="button primary">Guardar localmente</button>
           </div>
         </form>
       </section>
