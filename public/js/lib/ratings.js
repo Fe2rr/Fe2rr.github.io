@@ -6,6 +6,7 @@
 
 import {
     RATINGS_API_BASE,
+    RATINGS_READ_API_URL,
     RATING_TOKEN_STORAGE_KEY,
 } from "./config.js";
 import { loadCommunitySummary } from "./community-summary.js";
@@ -173,6 +174,24 @@ async function loadMyVotes(portId) {
 export async function loadPortRatings(fresh = false) {
     if (!fresh && ratingsCache) return ratingsCache;
 
+    // One authoritative read per page session keeps aggregates current after reloads.
+    try {
+        const response = await fetch(RATINGS_READ_API_URL, {
+            method: "GET",
+            headers: { Accept: "application/json" },
+            cache: "no-store",
+        });
+        if (!response.ok) throw new Error(`Ratings read failed (HTTP ${response.status}).`);
+        const payload = await response.json();
+        if (!payload || !Array.isArray(payload.ports)) {
+            throw new Error("The ratings server returned an invalid public summary.");
+        }
+        ratingsCache = normalizeRatingsPayload(payload);
+        return ratingsCache;
+    } catch (error) {
+        console.warn("NAPL: live ratings unavailable; using the last static snapshot.", error);
+    }
+
     try {
         const summary = await loadCommunitySummary();
         if (summary?.ratings && Array.isArray(summary.ratings.ports)) {
@@ -183,8 +202,6 @@ export async function loadPortRatings(fresh = false) {
         console.warn("NAPL: could not load the static ratings summary.", error);
     }
 
-    // Ratings are published statically by GitHub Actions. Do not fall back to a
-    // full database read when the snapshot is unavailable.
     ratingsCache = ratingsCache || {};
     return ratingsCache;
 }
