@@ -4,6 +4,7 @@
 
 import {
     normalizeText,
+    normalizeSearchText,
     normalizePlatformLabel,
     normalizeDeveloperName,
     normalizeYearValue,
@@ -225,8 +226,15 @@ export function createCategoryController(state, options = {}) {
             }
         }
 
-        if (query && !normalizeText(game.name).includes(query)) {
-            return false;
+        if (query) {
+            const searchKey = normalizeSearchText(query);
+            if (searchKey) {
+                if (!normalizeSearchText(game.name).includes(searchKey)) {
+                    return false;
+                }
+            } else if (!normalizeText(game.name).includes(normalizeText(query))) {
+                return false;
+            }
         }
 
         return true;
@@ -749,8 +757,10 @@ export function createCategoryController(state, options = {}) {
         syncFilterControls();
     }
 
-    function resetCategoryControls(defaultSort = "added") {
-        if (categorySearchInput) categorySearchInput.value = "";
+    function resetCategoryControls(defaultSort = "added", initialQuery = "") {
+        if (categorySearchInput) {
+            categorySearchInput.value = String(initialQuery || "");
+        }
         activePickerKey = "";
         state.selectedCategorySort = defaultSort;
         state.categorySortDescending = false;
@@ -885,6 +895,10 @@ export function createCategoryController(state, options = {}) {
         }
         if (state.selectedDeveloper) {
             returnParams.set("dev", state.selectedDeveloper);
+        }
+        const searchQ = String(categorySearchInput?.value || "").trim();
+        if (searchQ) {
+            returnParams.set("q", searchQ);
         }
 
         const qs = returnParams.toString();
@@ -1074,7 +1088,10 @@ export function createCategoryController(state, options = {}) {
         visibleLimit = PAGE_SIZE;
         syncFilterControls();
         onViewStateChange?.();
-        const query = normalizeText(categorySearchInput?.value || "");
+        const rawQuery = String(categorySearchInput?.value || "").trim();
+        const searchQuery = normalizeSearchText(rawQuery);
+        const query = searchQuery || normalizeText(rawQuery);
+        const queryNormalizer = searchQuery ? normalizeSearchText : normalizeText;
         const hasAnyFilter = Boolean(
             state.selectedPlatform ||
                 state.selectedGenre ||
@@ -1087,7 +1104,7 @@ export function createCategoryController(state, options = {}) {
                 const apps = getMultiGameApps(state.games);
                 if (query) {
                     displayMultiGameApps(
-                        filterAndSortByQuery(apps, (a) => a.name, query)
+                        filterAndSortByQuery(apps, (a) => a.name, query, queryNormalizer)
                     );
                 } else {
                     displayMultiGameApps(
@@ -1118,12 +1135,12 @@ export function createCategoryController(state, options = {}) {
                 genre: state.selectedGenre,
                 year: state.selectedYear,
                 developer: state.selectedDeveloper,
-                query,
+                query: rawQuery,
             })
         );
 
         const sortedByQuery = query
-            ? filterAndSortByQuery(filtered, (g) => g.name, query)
+            ? filterAndSortByQuery(filtered, (g) => g.name, query, queryNormalizer)
             : null;
 
         if (!query && state.selectedCategorySort === "popular") {
@@ -1211,7 +1228,10 @@ export function createCategoryController(state, options = {}) {
         displayFilteredGames();
     });
 
-    categorySearchInput?.addEventListener("input", displayFilteredGames);
+    categorySearchInput?.addEventListener("input", () => {
+        onFiltersChange?.(buildActiveReturnUrl());
+        displayFilteredGames();
+    });
 
     categorySortOptions.forEach((option) => {
         option.addEventListener("click", () => {

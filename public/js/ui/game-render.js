@@ -9,12 +9,14 @@ import {
     createSlug,
     restoreDescriptionLineBreaks,
     normalizeText,
+    normalizePlatformLabel,
     normalizeDeveloperName,
     normalizeYearValue,
     extractGameGenres,
     getDeveloperGameCounts,
 } from "../lib/helpers.js";
 import { loadOptimizedCoverImage } from "../lib/cover-fallback.js";
+import { createPlatformIcon } from "./platform-icons.js";
 import {
     isMultiGameApp,
     isNonUniqueProjectName,
@@ -1507,6 +1509,25 @@ function createGameShareControl(game) {
     return trigger;
 }
 
+function collectGamePlatforms(game) {
+    const seen = new Set();
+    const platforms = [];
+    const candidates = [
+        game?.platform,
+        ...(Array.isArray(game?.platforms) ? game.platforms : []),
+        ...(Array.isArray(game?.ports) ? game.ports.map((p) => p?.platform) : []),
+    ];
+    for (const raw of candidates) {
+        const label = normalizePlatformLabel(raw);
+        if (!label) continue;
+        const key = normalizeText(label);
+        if (!key || seen.has(key)) continue;
+        seen.add(key);
+        platforms.push(label);
+    }
+    return platforms;
+}
+
 function displayGameSummary(game, parentElement) {
     parentElement.replaceChildren();
     parentElement.className = "game-header game-summary-card game-hero";
@@ -1584,6 +1605,37 @@ function displayGameSummary(game, parentElement) {
 
     headerTop.append(title, createGameShareControl(game));
     headerInfo.appendChild(headerTop);
+
+    const gamePlatforms = collectGamePlatforms(game);
+    if (gamePlatforms.length > 0) {
+        const platformRow = document.createElement("div");
+        platformRow.className = "game-summary-platforms";
+        for (const platformLabel of gamePlatforms) {
+            const platformLink = document.createElement("a");
+            platformLink.className = "game-summary-platform-link";
+            platformLink.href = `./?platform=${encodeURIComponent(
+                platformLabel
+            )}`;
+
+            const emblem = document.createElement("span");
+            emblem.className = "game-summary-platform-emblem";
+            emblem.setAttribute("aria-hidden", "true");
+            emblem.appendChild(createPlatformIcon(platformLabel));
+
+            const platformName = document.createElement("span");
+            platformName.className = "game-summary-platform-name";
+            platformName.textContent = platformLabel;
+
+            platformLink.append(emblem, platformName);
+            platformLink.title = `View all ${platformLabel} games`;
+            platformLink.setAttribute(
+                "aria-label",
+                `Filter games by platform ${platformLabel}`
+            );
+            platformRow.appendChild(platformLink);
+        }
+        headerInfo.appendChild(platformRow);
+    }
 
     const metadata = document.createElement("div");
     metadata.className = "game-summary-metadata";
@@ -1758,7 +1810,6 @@ function displayPortCard(
             : null;
 
     const fields = [
-        ["Port type", port.platform, "", null],
         ["Developer", port.developer, devUrl, devLinkOptions],
         ["Version", port.version, "", null],
         ["Last update", lastUpdateDisplay, "", null],

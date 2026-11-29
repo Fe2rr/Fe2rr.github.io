@@ -9,6 +9,70 @@ import {
     normalizePlatformLabel,
     isMultiGameAppsPlatform,
 } from "../lib/helpers.js";
+import { SIDE_MENU_LINKS } from "../lib/config.js";
+
+const SVG_NS = "http://www.w3.org/2000/svg";
+
+function createCommunityIcon(iconKey) {
+    const svg = document.createElementNS(SVG_NS, "svg");
+    svg.setAttribute("width", "15");
+    svg.setAttribute("height", "15");
+    svg.setAttribute("viewBox", "0 0 24 24");
+    svg.setAttribute("aria-hidden", "true");
+
+    if (iconKey === "reddit") {
+        svg.setAttribute("fill", "currentColor");
+        const path = document.createElementNS(SVG_NS, "path");
+        path.setAttribute(
+            "d",
+            "M12 2a10 10 0 1 0 10 10A10 10 0 0 0 12 2Zm5.8 11.4a1.45 1.45 0 0 1-.48 1.07c.04.22.06.45.06.68 0 2.52-2.93 4.57-6.54 4.57-3.61 0-6.54-2.05-6.54-4.57 0-.23.02-.45.06-.67a1.45 1.45 0 0 1 1.66-2.36 7.5 7.5 0 0 1 4.46-1.45l.85-3.98a.36.36 0 0 1 .43-.28l2.75.58a1.05 1.05 0 1 1-.16.72l-2.42-.51-.75 3.5a7.45 7.45 0 0 1 4.4 1.44 1.45 1.45 0 0 1 2.24 1.26ZM9.65 13.1a1.05 1.05 0 1 0 0 2.1 1.05 1.05 0 0 0 0-2.1Zm4.7 0a1.05 1.05 0 1 0 0 2.1 1.05 1.05 0 0 0 0-2.1Zm-4.96 3.55a.38.38 0 0 1 .53 0c.63.61 1.49.91 2.08.91s1.45-.3 2.08-.91a.38.38 0 1 1 .53.54c-.77.75-1.78 1.12-2.61 1.12s-1.84-.37-2.61-1.12a.38.38 0 0 1 0-.54Z"
+        );
+        svg.appendChild(path);
+        return svg;
+    }
+
+    if (iconKey === "contact") {
+        svg.setAttribute("fill", "none");
+        svg.setAttribute("stroke", "currentColor");
+        svg.setAttribute("stroke-width", "2");
+        svg.setAttribute("stroke-linecap", "round");
+        svg.setAttribute("stroke-linejoin", "round");
+        const path = document.createElementNS(SVG_NS, "path");
+        path.setAttribute(
+            "d",
+            "M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"
+        );
+        svg.appendChild(path);
+        return svg;
+    }
+
+    if (iconKey === "discord") {
+        svg.setAttribute("fill", "currentColor");
+        const path = document.createElementNS(SVG_NS, "path");
+        path.setAttribute(
+            "d",
+            "M19.27 5.33A16.9 16.9 0 0 0 15.1 4a12.5 12.5 0 0 0-.54 1.11 15.6 15.6 0 0 0-5.12 0A12.5 12.5 0 0 0 8.9 4a16.9 16.9 0 0 0-4.18 1.33C2.08 9.33 1.36 13.23 1.72 17.08a17.1 17.1 0 0 0 5.12 2.61 12.8 12.8 0 0 0 1.1-1.8 11 11 0 0 1-1.73-.84c.14-.1.28-.21.42-.32a12.1 12.1 0 0 0 10.74 0c.14.11.28.22.42.32-.55.33-1.14.62-1.74.84.32.64.69 1.24 1.1 1.8a17 17 0 0 0 5.12-2.61c.43-4.46-.73-8.33-2.99-11.75ZM8.68 14.72c-1 0-1.82-.93-1.82-2.07s.8-2.08 1.82-2.08 1.84.93 1.82 2.08c0 1.14-.81 2.07-1.82 2.07Zm6.64 0c-1 0-1.82-.93-1.82-2.07s.8-2.08 1.82-2.08 1.84.93 1.82 2.08c0 1.14-.81 2.07-1.82 2.07Z"
+        );
+        svg.appendChild(path);
+        return svg;
+    }
+
+    svg.setAttribute("fill", "none");
+    svg.setAttribute("stroke", "currentColor");
+    svg.setAttribute("stroke-width", "2");
+    svg.setAttribute("stroke-linecap", "round");
+    svg.setAttribute("stroke-linejoin", "round");
+    const circle = document.createElementNS(SVG_NS, "circle");
+    circle.setAttribute("cx", "12");
+    circle.setAttribute("cy", "12");
+    circle.setAttribute("r", "9");
+    const hLine = document.createElementNS(SVG_NS, "path");
+    hLine.setAttribute("d", "M3.6 9h16.8M3.6 15h16.8");
+    const vArc = document.createElementNS(SVG_NS, "path");
+    vArc.setAttribute("d", "M12 3a13.5 13.5 0 0 0 0 18 13.5 13.5 0 0 0 0-18Z");
+    svg.append(circle, hLine, vArc);
+    return svg;
+}
 
 function getPlatformGroup(platform) {
     const normalized = normalizeText(platform);
@@ -86,11 +150,94 @@ export function initNavigation(options = {}) {
     const sideMenu = document.getElementById("side-menu");
     const menuOverlay = document.getElementById("menu-overlay");
     const platformList = document.getElementById("platform-list");
+    const sideMenuLinks = document.getElementById("side-menu-links");
     const allGamesButton = document.getElementById("all-games-button");
     const checkCompatibilityLink = document.getElementById("check-compatibility-link");
     const homeButton = document.getElementById("home-button");
 
     let openGroups = new Set();
+
+    function renderCommunityLinks() {
+        if (!sideMenuLinks) return;
+        sideMenuLinks.replaceChildren();
+
+        const items = Array.isArray(SIDE_MENU_LINKS) ? SIDE_MENU_LINKS : [];
+        if (items.length === 0) {
+            sideMenuLinks.hidden = true;
+            return;
+        }
+        sideMenuLinks.hidden = false;
+
+        const heading = document.createElement("h2");
+        heading.textContent = "Community & Links";
+
+        const list = document.createElement("div");
+        list.className = "side-menu-community-list";
+
+        for (const item of items) {
+            const cleanUrl = String(item?.url || "").trim();
+            const isValidUrl = /^https?:\/\/\S+$/i.test(cleanUrl);
+            const row = document.createElement(isValidUrl ? "a" : "div");
+            row.className = `side-menu-community-link${isValidUrl ? "" : " is-pending"}`;
+
+            if (isValidUrl) {
+                row.href = cleanUrl;
+                row.target = "_blank";
+                row.rel = "noopener noreferrer";
+                row.addEventListener("click", () => closeMenu());
+            } else {
+                row.setAttribute("aria-disabled", "true");
+            }
+
+            const iconBox = document.createElement("span");
+            iconBox.className = "side-menu-community-icon";
+            iconBox.setAttribute("aria-hidden", "true");
+            iconBox.appendChild(createCommunityIcon(item?.icon));
+
+            const textWrap = document.createElement("span");
+            textWrap.className = "side-menu-community-text";
+
+            const labelEl = document.createElement("span");
+            labelEl.className = "side-menu-community-label";
+            labelEl.textContent = String(item?.label || "").trim();
+            textWrap.appendChild(labelEl);
+
+            if (item?.subtitle) {
+                const subEl = document.createElement("span");
+                subEl.className = "side-menu-community-subtitle";
+                subEl.textContent = isValidUrl
+                    ? String(item.subtitle)
+                    : "Link pending";
+                textWrap.appendChild(subEl);
+            }
+
+            row.append(iconBox, textWrap);
+
+            if (isValidUrl) {
+                const extArrow = document.createElementNS(SVG_NS, "svg");
+                extArrow.setAttribute("class", "side-menu-community-arrow");
+                extArrow.setAttribute("width", "12");
+                extArrow.setAttribute("height", "12");
+                extArrow.setAttribute("viewBox", "0 0 24 24");
+                extArrow.setAttribute("fill", "none");
+                extArrow.setAttribute("stroke", "currentColor");
+                extArrow.setAttribute("stroke-width", "2.2");
+                extArrow.setAttribute("stroke-linecap", "round");
+                extArrow.setAttribute("stroke-linejoin", "round");
+                extArrow.setAttribute("aria-hidden", "true");
+                const p = document.createElementNS(SVG_NS, "path");
+                p.setAttribute("d", "M7 17 17 7M8 7h9v9");
+                extArrow.appendChild(p);
+                row.appendChild(extArrow);
+            }
+
+            list.appendChild(row);
+        }
+
+        sideMenuLinks.append(heading, list);
+    }
+
+    renderCommunityLinks();
 
     checkCompatibilityLink?.addEventListener("click", (event) => {
         if (

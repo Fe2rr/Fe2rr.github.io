@@ -10,15 +10,36 @@ import {
     clearHeroViewTransitions,
 } from "../lib/helpers.js";
 
+const MAX_SUGGESTIONS = 5;
+
 export function initSearch(options = {}) {
-    const { onCloseFallback = null, onQueryChange = null } = options;
+    const {
+        onCloseFallback = null,
+        onQueryChange = null,
+        onShowMore = null,
+    } = options;
 
     let games = [];
+    let duplicateNameKeys = new Set();
 
     const searchButton = document.getElementById("search-button");
     const searchContainer = document.getElementById("search-container");
     const searchInput = document.getElementById("search");
     const searchResults = document.getElementById("search-results");
+
+    function rebuildDuplicateNameIndex() {
+        const counts = new Map();
+        for (const game of games) {
+            const key = normalizeSearchText(game?.name || "");
+            if (!key) continue;
+            counts.set(key, (counts.get(key) || 0) + 1);
+        }
+        duplicateNameKeys = new Set(
+            Array.from(counts.entries())
+                .filter(([, count]) => count > 1)
+                .map(([key]) => key)
+        );
+    }
 
     function resetSearchBar() {
         if (searchInput) searchInput.value = "";
@@ -62,7 +83,8 @@ export function initSearch(options = {}) {
     function renderSuggestions() {
         if (!searchInput || !searchResults) return;
 
-        const query = normalizeSearchText(searchInput.value);
+        const rawQuery = String(searchInput.value || "").trim();
+        const query = normalizeSearchText(rawQuery);
         searchResults.replaceChildren();
         onQueryChange?.(Boolean(query));
 
@@ -71,16 +93,24 @@ export function initSearch(options = {}) {
             return;
         }
 
-        const matches = filterAndSortByQuery(
+        const allMatches = filterAndSortByQuery(
             games,
             (game) => game.name,
             query,
             normalizeSearchText
-        ).slice(0, 5);
+        );
+        const matches = allMatches.slice(0, MAX_SUGGESTIONS);
 
         if (matches.length === 0) {
             searchResults.hidden = true;
             return;
+        }
+
+        const visibleNameCounts = new Map();
+        for (const game of matches) {
+            const key = normalizeSearchText(game?.name || "");
+            if (!key) continue;
+            visibleNameCounts.set(key, (visibleNameCounts.get(key) || 0) + 1);
         }
 
         const fragment = document.createDocumentFragment();
@@ -90,7 +120,27 @@ export function initSearch(options = {}) {
             link.style.setProperty("--enter-index", String(idx));
             link.setAttribute("role", "listitem");
             link.href = `./?game=${encodeURIComponent(game.slug)}`;
-            link.textContent = game.name;
+
+            const titleSpan = document.createElement("span");
+            titleSpan.className = "search-result-title";
+            titleSpan.textContent = game.name;
+            link.appendChild(titleSpan);
+
+            const nameKey = normalizeSearchText(game?.name || "");
+            const isDuplicate =
+                duplicateNameKeys.has(nameKey) ||
+                (visibleNameCounts.get(nameKey) || 0) > 1;
+            const platformLabel = String(
+                game.platform || game.platforms?.[0] || ""
+            ).trim();
+
+            if (isDuplicate && platformLabel) {
+                const platformSpan = document.createElement("span");
+                platformSpan.className = "search-result-platform";
+                platformSpan.textContent = `(${platformLabel})`;
+                link.appendChild(platformSpan);
+            }
+
             link.addEventListener(
                 "animationend",
                 () => link.classList.remove("is-entering"),
@@ -112,6 +162,31 @@ export function initSearch(options = {}) {
             fragment.appendChild(link);
         });
 
+        if (allMatches.length > MAX_SUGGESTIONS) {
+            const remaining = allMatches.length - MAX_SUGGESTIONS;
+            const showMoreLink = document.createElement("a");
+            showMoreLink.className = "search-result-show-more is-entering";
+            showMoreLink.style.setProperty("--enter-index", String(matches.length));
+            showMoreLink.setAttribute("role", "listitem");
+            showMoreLink.href = `./?q=${encodeURIComponent(rawQuery)}`;
+
+            const labelSpan = document.createElement("span");
+            labelSpan.textContent = `Show more (${remaining} remaining)`;
+
+            const arrowSpan = document.createElement("span");
+            arrowSpan.className = "search-result-show-more-arrow";
+            arrowSpan.setAttribute("aria-hidden", "true");
+            arrowSpan.textContent = "→";
+
+            showMoreLink.append(labelSpan, arrowSpan);
+            showMoreLink.addEventListener(
+                "animationend",
+                () => showMoreLink.classList.remove("is-entering"),
+                { once: true }
+            );
+            fragment.appendChild(showMoreLink);
+        }
+
         searchResults.appendChild(fragment);
         searchResults.hidden = false;
     }
@@ -122,6 +197,15 @@ export function initSearch(options = {}) {
     });
 
     searchInput?.addEventListener("input", renderSuggestions);
+
+    searchInput?.addEventListener("keydown", (event) => {
+        if (event.key !== "Enter") return;
+        const rawQuery = String(searchInput.value || "").trim();
+        if (!rawQuery || typeof onShowMore !== "function") return;
+        event.preventDefault();
+        closeSearch(false);
+        onShowMore(rawQuery);
+    });
 
     document.addEventListener("click", (event) => {
         if (!searchContainer || searchContainer.hasAttribute("hidden")) return;
@@ -148,6 +232,7 @@ export function initSearch(options = {}) {
     return {
         setGames(loadedGames) {
             games = Array.isArray(loadedGames) ? loadedGames : [];
+            rebuildDuplicateNameIndex();
         },
         closeSearch,
         resetSearchBar,

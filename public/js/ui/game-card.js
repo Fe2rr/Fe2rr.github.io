@@ -3,7 +3,12 @@
  */
 
 import { loadOptimizedCoverImage } from "../lib/cover-fallback.js";
-import { clearHeroViewTransitions } from "../lib/helpers.js";
+import {
+    clearHeroViewTransitions,
+    normalizePlatformLabel,
+    normalizeYearValue,
+} from "../lib/helpers.js";
+import { createPlatformIcon } from "./platform-icons.js";
 
 export function getRepresentativePort(game) {
     if (!game || !Array.isArray(game.ports)) {
@@ -74,6 +79,23 @@ export function createHomeGameCard(game, port, options = {}) {
     }
     element.href = gameUrl.href;
 
+    const backdropImg = document.createElement("img");
+    backdropImg.className = "home-game-backdrop";
+    backdropImg.alt = "";
+    backdropImg.setAttribute("aria-hidden", "true");
+    backdropImg.decoding = "async";
+    backdropImg.referrerPolicy = "no-referrer";
+
+    const syncBackdrop = (src) => {
+        if (src) {
+            backdropImg.src = src;
+            backdropImg.classList.add("is-loaded");
+        } else {
+            backdropImg.classList.remove("is-loaded");
+            backdropImg.removeAttribute("src");
+        }
+    };
+
     const coverContainer = document.createElement("div");
     coverContainer.className = "home-game-cover-container";
 
@@ -87,13 +109,11 @@ export function createHomeGameCard(game, port, options = {}) {
         cover.fetchPriority = options.loading === "eager" ? "high" : "low";
         cover.decoding = "async";
         cover.referrerPolicy = "no-referrer";
-        cover.addEventListener(
-            "load",
-            () => {
-                coverContainer.classList.add("is-loaded");
-            },
-            { once: true }
-        );
+        const markLoaded = () => {
+            coverContainer.classList.add("is-loaded");
+            syncBackdrop(cover.currentSrc || cover.src);
+        };
+        cover.addEventListener("load", markLoaded, { once: true });
 
         coverContainer.appendChild(cover);
 
@@ -101,10 +121,11 @@ export function createHomeGameCard(game, port, options = {}) {
             cover.remove();
             coverContainer.classList.remove("is-loaded");
             coverContainer.classList.add("cover-unavailable");
+            syncBackdrop("");
         }, 180);
 
         if (cover.complete && cover.naturalWidth > 0) {
-            coverContainer.classList.add("is-loaded");
+            markLoaded();
         }
     } else {
         coverContainer.classList.add("cover-unavailable");
@@ -123,22 +144,58 @@ export function createHomeGameCard(game, port, options = {}) {
     const name = document.createElement("span");
     name.className = "home-game-name";
     name.textContent = game.name;
-
-    const metadata = document.createElement("span");
-    metadata.className = "home-game-metadata";
-
-    const platformLabel = getGamePlatformLabel(game, port);
-    const year = String(game.year || port?.year || "").trim();
-
-    const metadataParts = [];
-    if (platformLabel) metadataParts.push(platformLabel);
-    if (year) metadataParts.push(year);
-
-    metadata.textContent = metadataParts.join(" · ");
     content.appendChild(name);
 
-    if (metadataParts.length > 0) {
-        content.appendChild(metadata);
+    const platformLabel = getGamePlatformLabel(game, port);
+    const primaryPlatform = normalizePlatformLabel(
+        (Array.isArray(game?.platforms) && game.platforms[0]) ||
+            game?.platform ||
+            port?.platform ||
+            platformLabel
+    );
+    const rawYear = game.year || port?.year;
+    const yearDisplay =
+        normalizeYearValue(rawYear) || String(rawYear || "").trim();
+
+    if (platformLabel || yearDisplay) {
+        const metaRow = document.createElement("div");
+        metaRow.className = "home-game-meta-row";
+
+        if (platformLabel) {
+            const platformBadge = document.createElement("span");
+            platformBadge.className = "home-game-platform";
+
+            const emblem = document.createElement("span");
+            emblem.className = "home-game-platform-emblem";
+            emblem.setAttribute("aria-hidden", "true");
+            emblem.appendChild(
+                createPlatformIcon(primaryPlatform || platformLabel)
+            );
+
+            const platformText = document.createElement("span");
+            platformText.className = "home-game-platform-name";
+            platformText.textContent = platformLabel;
+
+            platformBadge.append(emblem, platformText);
+            metaRow.appendChild(platformBadge);
+        }
+
+        if (platformLabel && yearDisplay) {
+            const sep = document.createElement("span");
+            sep.className = "home-game-meta-sep";
+            sep.setAttribute("aria-hidden", "true");
+            sep.textContent = "·";
+            metaRow.appendChild(sep);
+        }
+
+        if (yearDisplay) {
+            const yearEl = document.createElement("span");
+            yearEl.className = "home-game-year";
+            yearEl.textContent = yearDisplay;
+            metaRow.appendChild(yearEl);
+        }
+
+        content.appendChild(metaRow);
     }
 
     if (options.showPort !== false) {
@@ -148,7 +205,7 @@ export function createHomeGameCard(game, port, options = {}) {
         content.appendChild(portName);
     }
 
-    element.append(coverContainer, content);
+    element.append(backdropImg, coverContainer, content);
 
     const reducedMotionQuery = window.matchMedia?.(
         "(prefers-reduced-motion: reduce)"

@@ -92,6 +92,8 @@
 .search-result {
   display: flex;
   align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
   min-height: 44px;
   padding: 10px 16px;
   color: var(--text-strong);
@@ -104,7 +106,14 @@
     padding-left var(--duration-fast) var(--ease-out);
 }
 
-.search-result.is-entering {
+.search-result-platform {
+  color: var(--text-muted);
+  font-size: 13px;
+  font-weight: 400;
+}
+
+.search-result.is-entering,
+.search-result-show-more.is-entering {
   animation: napl-card-enter 160ms var(--ease-out) backwards;
   animation-delay: calc(min(var(--enter-index, 0), 5) * 16ms);
 }
@@ -116,6 +125,35 @@
 .search-result:hover {
   background: var(--surface-3);
   color: var(--accent);
+  padding-left: 20px;
+}
+
+.search-result:hover .search-result-platform {
+  color: inherit;
+  opacity: 0.85;
+}
+
+.search-result-show-more {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 16px;
+  background: var(--surface-1);
+  color: var(--accent);
+  font-size: 13px;
+  font-weight: 700;
+  border-top: 1px solid var(--border-medium);
+  transition:
+    background-color var(--duration-fast) var(--ease-out),
+    color var(--duration-fast) var(--ease-out),
+    padding-left var(--duration-fast) var(--ease-out);
+}
+
+.search-result-show-more:hover {
+  background: var(--surface-3);
   padding-left: 20px;
 }
 
@@ -186,6 +224,64 @@
   .home-game:focus-visible::before {
     opacity: 1;
   }
+}
+
+.home-game::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  background: linear-gradient(
+    96deg,
+    rgba(16, 33, 26, 0.42) 0%,
+    rgba(24, 46, 37, 0.78) 42%,
+    rgba(24, 46, 37, 0.92) 100%
+  );
+  transition: opacity var(--duration-fast) var(--ease-out);
+}
+
+html[data-theme="light"] .home-game::after {
+  background: linear-gradient(
+    96deg,
+    rgba(255, 255, 255, 0.45) 0%,
+    rgba(255, 255, 255, 0.82) 45%,
+    rgba(255, 255, 255, 0.94) 100%
+  );
+}
+
+.home-game-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center;
+  filter: blur(18px) saturate(1.45) brightness(0.95);
+  transform: scale(1.18);
+  opacity: 0;
+  pointer-events: none;
+  user-select: none;
+  transition: opacity 260ms var(--ease-out);
+}
+
+.home-game-backdrop.is-loaded {
+  opacity: 0.36;
+}
+
+html[data-theme="light"] .home-game-backdrop.is-loaded {
+  opacity: 0.24;
+}
+
+.home-game:hover .home-game-backdrop.is-loaded,
+.home-game:focus-visible .home-game-backdrop.is-loaded {
+  opacity: 0.5;
+}
+
+html[data-theme="light"] .home-game:hover .home-game-backdrop.is-loaded,
+html[data-theme="light"] .home-game:focus-visible .home-game-backdrop.is-loaded {
+  opacity: 0.34;
 }
 
 .home-game.is-entering,
@@ -342,7 +438,7 @@ html[data-theme="light"] .home-game:focus-visible .home-game-cover-container {
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 5px;
 }
 
 .home-game-rank {
@@ -365,6 +461,81 @@ html[data-theme="light"] .home-game:focus-visible .home-game-cover-container {
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
+}
+
+.home-game-meta-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.home-game-platform {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex: 0 1 auto;
+}
+
+.home-game-platform-emblem {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: 19px;
+  height: 19px;
+  border-radius: 4px;
+  background: var(--accent-surface);
+  color: var(--accent);
+  transition:
+    background-color var(--duration-fast) var(--ease-out),
+    color var(--duration-fast) var(--ease-out);
+}
+
+.home-game:hover .home-game-platform-emblem,
+.home-game:focus-visible .home-game-platform-emblem {
+  background: var(--accent);
+  color: #0b1f1c;
+}
+
+html[data-theme="light"] .home-game:hover .home-game-platform-emblem,
+html[data-theme="light"] .home-game:focus-visible .home-game-platform-emblem {
+  color: #ffffff;
+}
+
+.home-game-platform-emblem .game-summary-platform-icon {
+  display: block;
+  width: 13px;
+  height: 13px;
+}
+
+.home-game-platform-name {
+  min-width: 0;
+  font-family: var(--font-display);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.2;
+  color: var(--text-main);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.home-game-meta-sep {
+  flex: 0 0 auto;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.home-game-year {
+  flex: 0 0 auto;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
 }
 
 .home-game-metadata {

@@ -5,10 +5,8 @@
  * on idle while offering manual Previous / Next navigation.
  */
 
-import {
-    getRepresentativePort,
-    getGamePlatformLabel,
-} from "./game-card.js";
+import { getRepresentativePort } from "./game-card.js";
+import { createPlatformIcon } from "./platform-icons.js";
 import {
     loadOptimizedCoverImage,
     getOptimizedCoverUrl,
@@ -29,6 +27,9 @@ import {
     getLatestUpdate,
     getDateAdded,
     clearHeroViewTransitions,
+    normalizeText,
+    normalizePlatformLabel,
+    normalizeYearValue,
     extractGameGenres,
 } from "../lib/helpers.js";
 
@@ -120,12 +121,23 @@ function buildSpotlightQueue(games) {
         : updatedCandidates.filter((item) => now - item.updatedAt.getTime() <= 48 * 60 * 60 * 1000)
     ).slice(0, 5);
 
-    return interleaveCategories([
+    const interleaved = interleaveCategories([
         withCategory(trending, "Trending"),
         withCategory(rising, "Rising"),
         withCategory(popular, "Popular"),
         withCategory(recentlyUpdated, "Recently Updated"),
     ]);
+
+    const seenSlugs = new Set();
+    const uniquePool = [];
+    for (const item of interleaved) {
+        const slug = item?.game?.slug;
+        if (!slug || seenSlugs.has(slug)) continue;
+        seenSlugs.add(slug);
+        uniquePool.push(item);
+    }
+
+    return shuffleInPlace(uniquePool);
 }
 
 function buildFallbackPool(games) {
@@ -140,7 +152,9 @@ function buildFallbackPool(games) {
         };
     });
     candidates.sort((a, b) => b.score - a.score);
-    return withCategory(candidates.slice(0, MAX_SPOTLIGHT_POOL), "Featured");
+    return shuffleInPlace(
+        withCategory(candidates.slice(0, MAX_SPOTLIGHT_POOL), "Featured")
+    );
 }
 
 function preloadSpotlightCover(game) {
@@ -172,6 +186,7 @@ export function createSpotlightController() {
     const coverFrame = document.getElementById("spotlight-cover-frame");
     const coverImg = document.getElementById("spotlight-cover");
     const kickerEl = card?.querySelector(".spotlight-kicker") || null;
+    const platformsEl = document.getElementById("spotlight-platforms");
     const metaEl = document.getElementById("spotlight-meta");
     const titleLink = document.getElementById("spotlight-title-link");
     const portLineEl = document.getElementById("spotlight-port-line");
@@ -433,19 +448,120 @@ export function createSpotlightController() {
             kickerEl.textContent = entry.category || "Trending";
         }
 
+        if (platformsEl) {
+            platformsEl.replaceChildren();
+            const seen = new Set();
+            const platforms = [];
+            const candidates = [
+                game?.platform,
+                ...(Array.isArray(game?.platforms) ? game.platforms : []),
+                port?.platform,
+                ...(Array.isArray(game?.ports)
+                    ? game.ports.map((item) => item?.platform)
+                    : []),
+            ];
+            for (const raw of candidates) {
+                const label = normalizePlatformLabel(raw);
+                if (!label) continue;
+                const key = normalizeText(label);
+                if (!key || seen.has(key)) continue;
+                seen.add(key);
+                platforms.push(label);
+            }
+
+            for (const platformLabel of platforms) {
+                const platformLink = document.createElement("a");
+                platformLink.className = "spotlight-platform-link";
+                platformLink.href = `./?platform=${encodeURIComponent(
+                    platformLabel
+                )}`;
+
+                const emblem = document.createElement("span");
+                emblem.className = "spotlight-platform-emblem";
+                emblem.setAttribute("aria-hidden", "true");
+                emblem.appendChild(createPlatformIcon(platformLabel));
+
+                const platformName = document.createElement("span");
+                platformName.className = "spotlight-platform-name";
+                platformName.textContent = platformLabel;
+
+                platformLink.append(emblem, platformName);
+                platformLink.title = `View all ${platformLabel} games`;
+                platformLink.setAttribute(
+                    "aria-label",
+                    `Filter games by platform ${platformLabel}`
+                );
+                platformsEl.appendChild(platformLink);
+            }
+            platformsEl.hidden = platforms.length === 0;
+        }
+
         if (metaEl) {
-            const parts = [];
-            const platformLabel = getGamePlatformLabel(game, port);
-            if (platformLabel) parts.push(platformLabel);
+            metaEl.replaceChildren();
+            const metaNodes = [];
+            const rawYear = game.year || port?.year;
+            if (rawYear) {
+                const cleanYear = normalizeYearValue(rawYear);
+                if (cleanYear) {
+                    const yearLink = document.createElement("a");
+                    yearLink.className = "spotlight-meta-link";
+                    yearLink.href = `./?year=${encodeURIComponent(cleanYear)}`;
+                    yearLink.textContent = cleanYear;
+                    yearLink.title = `View all games from ${cleanYear}`;
+                    yearLink.setAttribute(
+                        "aria-label",
+                        `Filter games released in ${cleanYear}`
+                    );
+                    metaNodes.push(yearLink);
+                } else {
+                    const yearSpan = document.createElement("span");
+                    yearSpan.textContent = String(rawYear).trim();
+                    metaNodes.push(yearSpan);
+                }
+            }
 
-            const year = String(game.year || port?.year || "").trim();
-            if (year) parts.push(year);
+            if (game.genre) {
+                const genres = extractGameGenres(game.genre);
+                const genreWrap = document.createElement("span");
+                genreWrap.className = "spotlight-meta-genre";
 
-            const primaryGenre = extractGameGenres(game.genre)[0];
-            if (primaryGenre) parts.push(primaryGenre);
+                if (genres.length > 0) {
+                    genres.forEach((genreLabel, idx) => {
+                        if (idx > 0) {
+                            genreWrap.appendChild(document.createTextNode(", "));
+                        }
+                        const genreLink = document.createElement("a");
+                        genreLink.className = "spotlight-meta-link";
+                        genreLink.href = `./?genre=${encodeURIComponent(
+                            genreLabel
+                        )}`;
+                        genreLink.textContent = genreLabel;
+                        genreLink.title = `View all ${genreLabel} games`;
+                        genreLink.setAttribute(
+                            "aria-label",
+                            `Filter games by genre ${genreLabel}`
+                        );
+                        genreWrap.appendChild(genreLink);
+                    });
+                } else {
+                    genreWrap.textContent = String(game.genre).trim();
+                }
 
-            metaEl.textContent = parts.join(" · ");
-            metaEl.hidden = parts.length === 0;
+                metaNodes.push(genreWrap);
+            }
+
+            metaNodes.forEach((node, idx) => {
+                if (idx > 0) {
+                    const sep = document.createElement("span");
+                    sep.className = "spotlight-meta-sep";
+                    sep.setAttribute("aria-hidden", "true");
+                    sep.textContent = "·";
+                    metaEl.appendChild(sep);
+                }
+                metaEl.appendChild(node);
+            });
+
+            metaEl.hidden = metaNodes.length === 0;
         }
 
         if (portLineEl) {

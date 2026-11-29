@@ -104,6 +104,7 @@
                         initialParams.get("genre") ||
                         initialParams.get("year") ||
                         initialParams.get("dev") ||
+                        initialParams.get("q") ||
                         (initialParams.get("category") &&
                             initialParams.get("category") !== "all-games")
                 );
@@ -119,11 +120,11 @@
     <link rel="modulepreload" href="js/lib/catalog-schema.js">
     <link rel="modulepreload" href="js/lib/data.js">
 
-    <link rel="stylesheet" href="assets/css/main.css?v=14">
-    <link rel="stylesheet" href="assets/css/components.css?v=17">
+    <link rel="stylesheet" href="assets/css/main.css?v=15">
+    <link rel="stylesheet" href="assets/css/components.css?v=19">
     <link rel="stylesheet" href="assets/css/loading.css?v=7">
-    <link rel="stylesheet" href="assets/css/home.css?v=34">
-    <link rel="stylesheet" href="assets/css/game.css?v=28">
+    <link rel="stylesheet" href="assets/css/home.css?v=36">
+    <link rel="stylesheet" href="assets/css/game.css?v=32">
     <link rel="stylesheet" href="assets/css/compatibility.css?v=6">
     <link rel="stylesheet" href="assets/css/skeleton.css?v=11">
     <!-- Google Tag Manager -->
@@ -241,6 +242,7 @@
 
     <h2>Platforms</h2>
     <div id="platform-list"></div>
+    <div id="side-menu-links" class="side-menu-community"></div>
     </div>
 </nav>
 
@@ -311,12 +313,14 @@
                 <div class="spotlight-body">
                     <div class="spotlight-top-row">
                         <span class="spotlight-kicker">Trending</span>
-                        <span id="spotlight-meta" class="spotlight-meta"></span>
                     </div>
 
                     <h3 class="spotlight-title">
                         <a id="spotlight-title-link" href="./"></a>
                     </h3>
+
+                    <div id="spotlight-platforms" class="spotlight-platforms" hidden></div>
+                    <div id="spotlight-meta" class="spotlight-meta" hidden></div>
 
                     <p id="spotlight-port-line" class="spotlight-port-line"></p>
                 </div>
@@ -957,7 +961,7 @@
     </svg>
 </button>
 
-<script type="module" src="js/home.js?v=2"></script>
+<script type="module" src="js/home.js?v=3"></script>
 
 
 </body>

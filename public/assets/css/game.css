@@ -187,7 +187,7 @@ html[data-theme="light"] .game-summary-info {
   justify-content: space-between;
   gap: 12px;
   min-width: 0;
-  margin-bottom: 8px;
+  margin-bottom: 10px;
 }
 
 .game-summary-title {
@@ -497,6 +497,104 @@ html[data-theme="light"] .game-share-platform.is-x .game-share-platform-icon {
   }
 }
 
+.game-summary-platforms {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.game-summary-platform-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  max-width: 100%;
+  padding: 5px 12px 5px 5px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-medium);
+  background: rgba(17, 34, 27, 0.58);
+  backdrop-filter: blur(8px);
+  color: var(--text-strong);
+  text-decoration: none;
+  text-shadow: none;
+  transition:
+    background-color var(--duration-fast) var(--ease-out),
+    border-color var(--duration-fast) var(--ease-out),
+    transform var(--duration-fast) var(--ease-out);
+}
+
+html[data-theme="light"] .game-summary-platform-link {
+  background: rgba(255, 255, 255, 0.78);
+}
+
+.game-summary-platform-emblem {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: 28px;
+  height: 28px;
+  border-radius: 4px;
+  background: var(--accent-surface);
+  color: var(--accent);
+  transition:
+    background-color var(--duration-fast) var(--ease-out),
+    color var(--duration-fast) var(--ease-out);
+}
+
+.game-summary-platform-icon {
+  display: block;
+  width: 18px;
+  height: 18px;
+}
+
+.game-summary-platform-name {
+  min-width: 0;
+  font-family: var(--font-display);
+  font-size: clamp(0.9rem, 1.35vw, 1rem);
+  font-weight: 600;
+  line-height: 1.2;
+  letter-spacing: 0.01em;
+  overflow-wrap: anywhere;
+}
+
+.game-summary-platform-link:hover,
+.game-summary-platform-link:focus-visible {
+  background: var(--accent-surface);
+  border-color: var(--border-strong);
+  color: var(--text-strong);
+  transform: translateY(-1px);
+  outline: none;
+}
+
+.game-summary-platform-link:focus-visible {
+  box-shadow: 0 0 0 2px var(--accent);
+}
+
+.game-summary-platform-link:active {
+  transform: translateY(0);
+}
+
+.game-summary-platform-link:hover .game-summary-platform-emblem,
+.game-summary-platform-link:focus-visible .game-summary-platform-emblem {
+  background: var(--accent);
+  color: #0b1f1c;
+}
+
+html[data-theme="light"] .game-summary-platform-link:hover .game-summary-platform-emblem,
+html[data-theme="light"] .game-summary-platform-link:focus-visible .game-summary-platform-emblem {
+  color: #ffffff;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .game-summary-platform-link,
+  .game-summary-platform-link:hover,
+  .game-summary-platform-link:focus-visible {
+    transform: none;
+  }
+}
+
 .game-summary-metadata {
   display: flex;
   flex-wrap: wrap;
@@ -520,7 +618,8 @@ html[data-theme="light"] .game-share-platform.is-x .game-share-platform-icon {
   transition: color var(--duration-fast) var(--ease-out);
 }
 
-.game-summary-meta-link:hover {
+.game-summary-meta-link:hover,
+.game-summary-meta-link:focus-visible {
   color: var(--accent-hover);
 }
 
@@ -1833,7 +1932,26 @@ html[data-theme="light"] .port-compat-status.is-crash {
   }
 
   .game-summary-head {
-    margin-bottom: 6px;
+    margin-bottom: 8px;
+  }
+
+  .game-summary-platforms {
+    margin-bottom: 10px;
+  }
+
+  .game-summary-platform-link {
+    gap: 8px;
+    padding: 4px 10px 4px 4px;
+  }
+
+  .game-summary-platform-emblem {
+    width: 26px;
+    height: 26px;
+  }
+
+  .game-summary-platform-icon {
+    width: 16px;
+    height: 16px;
   }
 
   .port-card {

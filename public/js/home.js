@@ -6,10 +6,10 @@ import { loadCatalog } from "./lib/data.js";
 import { preloadCoverManifest } from "./lib/cover-fallback.js";
 import { clearHeroViewTransitions } from "./lib/helpers.js";
 import { initNavigation } from "./ui/navigation.js";
-import { initSearch } from "./ui/search.js?v=2";
+import { initSearch } from "./ui/search.js?v=3";
 import { initThemeToggle } from "./ui/theme.js";
 import { renderErrorBox, renderListSkeletons } from "./ui/loading.js";
-import { createCategoryController } from "./ui/categories.js";
+import { createCategoryController } from "./ui/categories.js?v=2";
 import { createSpotlightController } from "./ui/spotlight.js";
 import { createGameViewController } from "./ui/game-view.js";
 import { createCompatViewController } from "./ui/compat-view.js";
@@ -173,6 +173,11 @@ const searchController = initSearch({
     onQueryChange: () => {
         syncSpotlightVisibility();
     },
+    onShowMore: (rawQuery) => {
+        const clean = String(rawQuery || "").trim();
+        const targetUrl = clean ? `./?q=${encodeURIComponent(clean)}` : "./";
+        navigateToRelativeUrl(targetUrl, { push: true });
+    },
 });
 
 function openCategory(category, defaultSort = "added") {
@@ -214,6 +219,7 @@ function showHomeRoute(params = new URLSearchParams(), { restoreScroll = false }
     const genre = params.get("genre") || "";
     const year = params.get("year") || "";
     const dev = params.get("dev") || "";
+    const q = (params.get("q") || "").trim();
     const view = params.get("view") || "";
     const period = params.get("period") || "";
 
@@ -222,6 +228,7 @@ function showHomeRoute(params = new URLSearchParams(), { restoreScroll = false }
         !genre &&
         !year &&
         !dev &&
+        !q &&
         (!category || category === "all-games") &&
         (!view || view === "all-games");
 
@@ -229,12 +236,16 @@ function showHomeRoute(params = new URLSearchParams(), { restoreScroll = false }
         setActiveSection("home");
 
         if (hasDefaultAllGamesOnly) {
+            const hasCategorySearch = Boolean(
+                String(categorySearchInput?.value || "").trim()
+            );
             if (
                 !state.homeInitializedOnce ||
                 state.selectedPlatform ||
                 state.selectedGenre ||
                 state.selectedYear ||
                 state.selectedDeveloper ||
+                hasCategorySearch ||
                 (state.selectedCategory && state.selectedCategory !== "all-games")
             ) {
                 goHome();
@@ -263,7 +274,8 @@ function showHomeRoute(params = new URLSearchParams(), { restoreScroll = false }
                 !platform &&
                 !genre &&
                 !year &&
-                !dev
+                !dev &&
+                !q
             ) {
                 openCategory("multi-game-apps", "updated");
             } else {
@@ -298,7 +310,7 @@ function showHomeRoute(params = new URLSearchParams(), { restoreScroll = false }
                 ) {
                     categoryController.setFiltersOpen(true);
                 }
-                categoryController.resetCategoryControls(initialSort);
+                categoryController.resetCategoryControls(initialSort, q);
                 categoryController.showCategoryView();
                 if (gameList) gameList.hidden = false;
                 categoryController.displayFilteredGames();

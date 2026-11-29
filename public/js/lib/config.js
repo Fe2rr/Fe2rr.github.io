@@ -34,3 +34,34 @@ export function resolveCatalogApiBase() {
 
 export const RATING_TOKEN_STORAGE_KEY = "napl_rating_token_v1";
 export const USER_DEVICE_STORAGE_KEY = "napl_user_device_v1";
+
+export const SIDE_MENU_LINKS = [
+    {
+        id: "reddit",
+        label: "Reddit Community",
+        subtitle: "r/AndroidNativePorts",
+        icon: "reddit",
+        url: "https://www.reddit.com/r/AndroidNativePorts",
+    },
+    {
+        id: "discord",
+        label: "V-Alpha Discord Server",
+        subtitle: "Join the server",
+        icon: "discord",
+        url: "https://discord.gg/xBJRZxs2xn",
+    },
+    {
+        id: "recompa",
+        label: "Recommend Alternative",
+        subtitle: "recompa.app",
+        icon: "globe",
+        url: "https://recompa.app/",
+    },
+    {
+        id: "contact-reddit",
+        label: "Contact me",
+        subtitle: "u/Fe2rr on Reddit",
+        icon: "contact",
+        url: "https://www.reddit.com/u/Fe2rr/",
+    },
+];
