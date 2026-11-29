@@ -491,7 +491,12 @@ function getAdminPlatformGroup(platform) {
 
 function renderGameList() {
   const games = state?.catalog?.games || [];
-  const q = $("search").value.trim().toLowerCase();
+  const searchEl = $("search");
+  const clearSearchEl = $("clear-search");
+  if (clearSearchEl && searchEl) {
+    clearSearchEl.hidden = !searchEl.value;
+  }
+  const q = (searchEl?.value || "").trim().toLowerCase();
   const mode = activeSyncFilter;
   const isFiltering = Boolean(q) || mode !== "all";
   const platforms = [...new Set([...(state?.catalog?.platformOrder || []), ...games.map(g=>g.platform).filter(Boolean)])];
@@ -654,10 +659,141 @@ function renderEditor() {
   }).join("") || '<p class="muted">Esta ficha todavía no tiene ports.</p>';
 }
 
+const SUGGEST_FIELDS = new Set(["link", "developer", "files"]);
+let suggestCloseTimers = new WeakMap();
+
+function normalizeSuggestText(value) {
+  return String(value ?? "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .trim();
+}
+
+function isValidSuggestionValue(value) {
+  const trimmed = String(value ?? "").trim();
+  if (!trimmed) return false;
+  if (/^[-–—_.]+$/.test(trimmed)) return false;
+  return true;
+}
+
+function getFieldSuggestionPools() {
+  const buckets = new Map();
+  for (const field of SUGGEST_FIELDS) buckets.set(field, new Map());
+  for (const game of state?.catalog?.games || []) {
+    for (const port of game?.ports || []) {
+      for (const field of SUGGEST_FIELDS) {
+        const raw = String(port?.[field] ?? "").trim();
+        if (!isValidSuggestionValue(raw)) continue;
+        const key = raw.toLowerCase();
+        const fieldMap = buckets.get(field);
+        let entry = fieldMap.get(key);
+        if (!entry) {
+          entry = { total: 0, variants: new Map() };
+          fieldMap.set(key, entry);
+        }
+        entry.total += 1;
+        entry.variants.set(raw, (entry.variants.get(raw) || 0) + 1);
+      }
+    }
+  }
+  const pools = new Map();
+  for (const [field, fieldMap] of buckets.entries()) {
+    const items = [];
+    for (const entry of fieldMap.values()) {
+      let bestValue = "";
+      let bestCount = -1;
+      for (const [variant, count] of entry.variants.entries()) {
+        if (count > bestCount) {
+          bestValue = variant;
+          bestCount = count;
+        }
+      }
+      items.push({
+        value: bestValue,
+        norm: normalizeSuggestText(bestValue),
+        count: entry.total,
+      });
+    }
+    items.sort((a, b) => b.count - a.count || a.value.localeCompare(b.value, "es"));
+    pools.set(field, items);
+  }
+  return pools;
+}
+
+function getTopSuggestions(field, rawQuery, limit = 3) {
+  if (!SUGGEST_FIELDS.has(field)) return [];
+  const pool = getFieldSuggestionPools().get(field) || [];
+  if (!pool.length) return [];
+  const trimmedRaw = String(rawQuery ?? "").trim();
+  const query = normalizeSuggestText(trimmedRaw);
+  if (!query) return pool.slice(0, limit);
+  const startsWith = [];
+  const contains = [];
+  for (const item of pool) {
+    if (item.value === trimmedRaw) continue;
+    if (item.norm.startsWith(query)) {
+      startsWith.push(item);
+    } else if (item.norm.includes(query)) {
+      contains.push(item);
+    }
+  }
+  return [...startsWith, ...contains].slice(0, limit);
+}
+
+function closeSuggestMenus(exceptWrap = null) {
+  const container = $("ports-list");
+  if (!container) return;
+  container.querySelectorAll(".field-suggest-wrap").forEach((wrap) => {
+    if (exceptWrap && wrap === exceptWrap) return;
+    const menu = wrap.querySelector(".suggest-menu");
+    const input = wrap.querySelector("[data-port-field]");
+    if (menu) {
+      menu.hidden = true;
+      menu.innerHTML = "";
+    }
+    if (input) input.setAttribute("aria-expanded", "false");
+  });
+}
+
+function renderSuggestMenuForInput(input) {
+  const wrap = input?.closest(".field-suggest-wrap");
+  const menu = wrap?.querySelector(".suggest-menu");
+  if (!wrap || !menu) return;
+  const field = input.dataset.portField;
+  const items = getTopSuggestions(field, input.value, 3);
+  if (!items.length) {
+    menu.hidden = true;
+    menu.innerHTML = "";
+    input.setAttribute("aria-expanded", "false");
+    return;
+  }
+  menu.innerHTML = items
+    .map(
+      (item) =>
+        `<button type="button" class="suggest-option" role="option" data-suggest-value="${esc(item.value)}"><span class="suggest-option-text">${esc(item.value)}</span><span class="suggest-option-count">${item.count}</span></button>`
+    )
+    .join("");
+  menu.hidden = false;
+  input.setAttribute("aria-expanded", "true");
+}
+
+function applySuggestionToInput(input, value) {
+  if (!input) return;
+  input.value = value;
+  closeSuggestMenus();
+  readDraft();
+  updatePublishUi();
+}
+
 function portField(i, key, label, value, type = "text", wide = false) {
+  const useSuggest = type !== "textarea" && SUGGEST_FIELDS.has(key);
   const control = type === "textarea"
     ? `<textarea data-port-index="${i}" data-port-field="${key}" rows="2">${esc(value)}</textarea>`
-    : `<input type="${type}" data-port-index="${i}" data-port-field="${key}" value="${esc(value)}">`;
+    : `<input type="${type}" data-port-index="${i}" data-port-field="${key}" value="${esc(value)}"${useSuggest ? ' autocomplete="off" aria-autocomplete="list" aria-expanded="false"' : ""}>`;
+  if (useSuggest) {
+    return `<label class="${wide ? "wide" : ""}">${label}<div class="field-suggest-wrap">${control}<div class="suggest-menu" role="listbox" hidden></div></div></label>`;
+  }
   return `<label class="${wide ? "wide" : ""}">${label}${control}</label>`;
 }
 function readDraft() {
@@ -1193,6 +1329,12 @@ $("logout-button").addEventListener("click", () => {
   showLogin("Sesión bloqueada.");
 });
 $("search").addEventListener("input", renderGameList);
+$("clear-search")?.addEventListener("click", () => {
+  const searchEl = $("search");
+  if (!searchEl) return;
+  searchEl.value = "";
+  renderGameList();
+});
 $("sync-filter").addEventListener("click", (event) => {
   const button = event.target.closest("[data-sync-filter]");
   if (!button) return;
@@ -1281,7 +1423,88 @@ $("add-port").addEventListener("click", () => {
   renderEditor();
   updatePublishUi();
 });
+$("ports-list").addEventListener("focusin", (event) => {
+  const input = event.target.closest("[data-port-field]");
+  if (!input || !SUGGEST_FIELDS.has(input.dataset.portField)) return;
+  const wrap = input.closest(".field-suggest-wrap");
+  if (!wrap) return;
+  const pendingTimer = suggestCloseTimers.get(wrap);
+  if (pendingTimer) {
+    clearTimeout(pendingTimer);
+    suggestCloseTimers.delete(wrap);
+  }
+  closeSuggestMenus(wrap);
+  renderSuggestMenuForInput(input);
+});
+$("ports-list").addEventListener("input", (event) => {
+  const input = event.target.closest("[data-port-field]");
+  if (!input || !SUGGEST_FIELDS.has(input.dataset.portField)) return;
+  renderSuggestMenuForInput(input);
+});
+$("ports-list").addEventListener("focusout", (event) => {
+  const wrap = event.target.closest(".field-suggest-wrap");
+  if (!wrap) return;
+  const pendingTimer = suggestCloseTimers.get(wrap);
+  if (pendingTimer) clearTimeout(pendingTimer);
+  const timer = setTimeout(() => {
+    suggestCloseTimers.delete(wrap);
+    if (!wrap.contains(document.activeElement)) {
+      const menu = wrap.querySelector(".suggest-menu");
+      const input = wrap.querySelector("[data-port-field]");
+      if (menu) {
+        menu.hidden = true;
+        menu.innerHTML = "";
+      }
+      if (input) input.setAttribute("aria-expanded", "false");
+    }
+  }, 160);
+  suggestCloseTimers.set(wrap, timer);
+});
+$("ports-list").addEventListener("mousedown", (event) => {
+  if (event.target.closest("[data-suggest-value]")) {
+    event.preventDefault();
+  }
+});
+$("ports-list").addEventListener("keydown", (event) => {
+  const input = event.target.closest("[data-port-field]");
+  if (!input || !SUGGEST_FIELDS.has(input.dataset.portField)) return;
+  const wrap = input.closest(".field-suggest-wrap");
+  const menu = wrap?.querySelector(".suggest-menu");
+  if (!menu) return;
+  if (event.key === "Escape" && !menu.hidden) {
+    event.preventDefault();
+    closeSuggestMenus();
+    return;
+  }
+  if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+    if (menu.hidden) renderSuggestMenuForInput(input);
+    const options = [...menu.querySelectorAll(".suggest-option")];
+    if (!options.length) return;
+    event.preventDefault();
+    const activeIndex = options.findIndex((opt) => opt.classList.contains("is-active"));
+    const delta = event.key === "ArrowDown" ? 1 : -1;
+    const nextIndex = activeIndex === -1
+      ? (delta > 0 ? 0 : options.length - 1)
+      : (activeIndex + delta + options.length) % options.length;
+    options.forEach((opt, idx) => opt.classList.toggle("is-active", idx === nextIndex));
+    return;
+  }
+  if (event.key === "Enter" && !menu.hidden) {
+    const active = menu.querySelector(".suggest-option.is-active");
+    if (active) {
+      event.preventDefault();
+      applySuggestionToInput(input, active.dataset.suggestValue || "");
+    }
+  }
+});
 $("ports-list").addEventListener("click", async (event) => {
+  const suggestButton = event.target.closest("[data-suggest-value]");
+  if (suggestButton) {
+    const wrap = suggestButton.closest(".field-suggest-wrap");
+    const input = wrap?.querySelector("[data-port-field]");
+    applySuggestionToInput(input, suggestButton.dataset.suggestValue || "");
+    return;
+  }
   const removeButton = event.target.closest("[data-remove-port]");
   if (removeButton) {
     const game = readDraft();
