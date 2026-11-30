@@ -53,7 +53,6 @@ let pendingReportsByPortId = new Map();
 let pendingCoversMap = new Map();
 let recentlyPublishedCoversMap = new Map();
 let repoCoverPreviewCache = new Map();
-let lastRenderedCoverSlug = "";
 
 const esc = (value) => String(value ?? "").replace(/[&<>"']/g, (c) => ({
   "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
@@ -1251,11 +1250,6 @@ function renderEditor() {
   const metadataUrl = game.steamUrl || game.launchboxUrl || game.itchUrl || "";
   $("metadata-url").value = metadataUrl;
   $("metadata-url").dataset.source = game.steamUrl ? "steam" : game.launchboxUrl ? "launchbox" : game.itchUrl ? "itch" : "";
-  if (lastRenderedCoverSlug !== (game.slug || "")) {
-    lastRenderedCoverSlug = game.slug || "";
-    const importUrlInput = $("cover-import-url");
-    if (importUrlInput) importUrlInput.value = "";
-  }
   renderCoverPreview(game.coverUrl);
   $("port-count").textContent = (game.ports || []).length + " ports";
   const platformSelect = form.elements.namedItem("platform");
@@ -2083,7 +2077,6 @@ $("logout-button").addEventListener("click", () => {
   pendingCoversMap.clear();
   recentlyPublishedCoversMap.clear();
   repoCoverPreviewCache.clear();
-  lastRenderedCoverSlug = "";
   loginMode = hasEncryptedGithubVault() ? "unlock" : "setup";
   $("admin-password").value = "";
   showLogin("Sesión bloqueada.");
@@ -2686,10 +2679,15 @@ async function handleSelectedCoverFile(file) {
 
 async function importCoverFromInputUrl() {
   if (busy) return;
-  const inputEl = $("cover-import-url");
+  const inputEl = $("cover-url-input") || $("game-form")?.elements?.namedItem("coverUrl");
   const rawUrl = String(inputEl?.value || "").trim();
   if (!rawUrl) {
-    notice("Pegá la URL de la imagen que querés importar.", "error");
+    notice("Pegá la URL de la imagen que querés importar en el campo de portada.", "error");
+    inputEl?.focus();
+    return;
+  }
+  if (!/^https?:\/\/\S+$/i.test(rawUrl)) {
+    notice("Pegá una URL externa (https://…) para importarla a GitHub.", "error");
     inputEl?.focus();
     return;
   }
@@ -2705,7 +2703,6 @@ async function importCoverFromInputUrl() {
       throw new Error("No se recibieron datos de imagen.");
     }
     const entry = await processAndStageCoverFileOrBlob(blob, rawUrl);
-    if (inputEl) inputEl.value = "";
     notice(
       `Imagen importada (${entry.width}×${entry.height}). Hacé clic en «Publicar» para subirla a GitHub.`,
       "success"
@@ -2732,13 +2729,6 @@ $("cover-file-input")?.addEventListener("change", async (event) => {
 });
 
 $("import-cover-url-btn")?.addEventListener("click", importCoverFromInputUrl);
-
-$("cover-import-url")?.addEventListener("keydown", (event) => {
-  if (event.key === "Enter") {
-    event.preventDefault();
-    void importCoverFromInputUrl();
-  }
-});
 
 $("clear-pending-cover-btn")?.addEventListener("click", async () => {
   if (busy) return;

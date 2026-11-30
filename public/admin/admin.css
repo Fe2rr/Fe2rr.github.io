@@ -1464,7 +1464,7 @@ button {
 .cover-upload-panel{grid-column:1/-1;margin-top:2px;padding:10px 11px;border:1px solid rgba(167,243,208,.2);border-radius:9px;background:rgba(20,40,36,.72)}
 .cover-upload-label{display:block;color:var(--muted);font-size:10px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;margin-bottom:7px}
 .cover-upload-controls{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
-.cover-upload-controls input[type="url"]{flex:1 1 190px;min-width:0;margin-top:0;padding:7px 10px;font-size:11px}
+.cover-upload-controls input[type="text"],.cover-upload-controls input[type="url"]{flex:1 1 220px;min-width:0;margin-top:0;padding:7px 10px;font-size:11px}
 .game-data-details{margin-top:14px;border-top:1px solid var(--line);padding-top:12px}.game-data-details summary{cursor:pointer;color:#b2dfca;font-weight:700;margin-bottom:12px}
 #metadata-source{min-width:115px;padding:10px;border:1px solid var(--line);border-radius:7px;background:#142824;color:var(--text)}
 @media(max-width:680px){.game-title-fields{grid-template-columns:1fr}.game-cover-editor{flex-direction:column;align-items:stretch}.game-cover-preview-col{width:112px}}

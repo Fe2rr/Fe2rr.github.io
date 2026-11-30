@@ -114,12 +114,12 @@
                 <label>Plataforma<select name="platform" required></select></label>
                 <label>Nombre<input name="name" required></label>
                 <div class="cover-upload-panel">
-                  <span class="cover-upload-label">Portada personalizada (se sube a GitHub al publicar)</span>
+                  <label class="cover-upload-label" for="cover-url-input">Portada (URL, ruta o subir imagen a GitHub)</label>
                   <div class="cover-upload-controls">
                     <input id="cover-file-input" type="file" accept="image/*" hidden>
+                    <input id="cover-url-input" name="coverUrl" type="text" placeholder="URL externa (https://…), ruta local o subí un archivo…">
                     <button id="upload-cover-btn" type="button" class="button secondary small">Subir archivo</button>
-                    <input id="cover-import-url" type="url" placeholder="O pegá URL de imagen para importar…">
-                    <button id="import-cover-url-btn" type="button" class="button secondary small">Importar URL</button>
+                    <button id="import-cover-url-btn" type="button" class="button secondary small" title="Descarga la URL externa y la sube a GitHub al publicar">Importar a GitHub</button>
                     <button id="clear-pending-cover-btn" type="button" class="button quiet small" hidden>Cancelar subida</button>
                   </div>
                 </div>
@@ -127,7 +127,6 @@
             </div>
             <details class="game-data-details"><summary>Datos restantes del juego</summary>
               <div class="admin-game-meta-grid">
-                <label>Portada URL<input name="coverUrl" type="text" placeholder="URL o ruta de la portada"></label>
                 <label>Slug<input name="slug" required></label>
                 <label>Año<input name="year"></label>
                 <label>Género<input name="genre"></label>
