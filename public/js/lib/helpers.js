@@ -354,3 +354,9 @@ export function getDateAdded(game) {
         current > latest ? current : latest
     );
 }
+
+export function isRenderableCoverUrl(value) {
+    const clean = String(value || "").trim();
+    return /^(?:https?:\/\/|assets\/)\S+$/i.test(clean);
+}
+

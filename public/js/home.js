@@ -48,6 +48,51 @@ const statusElement = document.getElementById("status");
 const categoryControls = document.getElementById("category-controls");
 const categorySearchInput = document.getElementById("category-search");
 const showMoreContainer = document.getElementById("show-more-container");
+const heroStatsEl = document.getElementById("home-hero-stats");
+
+function renderHeroStats(catalog) {
+    if (!heroStatsEl || !catalog) return;
+    const games = Array.isArray(catalog.games) ? catalog.games : [];
+    let totalPorts = 0;
+    const platformSet = new Set();
+
+    for (const game of games) {
+        totalPorts += Array.isArray(game?.ports) ? game.ports.length : 0;
+        const platforms = Array.isArray(game?.platforms) && game.platforms.length > 0
+            ? game.platforms
+            : game?.platform
+            ? [game.platform]
+            : [];
+        for (const platform of platforms) {
+            const clean = String(platform || "").trim();
+            if (clean) platformSet.add(clean);
+        }
+    }
+
+    const items = [
+        [games.length.toLocaleString("en-US"), games.length === 1 ? "game" : "games"],
+        [totalPorts.toLocaleString("en-US"), totalPorts === 1 ? "port" : "ports"],
+        [platformSet.size.toLocaleString("en-US"), platformSet.size === 1 ? "platform" : "platforms"],
+    ];
+
+    heroStatsEl.replaceChildren();
+    items.forEach(([num, label], index) => {
+        if (index > 0) {
+            const sep = document.createElement("span");
+            sep.className = "home-hero-stat-sep";
+            sep.setAttribute("aria-hidden", "true");
+            sep.textContent = "·";
+            heroStatsEl.appendChild(sep);
+        }
+        const span = document.createElement("span");
+        span.className = "home-hero-stat";
+        const strong = document.createElement("strong");
+        strong.textContent = num;
+        span.append(strong, ` ${label}`);
+        heroStatsEl.appendChild(span);
+    });
+    heroStatsEl.hidden = games.length === 0;
+}
 
 function updateHistoryUrl(relativeUrl, { push = false } = {}) {
     try {
@@ -551,6 +596,7 @@ async function initHomePage() {
             state.games = catalog.games;
             state.platformOrder = catalog.platformOrder;
 
+            renderHeroStats(catalog);
             searchController.setGames(state.games);
             categoryController.populateFilterOptions(
                 state.platformOrder,

@@ -52,11 +52,11 @@ function setTheme(theme, button, animate = false) {
         button.innerHTML = `${isLight ? MOON_SVG : SUN_SVG}<span class="theme-toggle-label">${isLight ? "Dark" : "Light"}</span>`;
         button.setAttribute(
             "aria-label",
-            isLight ? "Cambiar a modo oscuro" : "Cambiar a modo claro"
+            isLight ? "Switch to dark mode" : "Switch to light mode"
         );
         button.setAttribute(
             "title",
-            isLight ? "Cambiar a modo oscuro" : "Cambiar a modo claro"
+            isLight ? "Switch to dark mode" : "Switch to light mode"
         );
         button.setAttribute("aria-pressed", String(isLight));
 

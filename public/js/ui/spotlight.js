@@ -27,6 +27,7 @@ import {
     getLatestUpdate,
     getDateAdded,
     clearHeroViewTransitions,
+    isRenderableCoverUrl,
     normalizeText,
     normalizePlatformLabel,
     normalizeYearValue,
@@ -38,7 +39,7 @@ const MAX_SPOTLIGHT_POOL = 28;
 
 function hasValidCoverUrl(game) {
     const url = String(game?.coverUrl || "").trim();
-    return /^https?:\/\/\S+$/i.test(url) && !isCoverUrlFailed(url);
+    return isRenderableCoverUrl(url) && !isCoverUrlFailed(url);
 }
 
 function shuffleInPlace(list) {
@@ -576,6 +577,7 @@ export function createSpotlightController() {
             coverImg.alt = `${game.name} cover`;
             coverImg.hidden = false;
             coverImg.removeAttribute("src");
+            coverFrame?.classList.remove("is-loaded", "cover-unavailable");
             syncBackdropCover("");
 
             const onLoaded = () => {
@@ -602,8 +604,7 @@ export function createSpotlightController() {
             );
 
             if (coverImg.complete && coverImg.naturalWidth > 0) {
-                coverFrame?.classList.add("is-loaded");
-                syncBackdropCover(coverImg.currentSrc || coverImg.src);
+                onLoaded();
             }
         }
 

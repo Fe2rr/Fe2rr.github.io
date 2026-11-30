@@ -86,9 +86,9 @@
 }
 
 .skeleton-cover {
-  flex: 0 0 64px;
-  width: 64px;
-  height: 88px;
+  flex: 0 0 68px;
+  width: 68px;
+  aspect-ratio: 3 / 4;
   border-radius: var(--radius-sm);
   border: 1px solid var(--border-subtle);
 }
@@ -219,6 +219,8 @@
   opacity: 0;
 }
 
+.home-game-cover-container:not(.is-loaded):not(.cover-unavailable),
+.spotlight-cover-frame:not(.is-loaded):not(.cover-unavailable),
 .compat-game-cover-wrap:not(.is-loaded):not(.cover-unavailable) {
   aspect-ratio: 3 / 4;
 }
@@ -241,6 +243,9 @@
     transform 240ms var(--ease-out);
 }
 
+.home-game-cover-container:not(.is-loaded):not(.cover-unavailable) .home-game-cover,
+.spotlight-cover-frame:not(.is-loaded):not(.cover-unavailable) .spotlight-cover,
+.compat-game-cover-wrap:not(.is-loaded):not(.cover-unavailable) .compat-game-cover,
 .game-hero-media.is-cover-loading .game-summary-cover {
   position: absolute;
   inset: 0;

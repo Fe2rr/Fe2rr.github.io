@@ -2,7 +2,10 @@
  * NAPL — CHECK COMPATIBILITY VIEW CONTROLLER (SPA)
  */
 
-import { normalizeText } from "../lib/helpers.js";
+import {
+    isRenderableCoverUrl,
+    normalizeText,
+} from "../lib/helpers.js";
 import { loadCoverImage } from "../lib/cover-fallback.js";
 import {
     COMPAT_STATUSES,
@@ -495,20 +498,17 @@ export function createCompatViewController() {
 
             const coverWrap = document.createElement("div");
             coverWrap.className = "compat-game-cover-wrap";
-            if (game.coverUrl && /^https?:\/\/\S+$/i.test(game.coverUrl)) {
+            if (isRenderableCoverUrl(game.coverUrl)) {
                 const img = document.createElement("img");
                 img.className = "compat-game-cover";
                 img.alt = `${game.name} cover`;
                 img.loading = "lazy";
                 img.decoding = "async";
                 img.referrerPolicy = "no-referrer";
-                img.addEventListener(
-                    "load",
-                    () => {
-                        coverWrap.classList.add("is-loaded");
-                    },
-                    { once: true }
-                );
+                const markCompatLoaded = () => {
+                    coverWrap.classList.add("is-loaded");
+                };
+                img.addEventListener("load", markCompatLoaded, { once: true });
                 coverWrap.appendChild(img);
                 loadCoverImage(img, game.coverUrl, () => {
                     img.remove();
@@ -516,7 +516,7 @@ export function createCompatViewController() {
                     coverWrap.classList.add("cover-unavailable");
                 });
                 if (img.complete && img.naturalWidth > 0) {
-                    coverWrap.classList.add("is-loaded");
+                    markCompatLoaded();
                 }
             } else {
                 coverWrap.classList.add("cover-unavailable");

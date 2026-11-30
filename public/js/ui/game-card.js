@@ -5,6 +5,7 @@
 import { loadOptimizedCoverImage } from "../lib/cover-fallback.js";
 import {
     clearHeroViewTransitions,
+    isRenderableCoverUrl,
     normalizePlatformLabel,
     normalizeYearValue,
 } from "../lib/helpers.js";
@@ -79,29 +80,12 @@ export function createHomeGameCard(game, port, options = {}) {
     }
     element.href = gameUrl.href;
 
-    const backdropImg = document.createElement("img");
-    backdropImg.className = "home-game-backdrop";
-    backdropImg.alt = "";
-    backdropImg.setAttribute("aria-hidden", "true");
-    backdropImg.decoding = "async";
-    backdropImg.referrerPolicy = "no-referrer";
-
-    const syncBackdrop = (src) => {
-        if (src) {
-            backdropImg.src = src;
-            backdropImg.classList.add("is-loaded");
-        } else {
-            backdropImg.classList.remove("is-loaded");
-            backdropImg.removeAttribute("src");
-        }
-    };
-
     const coverContainer = document.createElement("div");
     coverContainer.className = "home-game-cover-container";
 
     const coverUrl = String(game.coverUrl || "").trim();
 
-    if (/^https?:\/\/\S+$/i.test(coverUrl)) {
+    if (isRenderableCoverUrl(coverUrl)) {
         const cover = document.createElement("img");
         cover.className = "home-game-cover";
         cover.alt = `${game.name} cover`;
@@ -111,7 +95,6 @@ export function createHomeGameCard(game, port, options = {}) {
         cover.referrerPolicy = "no-referrer";
         const markLoaded = () => {
             coverContainer.classList.add("is-loaded");
-            syncBackdrop(cover.currentSrc || cover.src);
         };
         cover.addEventListener("load", markLoaded, { once: true });
 
@@ -121,7 +104,6 @@ export function createHomeGameCard(game, port, options = {}) {
             cover.remove();
             coverContainer.classList.remove("is-loaded");
             coverContainer.classList.add("cover-unavailable");
-            syncBackdrop("");
         }, 180);
 
         if (cover.complete && cover.naturalWidth > 0) {
@@ -205,7 +187,7 @@ export function createHomeGameCard(game, port, options = {}) {
         content.appendChild(portName);
     }
 
-    element.append(backdropImg, coverContainer, content);
+    element.append(coverContainer, content);
 
     const reducedMotionQuery = window.matchMedia?.(
         "(prefers-reduced-motion: reduce)"

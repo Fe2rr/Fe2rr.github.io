@@ -7,6 +7,7 @@
 
 import {
     createSlug,
+    isRenderableCoverUrl,
     restoreDescriptionLineBreaks,
     normalizeText,
     normalizePlatformLabel,
@@ -1560,7 +1561,7 @@ function displayGameSummary(game, parentElement) {
     media.className = "game-hero-media";
 
     const coverUrl = String(game.coverUrl || "").trim();
-    if (/^https?:\/\/\S+$/i.test(coverUrl)) {
+    if (isRenderableCoverUrl(coverUrl)) {
         media.classList.add("is-cover-loading");
         const cover = document.createElement("img");
         cover.className = "game-summary-cover";

@@ -450,14 +450,17 @@
 .compat-game-cover-wrap {
   flex: 0 0 54px;
   width: 54px;
-  min-height: 54px;
   border-radius: var(--radius-sm);
   overflow: hidden;
-  background: var(--surface-2);
-  border: 1px solid var(--border-subtle);
   display: flex;
   align-items: center;
   justify-content: center;
+}
+
+.compat-game-cover-wrap:not(.is-loaded) {
+  aspect-ratio: 3 / 4;
+  background: var(--surface-2);
+  border: 1px solid var(--border-subtle);
 }
 
 .compat-game-cover-wrap.cover-unavailable::after {
@@ -474,6 +477,9 @@
   height: auto;
   display: block;
   object-fit: contain;
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  border: 1px solid var(--border-subtle);
 }
 
 .compat-game-info {

@@ -131,10 +131,7 @@ html[data-theme="light"] .game-hero {
   display: block;
   width: 100%;
   height: auto;
-  max-height: 300px;
-  aspect-ratio: auto;
   object-fit: contain;
-  object-position: center;
   border-radius: var(--radius-md);
   border: 1px solid var(--border-medium);
   background: var(--surface-2);

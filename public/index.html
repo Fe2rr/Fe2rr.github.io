@@ -121,12 +121,12 @@
     <link rel="modulepreload" href="js/lib/data.js">
 
     <link rel="stylesheet" href="assets/css/main.css?v=15">
-    <link rel="stylesheet" href="assets/css/components.css?v=19">
+    <link rel="stylesheet" href="assets/css/components.css?v=22">
     <link rel="stylesheet" href="assets/css/loading.css?v=7">
-    <link rel="stylesheet" href="assets/css/home.css?v=36">
-    <link rel="stylesheet" href="assets/css/game.css?v=33">
-    <link rel="stylesheet" href="assets/css/compatibility.css?v=7">
-    <link rel="stylesheet" href="assets/css/skeleton.css?v=11">
+    <link rel="stylesheet" href="assets/css/home.css?v=39">
+    <link rel="stylesheet" href="assets/css/game.css?v=36">
+    <link rel="stylesheet" href="assets/css/compatibility.css?v=10">
+    <link rel="stylesheet" href="assets/css/skeleton.css?v=13">
     <!-- Google Tag Manager -->
     <script>
         (function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':
@@ -172,7 +172,7 @@
         <button
             id="theme-toggle"
             type="button"
-            aria-label="Cambiar a modo oscuro"
+            aria-label="Switch to dark mode"
             aria-pressed="true"
         ></button>
         <button
@@ -260,8 +260,16 @@
 
     <section id="home-view" class="spa-view">
     <div class="home-hero">
-        <h2 class="home-hero-title">Native Android Port List</h2>
-        <p class="home-hero-subtitle">Discover, compare, and track native game ports for Android.</p>
+        <div class="home-hero-copy">
+            <h2 class="home-hero-title">Native Android Port List</h2>
+            <p class="home-hero-subtitle">Discover, compare, and track native game ports for Android.</p>
+        </div>
+        <div class="home-hero-meta">
+            <div id="home-hero-stats" class="home-hero-stats" hidden></div>
+            <a href="./?page=compatibility" class="home-hero-compat-link">
+                Check Compatibility <span aria-hidden="true">→</span>
+            </a>
+        </div>
     </div>
 
     <section
