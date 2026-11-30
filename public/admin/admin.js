@@ -21,6 +21,11 @@ import {
   updateCommunityLinkReportStatus,
   waitForDispatchedWorkflow,
 } from "../js/lib/github-admin.js";
+import {
+  parseGithubRepo,
+  parseGitlabProject,
+  resolvePortSyncTarget,
+} from "../js/lib/source-parsers.js";
 
 const $ = (id) => document.getElementById(id);
 const loginView = $("login-view");
@@ -695,6 +700,7 @@ function renderEditor() {
       <div class="port-card-footer">
         <button type="button" class="button small danger-button" data-remove-port="${i}">Eliminar port</button>
         <a class="button small secondary port-open-link${isRepoDown ? " is-repo-down" : ""}${openUrl ? "" : " is-disabled"}" data-open-port="${i}"${openUrl ? ` href="${esc(openUrl)}" target="_blank" rel="noopener noreferrer"` : ' aria-disabled="true" tabindex="-1"'} title="${esc(openUrl || "Agregá un enlace del port para abrirlo")}">Abrir port ↗</a>
+        <button type="button" class="button small secondary" data-sync-game="${i}" title="Sincronizar este juego desde sus fuentes (GitHub, GitLab o Play Store)">Sync</button>
       </div>
     </article>`;
   }).join("") || '<p class="muted">Esta ficha todavía no tiene ports.</p>';
@@ -1624,6 +1630,12 @@ $("ports-list").addEventListener("click", async (event) => {
     updatePublishUi();
     return;
   }
+  const syncGameButton = event.target.closest("[data-sync-game]");
+  if (syncGameButton) {
+    if (busy) return;
+    await syncCurrentGameSources();
+    return;
+  }
   const inspectButton = event.target.closest("[data-inspect-port]");
   if (!inspectButton || busy) return;
   const game = readDraft();
@@ -1648,6 +1660,151 @@ $("ports-list").addEventListener("click", async (event) => {
     setBusy(false);
   }
 });
+
+async function syncCurrentGameSources() {
+  const game = readDraft();
+  if (!game) return;
+  const targets = (game.ports || [])
+    .map((port) => ({ port, syncInfo: resolvePortSyncTarget(port) }))
+    .filter(({ syncInfo }) => Boolean(syncInfo.provider && syncInfo.target));
+
+  if (!targets.length) {
+    notice("Este juego no tiene ports con fuente sincronizable (GitHub, GitLab o Play Store).", "error");
+    return;
+  }
+
+  setBusy(true, `Sincronizando ${game.name || "juego"}…`);
+  let updatedCount = 0;
+  let downCount = 0;
+  let errorCount = 0;
+  let firstError = "";
+
+  try {
+    const outcomes = await Promise.allSettled(
+      targets.map(async ({ port, syncInfo }) => {
+        const lookupTarget =
+          syncInfo.provider === "gitlab" && !/^https?:\/\//i.test(syncInfo.target)
+            ? `https://gitlab.com/${syncInfo.target.replace(/^\/+/, "")}`
+            : syncInfo.target;
+        const result = await runGithubLookup("port_source", lookupTarget, {
+          bypassCache: true,
+          timeoutMs: 180000,
+          pollIntervalMs: 1000,
+        });
+        const info = result?.data || result || {};
+        const now = new Date().toISOString();
+
+        if (info.status === "down") {
+          const downLabel = syncInfo.provider === "playstore" ? "App Down" : "Repo Down";
+          const changed =
+            port.githubStatus !== "down" ||
+            port.link !== downLabel ||
+            port.syncProvider !== syncInfo.provider ||
+            port.syncTarget !== syncInfo.target;
+          Object.assign(port, {
+            githubRepo: syncInfo.githubRepo || "",
+            syncProvider: syncInfo.provider,
+            syncTarget: syncInfo.target,
+            githubStatus: "down",
+            link: downLabel,
+            lastCheckedAt: now,
+          });
+          return { status: "down", changed };
+        }
+
+        const nextVersion = info.version || port.version;
+        const nextLastUpdate = info.lastUpdate || port.lastUpdate;
+        const nextLink =
+          port.link === "Repo Down" ||
+          port.link === "App Down" ||
+          !port.link ||
+          /github|gitlab|play\s*store|playstore/i.test(port.link)
+            ? (info.link || port.link)
+            : port.link;
+
+        let nextUrl = port.url;
+        if (syncInfo.provider === "github") {
+          const parsed = parseGithubRepo(port.url);
+          if (
+            !nextUrl ||
+            info.moved ||
+            (parsed && info.apkUrl && /\/releases\/|github\.com/i.test(nextUrl))
+          ) {
+            nextUrl = info.repoUrl || nextUrl;
+          }
+        } else if (syncInfo.provider === "gitlab") {
+          const parsed = parseGitlabProject(port.url);
+          if (
+            !nextUrl ||
+            info.moved ||
+            (parsed && info.apkUrl && /\/releases\/|gitlab\.com/i.test(nextUrl))
+          ) {
+            nextUrl = info.apkUrl || info.repoUrl || nextUrl;
+          }
+        } else if (syncInfo.provider === "playstore" && !nextUrl) {
+          nextUrl = info.storeUrl || info.repoUrl || nextUrl;
+        }
+
+        const nextGithubRepo =
+          syncInfo.provider === "github"
+            ? (info.githubRepo || syncInfo.githubRepo || "")
+            : "";
+        const nextSyncTarget = info.syncTarget || syncInfo.target;
+        const nextStatus = info.status || "ok";
+        const changed =
+          nextVersion !== port.version ||
+          nextLastUpdate !== port.lastUpdate ||
+          nextGithubRepo !== port.githubRepo ||
+          syncInfo.provider !== (port.syncProvider || "") ||
+          nextSyncTarget !== (port.syncTarget || "") ||
+          nextUrl !== port.url ||
+          nextLink !== port.link ||
+          port.githubStatus !== nextStatus;
+
+        Object.assign(port, {
+          githubRepo: nextGithubRepo,
+          syncProvider: syncInfo.provider,
+          syncTarget: nextSyncTarget,
+          githubStatus: nextStatus,
+          version: nextVersion,
+          lastUpdate: nextLastUpdate,
+          url: nextUrl,
+          link: nextLink,
+          lastCheckedAt: now,
+        });
+        return { status: nextStatus, changed };
+      })
+    );
+
+    for (const outcome of outcomes) {
+      if (outcome.status === "fulfilled") {
+        if (outcome.value.status === "down") downCount++;
+        if (outcome.value.changed) updatedCount++;
+      } else {
+        errorCount++;
+        if (!firstError) firstError = outcome.reason?.message || "Error consultando fuente.";
+      }
+    }
+
+    renderAll();
+
+    if (errorCount > 0 && updatedCount === 0 && downCount === 0) {
+      notice(`Error al sincronizar ${game.name || "el juego"}: ${firstError}`, "error");
+    } else {
+      const details = [];
+      if (updatedCount > 0) details.push(`${updatedCount} port(s) actualizado(s)`);
+      if (downCount > 0) details.push(`${downCount} caído(s)`);
+      if (errorCount > 0) details.push(`${errorCount} con error`);
+      const summary = details.length ? details.join(", ") : "sin cambios nuevos";
+      notice(
+        `Sync de ${game.name || "juego"} completado (${summary}). Guardá localmente cuando termines.`,
+        errorCount > 0 || downCount > 0 ? "error" : "success"
+      );
+    }
+  } finally {
+    setBusy(false);
+  }
+}
 $("game-form").addEventListener("input", (event) => {
   if (!currentGame()) return;
   if (event.target?.name === "platform" && event.target.value === "__add_new__") return;

@@ -1314,7 +1314,7 @@ export async function runGithubLookup(mode, url, options = {}) {
     const pat = options.pat || getStoredGithubPat();
     const cacheKey = cleanMode !== "optimize_cover" ? `${cleanMode}|${cleanUrl}` : "";
 
-    if (cacheKey && lookupResultCache.has(cacheKey)) {
+    if (!options.bypassCache && cacheKey && lookupResultCache.has(cacheKey)) {
         return lookupResultCache.get(cacheKey);
     }
 
