@@ -599,6 +599,343 @@ async function inspectPlayStoreApp(appInput: string) {
   };
 }
 
+function assertPublicHttpUrl(rawUrl: string): URL {
+  let target: URL;
+  try {
+    target = new URL(String(rawUrl || "").trim());
+  } catch {
+    throw new ClientInputError("URL inválida.");
+  }
+  if (target.protocol !== "https:" && target.protocol !== "http:") {
+    throw new ClientInputError("Solo se permiten URLs HTTP o HTTPS.");
+  }
+  const host = target.hostname.toLowerCase();
+  if (
+    !host ||
+    host === "localhost" ||
+    host.endsWith(".localhost") ||
+    host.endsWith(".local") ||
+    host.endsWith(".internal") ||
+    host === "0.0.0.0" ||
+    host.startsWith("127.") ||
+    host.startsWith("10.") ||
+    host.startsWith("192.168.") ||
+    host.startsWith("169.254.") ||
+    /^172\.(1[6-9]|2\d|3[01])\./.test(host) ||
+    host === "::1" ||
+    host.startsWith("[::1]") ||
+    host.startsWith("fc") ||
+    host.startsWith("fd") ||
+    host.startsWith("fe80")
+  ) {
+    throw new ClientInputError("Host no permitido.");
+  }
+  return target;
+}
+
+const GITLAB_STOP = new Set([
+  "-", "blob", "tree", "raw", "commits", "commit", "releases", "tags",
+  "issues", "merge_requests", "wikis", "snippets", "packages", "jobs",
+  "pipelines", "activity",
+]);
+
+function parseGitlabInput(rawUrl: string, allowAnyHost = false) {
+  const target = assertPublicHttpUrl(rawUrl);
+  const rawHost = target.hostname.toLowerCase();
+  const host = rawHost === "www.gitlab.com" ? "gitlab.com" : rawHost;
+  const isExplicit =
+    host === "gitlab.com" ||
+    /^gitlab\./i.test(host) ||
+    /\.gitlab\./i.test(host) ||
+    target.pathname.includes("/-/");
+  if (!allowAnyHost && !isExplicit) return null;
+  if (host === "github.com" || host === "www.github.com" || host === "play.google.com") {
+    return null;
+  }
+  const parts: string[] = [];
+  for (const seg of target.pathname.split("/").filter(Boolean)) {
+    if (GITLAB_STOP.has(seg.toLowerCase())) break;
+    parts.push(seg);
+  }
+  if (parts.length < 2) return null;
+  if (["explore", "users", "dashboard", "admin", "help", "api"].includes(parts[0].toLowerCase())) {
+    return null;
+  }
+  parts[parts.length - 1] = parts[parts.length - 1].replace(/\.git$/i, "");
+  if (parts.some((p) => !p || p === "." || p === "..")) return null;
+  const projectPath = parts.join("/");
+  const origin = host === "gitlab.com" ? "https://gitlab.com" : target.origin;
+  return {
+    origin,
+    host,
+    namespace: parts.slice(0, -1).join("/"),
+    project: parts[parts.length - 1],
+    projectPath,
+    webUrl: `${origin}/${projectPath}`,
+  };
+}
+
+const KNOWN_GITEA_HOSTS = new Set([
+  "codeberg.org",
+  "gitea.com",
+  "git.8gramlabs.com",
+  "git.eden-emu.dev",
+]);
+
+const GITEA_STOP = new Set([
+  "releases", "src", "raw", "commits", "commit", "tags", "branches",
+  "issues", "pulls", "actions", "packages", "projects", "wiki",
+  "activity", "archive", "settings", "compare", "forks", "stars",
+  "watchers", "graph",
+]);
+
+function parseGiteaInput(rawUrl: string, allowAnyHost = false) {
+  const target = assertPublicHttpUrl(rawUrl);
+  const host = target.hostname.toLowerCase();
+  if (
+    host === "github.com" ||
+    host === "www.github.com" ||
+    host === "gitlab.com" ||
+    host === "www.gitlab.com" ||
+    host === "play.google.com"
+  ) {
+    return null;
+  }
+  const isExplicit =
+    KNOWN_GITEA_HOSTS.has(host) ||
+    (/^(?:git|gitea|forgejo)\./i.test(host) &&
+      host !== "git.sr.ht" &&
+      !/^gitlab\./i.test(host));
+  if (!allowAnyHost && !isExplicit) return null;
+  const parts: string[] = [];
+  for (const seg of target.pathname.split("/").filter(Boolean)) {
+    if (GITEA_STOP.has(seg.toLowerCase())) break;
+    parts.push(seg);
+  }
+  if (parts.length < 2) return null;
+  const owner = parts[0];
+  const repo = parts[1].replace(/\.git$/i, "");
+  if (
+    !owner ||
+    !repo ||
+    owner === "." ||
+    owner === ".." ||
+    repo === "." ||
+    repo === ".." ||
+    ["explore", "user", "admin", "api", "assets", "attachments"].includes(owner.toLowerCase())
+  ) {
+    return null;
+  }
+  const fullName = `${owner}/${repo}`;
+  return {
+    origin: target.origin,
+    host,
+    owner,
+    repo,
+    fullName,
+    repoUrl: `${target.origin}/${fullName}`,
+  };
+}
+
+async function inspectGitlabUrl(rawUrl: string, allowAnyHost = false) {
+  const parsed = parseGitlabInput(rawUrl, allowAnyHost);
+  if (!parsed) throw new ClientInputError("URL de GitLab inválida.");
+
+  const glJson = async (apiPath: string) => {
+    const res = await fetchWithTimeout(`${parsed.origin}/api/v4${apiPath}`, {
+      headers: { Accept: "application/json", "User-Agent": "NAPL-lookup-metadata" },
+    });
+    const text = await res.text();
+    let data: any = {};
+    try {
+      data = text ? JSON.parse(text) : {};
+    } catch {
+      data = {};
+    }
+    return { res, data };
+  };
+
+  const encoded = encodeURIComponent(parsed.projectPath);
+  const { res: projRes, data: projData } = await glJson(`/projects/${encoded}`);
+  if (projRes.status === 404 || projRes.status === 410) {
+    return {
+      provider: "gitlab",
+      syncProvider: "gitlab",
+      status: "down",
+      syncTarget: parsed.host === "gitlab.com" ? parsed.projectPath : parsed.webUrl,
+      githubRepo: "",
+      repoUrl: parsed.webUrl,
+      error: `Repositorio de GitLab no disponible (HTTP ${projRes.status}).`,
+      checkedAt: new Date().toISOString(),
+    };
+  }
+  if (!projRes.ok) {
+    throw new Error(projData?.message || `GitLab HTTP ${projRes.status}`);
+  }
+
+  const canonicalPath = String(projData.path_with_namespace || parsed.projectPath);
+  const canonicalEncoded = encodeURIComponent(canonicalPath);
+  const repoUrl = String(projData.web_url || `${parsed.origin}/${canonicalPath}`);
+  const moved = canonicalPath.toLowerCase() !== parsed.projectPath.toLowerCase();
+
+  const [rels, tags, commits] = await Promise.all([
+    glJson(`/projects/${canonicalEncoded}/releases?per_page=1`),
+    glJson(`/projects/${canonicalEncoded}/repository/tags?per_page=1`),
+    glJson(`/projects/${canonicalEncoded}/repository/commits?per_page=1`),
+  ]);
+
+  const release = rels.res.ok && Array.isArray(rels.data) && rels.data.length > 0 ? rels.data[0] : null;
+  const tagFallback = !release && tags.res.ok && Array.isArray(tags.data) && tags.data.length > 0 ? tags.data[0] : null;
+  const commitFallback = !release && !tagFallback && commits.res.ok && Array.isArray(commits.data) && commits.data.length > 0 ? commits.data[0] : null;
+
+  const assetLinks: any[] = Array.isArray(release?.assets?.links) ? release.assets.links : [];
+  const apkAsset =
+    assetLinks.find(
+      (l) => /\.apk(?:$|[?#])/i.test(String(l?.name || l?.direct_asset_url || l?.url || "")) && !/debug/i.test(String(l?.name || ""))
+    ) ||
+    assetLinks.find((l) => /\.apk(?:$|[?#])/i.test(String(l?.name || l?.direct_asset_url || l?.url || "")));
+  let apkUrl = String(apkAsset?.direct_asset_url || apkAsset?.url || "").trim();
+  if (!apkUrl && release?.description) {
+    const mdApk = String(release.description).match(/https?:\/\/[^\s)"']+\.apk/i);
+    if (mdApk) apkUrl = mdApk[0];
+  }
+  const version = String(release?.tag_name || tagFallback?.name || "").trim();
+  const updatedIso =
+    release?.released_at ||
+    release?.created_at ||
+    tagFallback?.commit?.committed_date ||
+    commitFallback?.committed_date ||
+    projData.last_activity_at ||
+    "";
+  const releaseUrl = release?.tag_name
+    ? `${repoUrl}/-/releases/${encodeURIComponent(release.tag_name)}`
+    : repoUrl;
+
+  return {
+    provider: "gitlab",
+    syncProvider: "gitlab",
+    syncTarget: parsed.host === "gitlab.com" ? canonicalPath : repoUrl,
+    status: moved ? "moved" : "ok",
+    moved,
+    archived: Boolean(projData.archived),
+    githubRepo: "",
+    repoUrl,
+    releaseUrl,
+    apkUrl,
+    recommendedUrl: apkUrl || releaseUrl || repoUrl,
+    project: String(projData.name || parsed.project),
+    developer: String(projData.namespace?.name || projData.namespace?.full_path || parsed.namespace),
+    version,
+    lastUpdate: formatNaplDate(updatedIso),
+    link: projData.archived ? "Free (Gitlab - Archived)" : "Free (Gitlab)",
+    description: String(projData.description || ""),
+    checkedAt: new Date().toISOString(),
+  };
+}
+
+async function inspectGiteaUrl(rawUrl: string, allowAnyHost = false) {
+  const parsed = parseGiteaInput(rawUrl, allowAnyHost);
+  if (!parsed) throw new ClientInputError("URL de repositorio Gitea/Forgejo inválida.");
+
+  const gtJson = async (apiPath: string) => {
+    const res = await fetchWithTimeout(`${parsed.origin}/api/v1${apiPath}`, {
+      headers: { Accept: "application/json", "User-Agent": "NAPL-lookup-metadata" },
+    });
+    const contentType = String(res.headers.get("content-type") || "").toLowerCase();
+    const text = await res.text();
+    let data: any = null;
+    try {
+      data = text ? JSON.parse(text) : null;
+    } catch {
+      data = null;
+    }
+    return { res, data, isJson: contentType.includes("application/json") || data !== null };
+  };
+
+  const { res: repoRes, data: repoData, isJson } = await gtJson(
+    `/repos/${encodeURIComponent(parsed.owner)}/${encodeURIComponent(parsed.repo)}`
+  );
+
+  if (repoRes.status === 404 || repoRes.status === 410) {
+    if (!isJson || (repoData && typeof repoData !== "object")) {
+      throw new Error("El servidor no expone una API Gitea/Forgejo compatible.");
+    }
+    return {
+      provider: "gitea",
+      syncProvider: "gitea",
+      status: "down",
+      syncTarget: parsed.repoUrl,
+      githubRepo: "",
+      repoUrl: parsed.repoUrl,
+      error: `Repositorio no disponible (HTTP ${repoRes.status}).`,
+      checkedAt: new Date().toISOString(),
+    };
+  }
+  if (!repoRes.ok || !repoData || typeof repoData !== "object" || (!repoData.full_name && !repoData.name)) {
+    throw new Error(repoData?.message || `Gitea HTTP ${repoRes.status}`);
+  }
+
+  const canonicalFullName = String(repoData.full_name || parsed.fullName);
+  const [canonOwner, canonRepo] = canonicalFullName.split("/");
+  const ownerSeg = encodeURIComponent(canonOwner || parsed.owner);
+  const repoSeg = encodeURIComponent(canonRepo || parsed.repo);
+  const repoUrl = String(repoData.html_url || `${parsed.origin}/${canonicalFullName}`).replace(/\/+$/, "");
+  const moved = canonicalFullName.toLowerCase() !== parsed.fullName.toLowerCase();
+
+  const [rels, tags, commits] = await Promise.all([
+    gtJson(`/repos/${ownerSeg}/${repoSeg}/releases?limit=1`),
+    gtJson(`/repos/${ownerSeg}/${repoSeg}/tags?limit=1`),
+    gtJson(`/repos/${ownerSeg}/${repoSeg}/commits?limit=1`),
+  ]);
+
+  const release = rels.res.ok && Array.isArray(rels.data) && rels.data.length > 0 ? rels.data[0] : null;
+  const tagFallback = !release && tags.res.ok && Array.isArray(tags.data) && tags.data.length > 0 ? tags.data[0] : null;
+  const commitFallback = !release && !tagFallback && commits.res.ok && Array.isArray(commits.data) && commits.data.length > 0 ? commits.data[0] : null;
+
+  const assets: any[] = Array.isArray(release?.assets) ? release.assets : [];
+  const apkAsset =
+    assets.find((a) => /\.apk(?:$|[?#])/i.test(String(a?.name || a?.browser_download_url || "")) && !/debug/i.test(String(a?.name || ""))) ||
+    assets.find((a) => /\.apk(?:$|[?#])/i.test(String(a?.name || a?.browser_download_url || "")));
+  const apkUrl = String(apkAsset?.browser_download_url || "").trim();
+  const version = String(release?.tag_name || tagFallback?.name || "").trim();
+  const updatedIso =
+    release?.published_at ||
+    release?.created_at ||
+    tagFallback?.commit?.created ||
+    commitFallback?.commit?.committer?.date ||
+    commitFallback?.created ||
+    repoData.updated_at ||
+    "";
+  const releaseUrl = String(
+    release?.html_url ||
+      (release?.tag_name ? `${repoUrl}/releases/tag/${encodeURIComponent(release.tag_name)}` : repoUrl)
+  );
+  const hostLabel = parsed.host === "codeberg.org" ? "Codeberg" : "Gitea";
+
+  return {
+    provider: "gitea",
+    syncProvider: "gitea",
+    syncTarget: repoUrl,
+    status: moved ? "moved" : "ok",
+    moved,
+    archived: Boolean(repoData.archived),
+    githubRepo: "",
+    repoUrl,
+    releaseUrl,
+    apkUrl,
+    recommendedUrl: repoUrl,
+    project: String(repoData.name || parsed.repo),
+    developer: String(
+      repoData.owner?.full_name || repoData.owner?.login || repoData.owner?.username || parsed.owner
+    ).trim(),
+    version,
+    lastUpdate: formatNaplDate(updatedIso),
+    link: repoData.archived ? `Free (${hostLabel} - Archived)` : `Free (${hostLabel})`,
+    description: String(repoData.description || ""),
+    checkedAt: new Date().toISOString(),
+  };
+}
+
 Deno.serve(async (request) => {
   if (request.method === "OPTIONS") {
     return new Response(null, { status: 204, headers: corsHeaders });
@@ -634,10 +971,27 @@ Deno.serve(async (request) => {
     } else if (mode === "itch") {
       data = await inspectItchPage(url);
     } else if (mode === "port_source" || mode === "source") {
-      if (!parsePlayStorePackage(url)) {
-        throw new ClientInputError("Solo se admite Play Store en este endpoint para fuentes de port.");
+      if (parsePlayStorePackage(url)) {
+        data = await inspectPlayStoreApp(url);
+      } else if (parseGitlabInput(url)) {
+        data = await inspectGitlabUrl(url);
+      } else if (parseGiteaInput(url)) {
+        data = await inspectGiteaUrl(url);
+      } else if (parseGiteaInput(url, true)) {
+        try {
+          data = await inspectGiteaUrl(url, true);
+        } catch {
+          if (parseGitlabInput(url, true)) {
+            data = await inspectGitlabUrl(url, true);
+          } else {
+            throw new ClientInputError("No se pudieron leer metadatos de esa URL.");
+          }
+        }
+      } else if (parseGitlabInput(url, true)) {
+        data = await inspectGitlabUrl(url, true);
+      } else {
+        throw new ClientInputError("Fuente no admitida en este endpoint.");
       }
-      data = await inspectPlayStoreApp(url);
     } else {
       throw new ClientInputError(`Modo no soportado: ${mode}`);
     }

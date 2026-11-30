@@ -1032,7 +1032,11 @@ async function tryEdgeLookup(mode, url, pat) {
         }
         const payload = await res.json().catch(() => null);
         if (!res.ok || !payload?.ok) {
-            if ((res.status === 400 || res.status === 422) && payload?.error) {
+            if (
+                (res.status === 400 || res.status === 422) &&
+                payload?.error &&
+                !/solo se admite play store/i.test(String(payload.error))
+            ) {
                 const err = new Error(payload.error);
                 err.fromLookupApi = true;
                 throw err;
@@ -1128,11 +1132,19 @@ async function inspectGithubRepoDirect(rawTarget, pat) {
 }
 
 async function inspectGitlabProjectDirect(rawTarget) {
-    const parsed = parseGitlabProject(rawTarget);
+    let parsed = parseGitlabProject(rawTarget, { allowAnyHost: true });
+    if (
+        !parsed &&
+        typeof rawTarget === "string" &&
+        /^[^/\s:]+\/[^/\s:]+/.test(rawTarget.trim()) &&
+        !/^https?:\/\//i.test(rawTarget.trim())
+    ) {
+        parsed = parseGitlabProject(`https://gitlab.com/${rawTarget.trim()}`);
+    }
     if (!parsed) throw new Error("URL de GitLab inválida.");
 
     const glJson = async (apiPath) => {
-        const res = await fetch(`https://gitlab.com/api/v4${apiPath}`, {
+        const res = await fetch(`${parsed.origin}/api/v4${apiPath}`, {
             headers: { Accept: "application/json" },
             cache: "no-store",
         });
@@ -1146,10 +1158,10 @@ async function inspectGitlabProjectDirect(rawTarget) {
         return {
             provider: "gitlab",
             syncProvider: "gitlab",
-            syncTarget: parsed.projectPath,
+            syncTarget: parsed.host === "gitlab.com" ? parsed.projectPath : parsed.webUrl,
             status: "down",
             githubRepo: "",
-            repoUrl: `https://gitlab.com/${parsed.projectPath}`,
+            repoUrl: parsed.webUrl,
             error: `Repositorio de GitLab no disponible (HTTP ${projRes.status}).`,
             checkedAt: new Date().toISOString(),
         };
@@ -1160,7 +1172,7 @@ async function inspectGitlabProjectDirect(rawTarget) {
 
     const canonicalPath = String(projData.path_with_namespace || parsed.projectPath);
     const canonicalEncoded = encodeURIComponent(canonicalPath);
-    const repoUrl = String(projData.web_url || `https://gitlab.com/${canonicalPath}`);
+    const repoUrl = String(projData.web_url || `${parsed.origin}/${canonicalPath}`);
     const moved = canonicalPath.toLowerCase() !== parsed.projectPath.toLowerCase();
 
     let release = null;
@@ -1213,7 +1225,7 @@ async function inspectGitlabProjectDirect(rawTarget) {
     return {
         provider: "gitlab",
         syncProvider: "gitlab",
-        syncTarget: canonicalPath,
+        syncTarget: parsed.host === "gitlab.com" ? canonicalPath : repoUrl,
         status: moved ? "moved" : "ok",
         moved,
         archived: Boolean(projData.archived),
@@ -1327,13 +1339,16 @@ export async function runGithubLookup(mode, url, options = {}) {
             } catch {
                 // Fall back to local endpoint or GitHub Actions
             }
-        } else if (parseGitlabProject(cleanUrl)) {
-            try {
-                const res = await inspectGitlabProjectDirect(cleanUrl);
-                setCachedLookupResult(cacheKey, res);
-                return res;
-            } catch {
-                // Fall back to local endpoint or GitHub Actions
+        } else {
+            const glParsed = parseGitlabProject(cleanUrl);
+            if (glParsed && glParsed.host === "gitlab.com") {
+                try {
+                    const res = await inspectGitlabProjectDirect(cleanUrl);
+                    setCachedLookupResult(cacheKey, res);
+                    return res;
+                } catch {
+                    // Fall back to local endpoint or GitHub Actions
+                }
             }
         }
     }

@@ -24,6 +24,7 @@ import {
 import {
   parseGithubRepo,
   parseGitlabProject,
+  parseGiteaRepo,
   resolvePortSyncTarget,
 } from "../js/lib/source-parsers.js";
 
@@ -1669,7 +1670,7 @@ async function syncCurrentGameSources() {
     .filter(({ syncInfo }) => Boolean(syncInfo.provider && syncInfo.target));
 
   if (!targets.length) {
-    notice("Este juego no tiene ports con fuente sincronizable (GitHub, GitLab o Play Store).", "error");
+    notice("Este juego no tiene ports con fuente sincronizable (GitHub, GitLab, Gitea/Codeberg o Play Store).", "error");
     return;
   }
 
@@ -1718,7 +1719,7 @@ async function syncCurrentGameSources() {
           port.link === "Repo Down" ||
           port.link === "App Down" ||
           !port.link ||
-          /github|gitlab|play\s*store|playstore/i.test(port.link)
+          /github|gitlab|gitea|codeberg|play\s*store|playstore/i.test(port.link)
             ? (info.link || port.link)
             : port.link;
 
@@ -1733,13 +1734,25 @@ async function syncCurrentGameSources() {
             nextUrl = info.repoUrl || nextUrl;
           }
         } else if (syncInfo.provider === "gitlab") {
-          const parsed = parseGitlabProject(port.url);
+          const parsed = parseGitlabProject(port.url, { allowAnyHost: true });
           if (
             !nextUrl ||
             info.moved ||
-            (parsed && info.apkUrl && /\/releases\/|gitlab\.com/i.test(nextUrl))
+            (parsed && info.apkUrl && /\/releases\/|gitlab\./i.test(nextUrl))
           ) {
             nextUrl = info.apkUrl || info.repoUrl || nextUrl;
+          }
+        } else if (syncInfo.provider === "gitea") {
+          const parsed = parseGiteaRepo(port.url, { allowAnyHost: true });
+          if (
+            !nextUrl ||
+            info.moved ||
+            (parsed && info.apkUrl && /\/releases\//i.test(nextUrl))
+          ) {
+            nextUrl =
+              parsed && info.apkUrl && /\/releases\//i.test(nextUrl || "")
+                ? info.apkUrl
+                : (info.repoUrl || nextUrl);
           }
         } else if (syncInfo.provider === "playstore" && !nextUrl) {
           nextUrl = info.storeUrl || info.repoUrl || nextUrl;
