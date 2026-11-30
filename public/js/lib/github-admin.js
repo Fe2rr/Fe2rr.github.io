@@ -667,18 +667,23 @@ async function commitRepoFiles(files, { message, pat, configOverrides = {} } = {
 
     const blobsPromise = Promise.all(
         files.map(async (file) => {
+            const base64Content = file.isBase64
+                ? String(file.content || "").replace(/\s+/g, "")
+                : utf8ToBase64(file.content);
             const { data: blob } = await githubApi(
                 `/repos/${cfg.dataRepo}/git/blobs`,
                 {
                     pat: token,
                     method: "POST",
                     body: {
-                        content: utf8ToBase64(file.content),
+                        content: base64Content,
                         encoding: "base64",
                     },
                 }
             );
-            setCachedBlobText(`${cfg.dataRepo}:${blob.sha}`, file.content);
+            if (!file.isBase64 && typeof file.content === "string") {
+                setCachedBlobText(`${cfg.dataRepo}:${blob.sha}`, file.content);
+            }
             return {
                 path: file.path,
                 mode: "100644",
@@ -749,6 +754,7 @@ export async function saveAndPublishCatalogState(
     {
         message = "NAPL Admin: update catalog state and publish public JSON",
         publishPublic = true,
+        extraFiles = [],
         pat,
         configOverrides = {},
     } = {}
@@ -774,6 +780,14 @@ export async function saveAndPublishCatalogState(
             path: "public/assets/data/catalog.json",
             content: JSON.stringify(publicDoc) + "\n",
         });
+    }
+
+    if (Array.isArray(extraFiles) && extraFiles.length > 0) {
+        for (const extra of extraFiles) {
+            if (extra?.path && typeof extra.content === "string") {
+                files.push(extra);
+            }
+        }
     }
 
     const { commitSha } = await commitRepoFiles(files, {
@@ -1601,4 +1615,79 @@ export async function fetchCommunityAdminDashboard({ pat, configOverrides = {} }
         ratings,
         popularity,
     };
+}
+
+export async function readRepoBinaryBlobDataUrl(
+    repoPath,
+    mimeType = "image/webp",
+    { pat, configOverrides = {} } = {}
+) {
+    const cfg = { ...getSessionConfig(), ...configOverrides };
+    const token = pat || getStoredGithubPat();
+    if (!token) return "";
+    const cleanPath = String(repoPath || "").replace(/^\/+/, "");
+    if (!cleanPath) return "";
+    const blobSha = await resolveBlobShaFromBranch(cfg, cleanPath, token);
+    const { data: blob } = await githubApi(
+        `/repos/${cfg.dataRepo}/git/blobs/${blobSha}`,
+        { pat: token }
+    );
+    const cleanBase64 = String(blob?.content || "").replace(/\s+/g, "");
+    if (!cleanBase64) return "";
+    return `data:${mimeType};base64,${cleanBase64}`;
+}
+
+export async function fetchRemoteCoverForImport(rawUrl, { pat } = {}) {
+    let target;
+    try {
+        target = new URL(String(rawUrl || "").trim());
+    } catch {
+        throw new Error("Ingresá una URL de imagen válida.");
+    }
+    if (target.protocol !== "https:" && target.protocol !== "http:") {
+        throw new Error("Solo se permiten URLs HTTP o HTTPS.");
+    }
+    const cleanUrl = target.toString();
+    const token = pat || getStoredGithubPat();
+
+    const localData = await tryLocalLookup("cover_import", cleanUrl);
+    if (localData?.dataUrl) {
+        return localData;
+    }
+
+    const edgeData = await tryEdgeLookup("cover_import", cleanUrl, token);
+    if (edgeData?.dataUrl) {
+        return edgeData;
+    }
+
+    const wsrvUrl = `https://wsrv.nl/?url=${encodeURIComponent(cleanUrl)}&output=webp&w=400&q=86`;
+    for (const candidateUrl of [wsrvUrl, cleanUrl]) {
+        try {
+            const res = await fetch(candidateUrl, {
+                method: "GET",
+                mode: "cors",
+                referrerPolicy: "no-referrer",
+                signal: AbortSignal.timeout(12_000),
+            });
+            const rawType = String(res.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
+            if (!res.ok || !/^image\/(?:jpeg|jpg|png|webp|gif|avif|bmp)$/i.test(rawType)) {
+                continue;
+            }
+            const blob = await res.blob();
+            if (!blob || blob.size === 0 || blob.size > 8 * 1024 * 1024) {
+                continue;
+            }
+            return {
+                blob,
+                mimeType: rawType === "image/jpg" ? "image/jpeg" : rawType,
+                sourceUrl: cleanUrl,
+            };
+        } catch {
+            // Try next fallback
+        }
+    }
+
+    throw new Error(
+        "No se pudo descargar la imagen desde esa URL. Podés guardarla en tu dispositivo y subirla como archivo."
+    );
 }

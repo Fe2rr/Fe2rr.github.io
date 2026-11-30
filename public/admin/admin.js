@@ -4,6 +4,7 @@ import {
   dispatchWorkflow,
   exportEncryptedGithubVault,
   fetchCommunityAdminDashboard,
+  fetchRemoteCoverForImport,
   getStoredGithubPat,
   hasEncryptedGithubVault,
   hasLegacyPlaintextPat,
@@ -12,6 +13,7 @@ import {
   loginWithGithubPat,
   readAdminCatalogState,
   readPendingLinkReports,
+  readRepoBinaryBlobDataUrl,
   runGithubLookup,
   saveAndPublishCatalogState,
   setupGithubPasswordVault,
@@ -40,6 +42,7 @@ let useLegacyMigrationPat = !hasEncryptedGithubVault() && hasLegacyPlaintextPat(
 
 const LOCAL_DRAFT_DB = "napl_admin_drafts_v1";
 const LOCAL_DRAFT_STORE = "drafts";
+const LOCAL_COVERS_STORE = "pending_covers";
 const LOCAL_DRAFT_KEY = "Fe2rr/NAPL-Data";
 let remoteStateSha = "";
 let publishedGameSnapshots = new Map();
@@ -47,6 +50,10 @@ let publishedPlatformOrderJson = "[]";
 let hasLocalDraftSaved = false;
 let lastSavedDraftSnapshot = "";
 let pendingReportsByPortId = new Map();
+let pendingCoversMap = new Map();
+let recentlyPublishedCoversMap = new Map();
+let repoCoverPreviewCache = new Map();
+let lastRenderedCoverSlug = "";
 
 const esc = (value) => String(value ?? "").replace(/[&<>"']/g, (c) => ({
   "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
@@ -189,11 +196,14 @@ function openDraftDb() {
       reject(new Error("IndexedDB unavailable"));
       return;
     }
-    const req = indexedDB.open(LOCAL_DRAFT_DB, 1);
+    const req = indexedDB.open(LOCAL_DRAFT_DB, 2);
     req.onupgradeneeded = () => {
       const db = req.result;
       if (!db.objectStoreNames.contains(LOCAL_DRAFT_STORE)) {
         db.createObjectStore(LOCAL_DRAFT_STORE, { keyPath: "key" });
+      }
+      if (!db.objectStoreNames.contains(LOCAL_COVERS_STORE)) {
+        db.createObjectStore(LOCAL_COVERS_STORE, { keyPath: "publicPath" });
       }
     };
     req.onsuccess = () => resolve(req.result);
@@ -242,6 +252,389 @@ async function clearLocalDraftRecord() {
   } catch {
     return false;
   }
+}
+
+async function readPendingCoversFromDb() {
+  try {
+    const db = await openDraftDb();
+    if (!db.objectStoreNames.contains(LOCAL_COVERS_STORE)) {
+      db.close();
+      return [];
+    }
+    return await new Promise((resolve) => {
+      const tx = db.transaction(LOCAL_COVERS_STORE, "readonly");
+      const req = tx.objectStore(LOCAL_COVERS_STORE).getAll();
+      req.onsuccess = () => resolve(Array.isArray(req.result) ? req.result : []);
+      req.onerror = () => resolve([]);
+      tx.oncomplete = () => db.close();
+    });
+  } catch {
+    return [];
+  }
+}
+
+async function syncPendingCoversToDb(entries) {
+  try {
+    const db = await openDraftDb();
+    if (!db.objectStoreNames.contains(LOCAL_COVERS_STORE)) {
+      db.close();
+      return false;
+    }
+    return await new Promise((resolve) => {
+      const tx = db.transaction(LOCAL_COVERS_STORE, "readwrite");
+      const store = tx.objectStore(LOCAL_COVERS_STORE);
+      store.clear();
+      for (const entry of entries || []) {
+        if (entry?.publicPath && entry?.repoPath && entry?.base64) {
+          store.put(entry);
+        }
+      }
+      tx.oncomplete = () => { db.close(); resolve(true); };
+      tx.onerror = () => { db.close(); resolve(false); };
+    });
+  } catch {
+    return false;
+  }
+}
+
+async function clearPendingCoversStorage() {
+  try {
+    const db = await openDraftDb();
+    if (!db.objectStoreNames.contains(LOCAL_COVERS_STORE)) {
+      db.close();
+      return true;
+    }
+    return await new Promise((resolve) => {
+      const tx = db.transaction(LOCAL_COVERS_STORE, "readwrite");
+      tx.objectStore(LOCAL_COVERS_STORE).clear();
+      tx.oncomplete = () => { db.close(); resolve(true); };
+      tx.onerror = () => { db.close(); resolve(false); };
+    });
+  } catch {
+    return false;
+  }
+}
+
+async function loadPendingCoversIntoMemory() {
+  pendingCoversMap.clear();
+  const records = await readPendingCoversFromDb();
+  for (const record of records) {
+    if (record?.publicPath && record?.repoPath && record?.base64) {
+      pendingCoversMap.set(record.publicPath, record);
+    }
+  }
+}
+
+function getReferencedPendingCoverEntries() {
+  const referenced = [];
+  const seen = new Set();
+  for (const game of state?.catalog?.games || []) {
+    const key = String(game?.coverUrl || "").trim();
+    if (!key || seen.has(key)) continue;
+    const entry = pendingCoversMap.get(key);
+    if (entry?.repoPath && entry?.base64) {
+      seen.add(key);
+      referenced.push(entry);
+    }
+  }
+  return referenced;
+}
+
+function pruneUnusedPendingCovers() {
+  const activeKeys = new Set(
+    (state?.catalog?.games || [])
+      .map((game) => String(game?.coverUrl || "").trim())
+      .filter(Boolean)
+  );
+  for (const key of [...pendingCoversMap.keys()]) {
+    if (!activeKeys.has(key)) {
+      pendingCoversMap.delete(key);
+    }
+  }
+}
+
+function arrayBufferToBase64(buffer) {
+  const bytes = new Uint8Array(buffer);
+  const chunkSize = 0x8000;
+  let binary = "";
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
+  }
+  return btoa(binary);
+}
+
+async function computeSha256Hex(buffer) {
+  if (globalThis.crypto?.subtle) {
+    const digest = await globalThis.crypto.subtle.digest("SHA-256", buffer);
+    return [...new Uint8Array(digest)]
+      .map((byte) => byte.toString(16).padStart(2, "0"))
+      .join("");
+  }
+  const view = new Uint8Array(buffer);
+  let hash = 2166136261;
+  for (let i = 0; i < view.length; i += 1) {
+    hash ^= view[i];
+    hash = Math.imul(hash, 16777619);
+  }
+  return (hash >>> 0).toString(16).padStart(8, "0");
+}
+
+function loadImageElementFromBlob(blob) {
+  return new Promise((resolve, reject) => {
+    const objectUrl = URL.createObjectURL(blob);
+    const img = new Image();
+    img.onload = () => {
+      URL.revokeObjectURL(objectUrl);
+      resolve(img);
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(objectUrl);
+      reject(new Error("No se pudo decodificar la imagen."));
+    };
+    img.src = objectUrl;
+  });
+}
+
+async function renderCoverToOptimizedBlob(inputBlob, { maxWidth = 400, maxHeight = 600 } = {}) {
+  let bitmap = null;
+  let imgEl = null;
+  try {
+    if (typeof createImageBitmap === "function") {
+      try {
+        bitmap = await createImageBitmap(inputBlob);
+      } catch {
+        bitmap = null;
+      }
+    }
+    if (!bitmap) {
+      imgEl = await loadImageElementFromBlob(inputBlob);
+    }
+    const srcWidth = Number(bitmap ? bitmap.width : imgEl?.naturalWidth) || 0;
+    const srcHeight = Number(bitmap ? bitmap.height : imgEl?.naturalHeight) || 0;
+    if (srcWidth <= 0 || srcHeight <= 0) {
+      throw new Error("La imagen no tiene dimensiones válidas.");
+    }
+
+    const scale = Math.min(1, maxWidth / srcWidth, maxHeight / srcHeight);
+    const width = Math.max(1, Math.round(srcWidth * scale));
+    const height = Math.max(1, Math.round(srcHeight * scale));
+
+    const canvas = document.createElement("canvas");
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) {
+      throw new Error("No se pudo inicializar el editor de imagen del navegador.");
+    }
+    ctx.drawImage(bitmap || imgEl, 0, 0, width, height);
+
+    let outBlob = await new Promise((resolve) =>
+      canvas.toBlob((blob) => resolve(blob), "image/webp", 0.86)
+    );
+    let ext = "webp";
+    let mimeType = "image/webp";
+    if (!outBlob || (outBlob.type && outBlob.type !== "image/webp")) {
+      outBlob = await new Promise((resolve) =>
+        canvas.toBlob((blob) => resolve(blob), "image/png")
+      );
+      ext = "png";
+      mimeType = "image/png";
+    }
+    if (!outBlob || outBlob.size === 0) {
+      throw new Error("No se pudo convertir la portada en el navegador.");
+    }
+    return { blob: outBlob, width, height, ext, mimeType };
+  } finally {
+    bitmap?.close?.();
+  }
+}
+
+function getSiteRootUrl() {
+  try {
+    return new URL("../", window.location.href);
+  } catch {
+    return null;
+  }
+}
+
+function resolveCoverPreviewUrl(coverUrl) {
+  const cleanUrl = String(coverUrl || "").trim();
+  if (!cleanUrl) return "";
+  if (
+    /^https?:\/\//i.test(cleanUrl) ||
+    /^data:image\//i.test(cleanUrl) ||
+    /^blob:/i.test(cleanUrl)
+  ) {
+    return cleanUrl;
+  }
+  const cleanRelative = cleanUrl.replace(/^\/+/, "");
+  const rootUrl = getSiteRootUrl();
+  if (rootUrl) {
+    try {
+      return new URL(cleanRelative, rootUrl).toString();
+    } catch {
+      return cleanUrl;
+    }
+  }
+  return cleanUrl;
+}
+
+function renderCoverPreview(coverUrl) {
+  const preview = $("game-cover-preview");
+  const placeholder = $("game-cover-placeholder");
+  const pendingBadge = $("cover-pending-badge");
+  const clearBtn = $("clear-pending-cover-btn");
+  if (!preview || !placeholder) return;
+
+  const cleanUrl = String(coverUrl || "").trim();
+  preview.dataset.coverPath = cleanUrl;
+  preview.onload = null;
+  preview.onerror = null;
+
+  if (!cleanUrl) {
+    preview.hidden = true;
+    preview.removeAttribute("src");
+    placeholder.hidden = false;
+    if (pendingBadge) pendingBadge.hidden = true;
+    if (clearBtn) clearBtn.hidden = true;
+    return;
+  }
+
+  const pending = pendingCoversMap.get(cleanUrl);
+  if (pending?.dataUrl) {
+    preview.src = pending.dataUrl;
+    preview.hidden = false;
+    placeholder.hidden = true;
+    if (pendingBadge) pendingBadge.hidden = false;
+    if (clearBtn) clearBtn.hidden = false;
+    return;
+  }
+
+  if (pendingBadge) pendingBadge.hidden = true;
+  if (clearBtn) clearBtn.hidden = true;
+
+  const cachedDataUrl =
+    recentlyPublishedCoversMap.get(cleanUrl) || repoCoverPreviewCache.get(cleanUrl);
+  if (cachedDataUrl) {
+    preview.src = cachedDataUrl;
+    preview.hidden = false;
+    placeholder.hidden = true;
+    return;
+  }
+
+  const cleanRelative = cleanUrl.replace(/^\/+/, "");
+  const isLocalAsset = /^assets\//i.test(cleanRelative);
+  const resolvedSrc = resolveCoverPreviewUrl(cleanUrl);
+
+  preview.onload = () => {
+    if (preview.dataset.coverPath !== cleanUrl) return;
+    preview.hidden = false;
+    placeholder.hidden = true;
+  };
+  preview.onerror = async () => {
+    preview.onerror = null;
+    if (preview.dataset.coverPath !== cleanUrl) return;
+    preview.hidden = true;
+    placeholder.hidden = false;
+    if (isLocalAsset && pat) {
+      try {
+        const mimeType = cleanRelative.endsWith(".png")
+          ? "image/png"
+          : cleanRelative.endsWith(".jpg") || cleanRelative.endsWith(".jpeg")
+          ? "image/jpeg"
+          : "image/webp";
+        const dataUrl = await readRepoBinaryBlobDataUrl(
+          `public/${cleanRelative}`,
+          mimeType,
+          { pat }
+        );
+        if (dataUrl && preview.dataset.coverPath === cleanUrl) {
+          repoCoverPreviewCache.set(cleanUrl, dataUrl);
+          preview.src = dataUrl;
+          preview.hidden = false;
+          placeholder.hidden = true;
+        }
+      } catch {
+        // Keep placeholder if GitHub blob is unavailable
+      }
+    }
+  };
+
+  preview.hidden = false;
+  placeholder.hidden = true;
+  preview.src = resolvedSrc;
+}
+
+async function processAndStageCoverFileOrBlob(inputBlob, sourceLabel = "portada") {
+  const game = readDraft();
+  if (!game) {
+    throw new Error("Seleccioná o creá un juego antes de subir una portada.");
+  }
+  if (!inputBlob || inputBlob.size === 0) {
+    throw new Error("El archivo de imagen está vacío.");
+  }
+  if (inputBlob.size > 12 * 1024 * 1024) {
+    throw new Error("La imagen supera el máximo permitido de 12 MB.");
+  }
+
+  const previousUrl = String(game.coverUrl || "").trim();
+  const existingPending = pendingCoversMap.get(previousUrl);
+  const inheritedPreviousUrl = existingPending ? String(existingPending.previousCoverUrl || "") : previousUrl;
+
+  const optimized = await renderCoverToOptimizedBlob(inputBlob);
+  const buffer = await optimized.blob.arrayBuffer();
+  const base64 = arrayBufferToBase64(buffer);
+  const hash8 = (await computeSha256Hex(buffer)).slice(0, 8);
+  const slugBase = makeSlug(game.slug || game.name || "cover") || "cover";
+  const fileName = `${slugBase}-${hash8}.${optimized.ext}`;
+  const publicPath = `assets/covers/custom/${fileName}`;
+  const repoPath = `public/${publicPath}`;
+  const dataUrl = `data:${optimized.mimeType};base64,${base64}`;
+
+  const entry = {
+    publicPath,
+    repoPath,
+    mimeType: optimized.mimeType,
+    base64,
+    dataUrl,
+    width: optimized.width,
+    height: optimized.height,
+    sourceName: String(sourceLabel || fileName).slice(0, 120),
+    previousCoverUrl: inheritedPreviousUrl,
+    createdAt: new Date().toISOString(),
+  };
+
+  pendingCoversMap.set(publicPath, entry);
+  game.coverUrl = publicPath;
+  const coverInput = $("game-form")?.elements?.namedItem("coverUrl");
+  if (coverInput) coverInput.value = publicPath;
+
+  pruneUnusedPendingCovers();
+  await syncPendingCoversToDb([...pendingCoversMap.values()]);
+
+  renderEditor();
+  updatePublishUi();
+  return entry;
+}
+
+async function clearPendingCoverForCurrentGame() {
+  const game = readDraft();
+  if (!game) return;
+  const currentUrl = String(game.coverUrl || "").trim();
+  const pending = pendingCoversMap.get(currentUrl);
+  if (!pending) return;
+
+  const restoredUrl = String(pending.previousCoverUrl || "");
+  pendingCoversMap.delete(currentUrl);
+  game.coverUrl = restoredUrl;
+  const coverInput = $("game-form")?.elements?.namedItem("coverUrl");
+  if (coverInput) coverInput.value = restoredUrl;
+
+  pruneUnusedPendingCovers();
+  await syncPendingCoversToDb([...pendingCoversMap.values()]);
+  renderEditor();
+  updatePublishUi();
+  notice("Se canceló la portada pendiente de subir.", "success");
 }
 
 function canonicalizeGame(game) {
@@ -858,9 +1251,12 @@ function renderEditor() {
   const metadataUrl = game.steamUrl || game.launchboxUrl || game.itchUrl || "";
   $("metadata-url").value = metadataUrl;
   $("metadata-url").dataset.source = game.steamUrl ? "steam" : game.launchboxUrl ? "launchbox" : game.itchUrl ? "itch" : "";
-  const preview = $("game-cover-preview");
-  preview.src = game.coverUrl || "";
-  preview.hidden = !game.coverUrl;
+  if (lastRenderedCoverSlug !== (game.slug || "")) {
+    lastRenderedCoverSlug = game.slug || "";
+    const importUrlInput = $("cover-import-url");
+    if (importUrlInput) importUrlInput.value = "";
+  }
+  renderCoverPreview(game.coverUrl);
   $("port-count").textContent = (game.ports || []).length + " ports";
   const platformSelect = form.elements.namedItem("platform");
   const platforms = [...new Set([...(state?.catalog?.platformOrder||[]),...(state?.catalog?.games||[]).map(g=>g.platform).filter(Boolean)])];
@@ -1141,6 +1537,8 @@ async function loadState({ ignoreLocalDraft = false } = {}) {
   const remoteState = normalizeState(result.state);
   remoteStateSha = String(result.sha || "");
   capturePublishedBaseline(remoteState.catalog);
+  pendingCoversMap.clear();
+  repoCoverPreviewCache.clear();
 
   let activeState = remoteState;
   hasLocalDraftSaved = false;
@@ -1160,16 +1558,23 @@ async function loadState({ ignoreLocalDraft = false } = {}) {
           activeState = candidate;
           hasLocalDraftSaved = true;
           lastSavedDraftSnapshot = canonicalizeCatalog(candidate.catalog);
+          await loadPendingCoversIntoMemory();
           setTimeout(() => {
             notice("Se restauró tu borrador local pendiente de publicar.", "success");
           }, 50);
         } else {
           await clearLocalDraftRecord();
+          await clearPendingCoversStorage();
         }
       } else {
         await clearLocalDraftRecord();
+        await clearPendingCoversStorage();
       }
+    } else {
+      await clearPendingCoversStorage();
     }
+  } else {
+    await clearPendingCoversStorage();
   }
 
   state = activeState;
@@ -1325,6 +1730,8 @@ async function saveLocalDraft() {
   const game = readDraft();
   const multiSync = propagateMultiGameAppUpdates(game);
   validateCatalogBeforePersist(game);
+  pruneUnusedPendingCovers();
+  await syncPendingCoversToDb(getReferencedPendingCoverEntries());
   const ok = await writeLocalDraftRecord({
     baseSha: remoteStateSha,
     savedAt: new Date().toISOString(),
@@ -1352,7 +1759,13 @@ async function publishCatalog() {
   ensureUniqueCatalogPortIds();
   validateCatalogBeforePersist(activeGame);
   const pending = computePendingChanges();
-  if (pending.totalChanges === 0) {
+  const stagedCovers = getReferencedPendingCoverEntries();
+  const extraFiles = stagedCovers.map((entry) => ({
+    path: entry.repoPath,
+    content: entry.base64,
+    isBase64: true,
+  }));
+  if (pending.totalChanges === 0 && extraFiles.length === 0) {
     notice("No hay cambios pendientes para publicar.", "");
     updatePublishUi();
     return;
@@ -1361,15 +1774,28 @@ async function publishCatalog() {
   const commitSummary =
     pending.totalChanges === 1 && activeGame?.name && pending.dirtySlugs.has(activeGame.slug)
       ? `NAPL Admin: ${activeGame.name}`
-      : `NAPL Admin: publish ${pending.totalChanges} catalog change(s)`;
+      : `NAPL Admin: publish ${Math.max(1, pending.totalChanges)} catalog change(s)`;
 
-  setBusy(true, "Publicando catálogo en GitHub…");
+  setBusy(
+    true,
+    extraFiles.length > 0
+      ? `Subiendo ${extraFiles.length} portada(s) y publicando catálogo…`
+      : "Publicando catálogo en GitHub…"
+  );
   let deployRun = null;
   try {
     const saved = await saveAndPublishCatalogState(state, {
       publishPublic: true,
       message: commitSummary,
+      extraFiles,
     });
+    for (const cover of stagedCovers) {
+      if (cover.publicPath && cover.dataUrl) {
+        recentlyPublishedCoversMap.set(cover.publicPath, cover.dataUrl);
+      }
+    }
+    pendingCoversMap.clear();
+    await clearPendingCoversStorage();
     state = normalizeState(saved.state);
     remoteStateSha = saved.commitSha || remoteStateSha;
     capturePublishedBaseline(state.catalog);
@@ -1383,7 +1809,12 @@ async function publishCatalog() {
     deployRun = await dispatchWorkflow("deploy-pages.yml", {});
     renderAll();
     $("save-hint").textContent = "Publicado en GitHub · Publicando en Pages en segundo plano…";
-    notice("Publicado en GitHub. Publicación en GitHub Pages iniciada…", "success");
+    notice(
+      extraFiles.length > 0
+        ? `Publicado en GitHub con ${extraFiles.length} portada(s) nueva(s). Publicación en Pages iniciada…`
+        : "Publicado en GitHub. Publicación en GitHub Pages iniciada…",
+      "success"
+    );
   } finally {
     setBusy(false);
   }
@@ -1649,6 +2080,10 @@ $("logout-button").addEventListener("click", () => {
   hasLocalDraftSaved = false;
   lastSavedDraftSnapshot = "";
   pendingReportsByPortId = new Map();
+  pendingCoversMap.clear();
+  recentlyPublishedCoversMap.clear();
+  repoCoverPreviewCache.clear();
+  lastRenderedCoverSlug = "";
   loginMode = hasEncryptedGithubVault() ? "unlock" : "setup";
   $("admin-password").value = "";
   showLogin("Sesión bloqueada.");
@@ -2081,10 +2516,7 @@ $("game-form").addEventListener("input", (event) => {
   if (event.target?.name === "platform" && event.target.value === "__add_new__") return;
   readDraft();
   if (event.target?.name === "coverUrl") {
-    const preview = $("game-cover-preview");
-    const nextUrl = event.target.value.trim();
-    preview.src = nextUrl;
-    preview.hidden = !nextUrl;
+    renderCoverPreview(event.target.value.trim());
   }
   if (event.target?.name === "name") {
     $("editor-title").textContent = event.target.value.trim() || "Nuevo juego";
@@ -2117,6 +2549,8 @@ $("discard-draft-button").addEventListener("click", async () => {
   setBusy(true, "Recargando catálogo desde GitHub…");
   try {
     await clearLocalDraftRecord();
+    await clearPendingCoversStorage();
+    pendingCoversMap.clear();
     await loadState({ ignoreLocalDraft: true });
     notice("Borrador local descartado. Se restauró la versión de GitHub.", "success");
   } catch (error) {
@@ -2229,6 +2663,118 @@ $("optimize-cover")?.addEventListener("click", async () => {
   } catch (error) { notice(error.message || "No se pudo optimizar la portada.", "error"); }
   finally { setBusy(false); }
 });
+
+async function handleSelectedCoverFile(file) {
+  if (!file || busy) return;
+  if (file.type && !/^image\//i.test(file.type)) {
+    notice("Seleccioná un archivo de imagen válido (PNG, JPG, WebP, GIF o AVIF).", "error");
+    return;
+  }
+  setBusy(true, "Procesando portada…");
+  try {
+    const entry = await processAndStageCoverFileOrBlob(file, file.name);
+    notice(
+      `Portada lista (${entry.width}×${entry.height}). Hacé clic en «Publicar» para subirla a GitHub.`,
+      "success"
+    );
+  } catch (error) {
+    notice(error.message || "No se pudo procesar el archivo de imagen.", "error");
+  } finally {
+    setBusy(false);
+  }
+}
+
+async function importCoverFromInputUrl() {
+  if (busy) return;
+  const inputEl = $("cover-import-url");
+  const rawUrl = String(inputEl?.value || "").trim();
+  if (!rawUrl) {
+    notice("Pegá la URL de la imagen que querés importar.", "error");
+    inputEl?.focus();
+    return;
+  }
+  setBusy(true, "Descargando y preparando portada…");
+  try {
+    const fetched = await fetchRemoteCoverForImport(rawUrl, { pat });
+    let blob = fetched?.blob || null;
+    if (!blob && fetched?.dataUrl) {
+      const response = await fetch(fetched.dataUrl);
+      blob = await response.blob();
+    }
+    if (!blob) {
+      throw new Error("No se recibieron datos de imagen.");
+    }
+    const entry = await processAndStageCoverFileOrBlob(blob, rawUrl);
+    if (inputEl) inputEl.value = "";
+    notice(
+      `Imagen importada (${entry.width}×${entry.height}). Hacé clic en «Publicar» para subirla a GitHub.`,
+      "success"
+    );
+  } catch (error) {
+    notice(error.message || "No se pudo importar la imagen desde esa URL.", "error");
+  } finally {
+    setBusy(false);
+  }
+}
+
+$("upload-cover-btn")?.addEventListener("click", () => {
+  if (busy) return;
+  $("cover-file-input")?.click();
+});
+
+$("cover-file-input")?.addEventListener("change", async (event) => {
+  const input = event.target;
+  const file = input?.files?.[0];
+  if (file) {
+    await handleSelectedCoverFile(file);
+  }
+  if (input) input.value = "";
+});
+
+$("import-cover-url-btn")?.addEventListener("click", importCoverFromInputUrl);
+
+$("cover-import-url")?.addEventListener("keydown", (event) => {
+  if (event.key === "Enter") {
+    event.preventDefault();
+    void importCoverFromInputUrl();
+  }
+});
+
+$("clear-pending-cover-btn")?.addEventListener("click", async () => {
+  if (busy) return;
+  await clearPendingCoverForCurrentGame();
+});
+
+const coverDropZone = $("cover-drop-zone");
+if (coverDropZone) {
+  let dropDepth = 0;
+  coverDropZone.addEventListener("dragenter", (event) => {
+    if (busy) return;
+    event.preventDefault();
+    dropDepth += 1;
+    coverDropZone.classList.add("is-dragover");
+  });
+  coverDropZone.addEventListener("dragover", (event) => {
+    if (busy) return;
+    event.preventDefault();
+    if (event.dataTransfer) event.dataTransfer.dropEffect = "copy";
+    coverDropZone.classList.add("is-dragover");
+  });
+  coverDropZone.addEventListener("dragleave", () => {
+    dropDepth = Math.max(0, dropDepth - 1);
+    if (dropDepth === 0) coverDropZone.classList.remove("is-dragover");
+  });
+  coverDropZone.addEventListener("drop", async (event) => {
+    event.preventDefault();
+    dropDepth = 0;
+    coverDropZone.classList.remove("is-dragover");
+    if (busy) return;
+    const file = event.dataTransfer?.files?.[0];
+    if (file) {
+      await handleSelectedCoverFile(file);
+    }
+  });
+}
 
 async function boot() {
   if (!pat) {

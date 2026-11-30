@@ -8,6 +8,7 @@ import {
   inspectSteamApp,
   inspectItchPage,
   inspectPortSource,
+  importRemoteCoverImage,
 } from "./lib/catalog-core.mjs";
 
 const __filename = fileURLToPath(import.meta.url);
@@ -309,7 +310,7 @@ async function handleLookupMetadata(req, res) {
     const body = await readJsonBody(req);
     const mode = String(body?.mode || "").trim().toLowerCase();
     const url = String(body?.url || "").trim();
-    if (!mode || !url || url.length > 1000) {
+    if (!mode || !url || url.length > 2000) {
       const errBuf = Buffer.from(
         JSON.stringify({ ok: false, error: "Parámetros inválidos." })
       );
@@ -329,6 +330,8 @@ async function handleLookupMetadata(req, res) {
       data = await inspectSteamApp(url, env);
     } else if (mode === "itch") {
       data = await inspectItchPage(url);
+    } else if (mode === "cover_import") {
+      data = await importRemoteCoverImage(url);
     } else if (mode === "port_source" || mode === "source") {
       data = await inspectPortSource(url, env);
     } else {

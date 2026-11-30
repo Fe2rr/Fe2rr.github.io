@@ -936,6 +936,75 @@ async function inspectGiteaUrl(rawUrl: string, allowAnyHost = false) {
   };
 }
 
+const COVER_IMPORT_MAX_BYTES = 8 * 1024 * 1024;
+const ALLOWED_RASTER_IMAGE_MIME_RE = /^image\/(?:jpeg|jpg|png|webp|gif|avif|bmp|x-icon|vnd\.microsoft\.icon)$/i;
+
+function bytesToBase64Chunked(bytes: Uint8Array): string {
+  let binary = "";
+  const chunkSize = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
+  }
+  return btoa(binary);
+}
+
+async function importRemoteCoverImage(rawUrl: string) {
+  let currentUrl = assertPublicHttpUrl(rawUrl).toString();
+  let response: Response | null = null;
+
+  for (let hop = 0; hop <= 4; hop++) {
+    response = await fetchWithTimeout(
+      currentUrl,
+      {
+        headers: {
+          "User-Agent": "NAPL-Cover-Importer/1.0",
+          Accept: "image/webp,image/png,image/jpeg,image/avif,image/gif,*/*;q=0.5",
+        },
+        redirect: "manual",
+      },
+      12000
+    );
+    if (response.status >= 300 && response.status < 400) {
+      const location = response.headers.get("location");
+      if (!location || hop === 4) {
+        throw new Error("Demasiadas redirecciones al descargar la imagen.");
+      }
+      currentUrl = assertPublicHttpUrl(new URL(location, currentUrl).toString()).toString();
+      continue;
+    }
+    break;
+  }
+
+  if (!response || !response.ok) {
+    throw new Error(`El servidor de la imagen respondió HTTP ${response?.status || "error"}.`);
+  }
+
+  const rawType = String(response.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
+  if (!ALLOWED_RASTER_IMAGE_MIME_RE.test(rawType)) {
+    throw new ClientInputError("La URL no devolvió una imagen raster válida (PNG, JPG, WebP, GIF o AVIF).");
+  }
+
+  const contentLength = Number(response.headers.get("content-length") || 0);
+  if (contentLength > COVER_IMPORT_MAX_BYTES) {
+    throw new ClientInputError("La imagen supera el máximo permitido de 8 MB.");
+  }
+
+  const bytes = new Uint8Array(await response.arrayBuffer());
+  if (!bytes.length || bytes.length > COVER_IMPORT_MAX_BYTES) {
+    throw new ClientInputError("Tamaño de imagen inválido o superior a 8 MB.");
+  }
+
+  const mimeType = rawType === "image/jpg" ? "image/jpeg" : rawType;
+  const base64 = bytesToBase64Chunked(bytes);
+  return {
+    mimeType,
+    base64,
+    dataUrl: `data:${mimeType};base64,${base64}`,
+    sourceUrl: currentUrl,
+    bytesLength: bytes.length,
+  };
+}
+
 Deno.serve(async (request) => {
   if (request.method === "OPTIONS") {
     return new Response(null, { status: 204, headers: corsHeaders });
@@ -958,7 +1027,7 @@ Deno.serve(async (request) => {
 
   const mode = String(body?.mode || "").trim().toLowerCase();
   const url = String(body?.url || "").trim();
-  if (!mode || !url || url.length > 1000) {
+  if (!mode || !url || url.length > 2000) {
     return json({ ok: false, error: "Parámetros inválidos." }, 400);
   }
 
@@ -970,6 +1039,8 @@ Deno.serve(async (request) => {
       data = await inspectSteamApp(url);
     } else if (mode === "itch") {
       data = await inspectItchPage(url);
+    } else if (mode === "cover_import") {
+      data = await importRemoteCoverImage(url);
     } else if (mode === "port_source" || mode === "source") {
       if (parsePlayStorePackage(url)) {
         data = await inspectPlayStoreApp(url);

@@ -1453,11 +1453,21 @@ button {
 .console-heading{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0 0 8px;padding:0 2px 7px;border-bottom:1px solid var(--line)}
 .console-heading strong{font:700 13px "Outfit",sans-serif;color:#e7f5ee}.category-add{padding:5px 8px;font-size:10px}
 .sync-dot{display:inline-block;width:7px;height:7px;margin-right:6px;border-radius:50%;background:#e0a86e;vertical-align:middle}.sync-dot.is-synced{background:#74eea6}
-.game-cover-editor{display:flex;align-items:center;gap:18px;margin:16px 0}.game-cover-editor img{width:112px;max-height:160px;object-fit:contain;border-radius:8px;background:#1a302b}.game-cover-editor img[hidden]{display:none}
+.game-cover-editor{display:flex;align-items:flex-start;gap:18px;margin:16px 0}
+.game-cover-preview-col{position:relative;flex:0 0 112px;width:112px;min-height:148px;border:1px dashed rgba(167,243,208,.28);border-radius:9px;background:#162b26;display:flex;align-items:center;justify-content:center;overflow:hidden;transition:border-color .15s,background .15s}
+.game-cover-preview-col.is-dragover{border-color:var(--accent);background:rgba(116,238,166,.14)}
+.game-cover-preview-col img{display:block;width:112px;max-height:160px;object-fit:contain;border-radius:8px;background:#1a302b}
+.game-cover-preview-col img[hidden]{display:none}
+.game-cover-placeholder{padding:10px;text-align:center;color:var(--muted);font-size:11px;line-height:1.35}
+.cover-pending-badge{position:absolute;left:5px;right:5px;bottom:5px;padding:3px 5px;border-radius:5px;background:rgba(16,42,38,.9);border:1px solid rgba(116,238,166,.55);color:var(--accent);font:700 9px/1.2 "JetBrains Mono",monospace;text-align:center;text-transform:uppercase;letter-spacing:.03em;pointer-events:none}
 .game-title-fields{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px;flex:1;min-width:0}
+.cover-upload-panel{grid-column:1/-1;margin-top:2px;padding:10px 11px;border:1px solid rgba(167,243,208,.2);border-radius:9px;background:rgba(20,40,36,.72)}
+.cover-upload-label{display:block;color:var(--muted);font-size:10px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;margin-bottom:7px}
+.cover-upload-controls{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+.cover-upload-controls input[type="url"]{flex:1 1 190px;min-width:0;margin-top:0;padding:7px 10px;font-size:11px}
 .game-data-details{margin-top:14px;border-top:1px solid var(--line);padding-top:12px}.game-data-details summary{cursor:pointer;color:#b2dfca;font-weight:700;margin-bottom:12px}
 #metadata-source{min-width:115px;padding:10px;border:1px solid var(--line);border-radius:7px;background:#142824;color:var(--text)}
-@media(max-width:680px){.game-title-fields{grid-template-columns:1fr}.game-cover-editor{align-items:flex-start}}
+@media(max-width:680px){.game-title-fields{grid-template-columns:1fr}.game-cover-editor{flex-direction:column;align-items:stretch}.game-cover-preview-col{width:112px}}
 
 .port-source-row{display:flex;align-items:end;gap:10px;padding:12px 17px;border-bottom:1px solid var(--line)}
 .port-source-row label{flex:1;min-width:0}.port-data-details{margin:0 17px 12px;padding:10px 0 2px;border-top:1px solid rgba(167,243,208,.18)}

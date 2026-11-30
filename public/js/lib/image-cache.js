@@ -234,7 +234,14 @@ export async function getCachedOrFetchImageSrc(url) {
                 }
             }
 
-            const isSameOrigin = key.startsWith("/");
+            let isSameOrigin = key.startsWith("/");
+            if (!isSameOrigin) {
+                try {
+                    isSameOrigin = new URL(key, window.location.href).origin === window.location.origin;
+                } catch {
+                    isSameOrigin = false;
+                }
+            }
             const response = await fetch(key, {
                 method: "GET",
                 mode: isSameOrigin ? "same-origin" : "cors",
