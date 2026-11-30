@@ -1500,6 +1500,8 @@ button {
 .editor-alerts strong{display:block;margin-bottom:4px;color:#fca5a5;font:700 11px "JetBrains Mono",monospace;letter-spacing:.06em;text-transform:uppercase}
 .editor-alerts ul{margin:0;padding-left:18px}
 .editor-alerts li{margin:2px 0}
+.multi-app-banner{margin:0 0 16px;padding:11px 14px;border:1px solid rgba(116,238,166,.38);border-radius:9px;background:rgba(116,238,166,.08);color:#d4f7e4;font-size:12px;line-height:1.5}
+.multi-app-banner strong{display:block;margin-bottom:3px;color:var(--accent);font:700 11px "JetBrains Mono",monospace;letter-spacing:.06em;text-transform:uppercase}
 .platform-accordion{margin:0 0 7px;border:1px solid rgba(167,243,208,.2);border-radius:9px;background:rgba(26,50,45,.66);overflow:hidden}
 .platform-accordion>summary{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:11px 12px;cursor:pointer;list-style:none;color:#e4f3eb;font:700 12px "Outfit",sans-serif}
 .platform-accordion>summary::-webkit-details-marker{display:none}

@@ -490,6 +490,209 @@ function renderEditorAlerts() {
     `</ul>`;
 }
 
+const MULTI_APP_NON_UNIQUE_NAMES = new Set([
+  "unofficial port",
+  "unofficial ports",
+  "android port",
+  "android ports",
+]);
+
+const MULTI_APP_SHARED_FIELDS = [
+  "developer",
+  "version",
+  "lastUpdate",
+  "link",
+  "url",
+  "controller",
+  "githubRepo",
+  "syncProvider",
+  "syncTarget",
+  "githubStatus",
+];
+
+let activeMultiAppBaseline = null;
+
+function normalizeMultiAppKey(value) {
+  return String(value ?? "")
+    .trim()
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/\s+/g, " ");
+}
+
+function isMultiGameAppsPlatform(platform) {
+  const key = normalizeMultiAppKey(platform);
+  return key === "multi-game apps" || key === "multi game apps";
+}
+
+function getMultiAppSharedSignature(game) {
+  if (!game || !isMultiGameAppsPlatform(game.platform)) return "";
+  return JSON.stringify(
+    (game.ports || []).map((port) => ({
+      project: String(port?.project || game.name || ""),
+      ...Object.fromEntries(
+        MULTI_APP_SHARED_FIELDS.map((field) => [field, String(port?.[field] || "")])
+      ),
+    }))
+  );
+}
+
+function getMultiAppMatchKeys(game, extraKeys = []) {
+  const keys = new Set();
+  const candidates = [
+    game?.name,
+    ...((game?.ports || []).map((port) => port?.project)),
+    ...extraKeys,
+  ];
+  for (const candidate of candidates) {
+    const key = normalizeMultiAppKey(candidate);
+    if (key && !MULTI_APP_NON_UNIQUE_NAMES.has(key)) {
+      keys.add(key);
+    }
+  }
+  return keys;
+}
+
+function captureActiveMultiAppBaseline(game) {
+  if (!game || !isMultiGameAppsPlatform(game.platform)) {
+    activeMultiAppBaseline = null;
+    return;
+  }
+  activeMultiAppBaseline = {
+    gameRef: game,
+    keys: [...getMultiAppMatchKeys(game)],
+    portSignature: getMultiAppSharedSignature(game),
+  };
+}
+
+function hasMultiAppSharedPortChanged(game) {
+  if (!game || !isMultiGameAppsPlatform(game.platform)) return false;
+  if (!activeMultiAppBaseline || activeMultiAppBaseline.gameRef !== game) return false;
+  return getMultiAppSharedSignature(game) !== activeMultiAppBaseline.portSignature;
+}
+
+function getBaselineKeysForApp(appGame) {
+  if (activeMultiAppBaseline && activeMultiAppBaseline.gameRef === appGame) {
+    return activeMultiAppBaseline.keys;
+  }
+  return [];
+}
+
+function findAssociatedPortsForMultiApp(appGame, extraKeys = []) {
+  if (!appGame || !isMultiGameAppsPlatform(appGame.platform)) {
+    return { entries: [], portCount: 0, gameCount: 0 };
+  }
+  const matchKeys = getMultiAppMatchKeys(appGame, extraKeys);
+  if (!matchKeys.size) {
+    return { entries: [], portCount: 0, gameCount: 0 };
+  }
+  const entries = [];
+  const matchedGames = new Set();
+  for (const otherGame of state?.catalog?.games || []) {
+    if (!otherGame || otherGame === appGame || isMultiGameAppsPlatform(otherGame.platform)) {
+      continue;
+    }
+    for (const otherPort of otherGame.ports || []) {
+      const portKey = normalizeMultiAppKey(otherPort?.project);
+      if (!portKey || !matchKeys.has(portKey)) continue;
+      entries.push({ game: otherGame, port: otherPort });
+      matchedGames.add(otherGame);
+    }
+  }
+  return {
+    entries,
+    portCount: entries.length,
+    gameCount: matchedGames.size,
+  };
+}
+
+function propagateMultiGameAppUpdates(appGame, extraKeys = getBaselineKeysForApp(appGame)) {
+  if (!appGame || !isMultiGameAppsPlatform(appGame.platform)) {
+    return { updatedPorts: 0, updatedGames: 0, totalLinkedPorts: 0, totalLinkedGames: 0 };
+  }
+  const sourcePorts = Array.isArray(appGame.ports) ? appGame.ports.filter(Boolean) : [];
+  if (!sourcePorts.length) {
+    return { updatedPorts: 0, updatedGames: 0, totalLinkedPorts: 0, totalLinkedGames: 0 };
+  }
+
+  const associated = findAssociatedPortsForMultiApp(appGame, extraKeys);
+  if (!associated.entries.length) {
+    return { updatedPorts: 0, updatedGames: 0, totalLinkedPorts: 0, totalLinkedGames: 0 };
+  }
+
+  const byProjectKey = new Map();
+  for (const sourcePort of sourcePorts) {
+    const key = normalizeMultiAppKey(sourcePort.project || appGame.name);
+    if (key && !byProjectKey.has(key)) {
+      byProjectKey.set(key, sourcePort);
+    }
+  }
+  const fallbackSource = sourcePorts[0];
+
+  let updatedPorts = 0;
+  const updatedGameSet = new Set();
+
+  for (const { game: targetGame, port: targetPort } of associated.entries) {
+    const targetKey = normalizeMultiAppKey(targetPort.project);
+    const sourcePort =
+      sourcePorts.length === 1
+        ? fallbackSource
+        : byProjectKey.get(targetKey) || fallbackSource;
+
+    const effectiveProject = String(sourcePort.project || appGame.name || "").trim();
+    let changed = false;
+
+    if (effectiveProject && String(targetPort.project ?? "") !== effectiveProject) {
+      targetPort.project = effectiveProject;
+      changed = true;
+    }
+    for (const field of MULTI_APP_SHARED_FIELDS) {
+      const nextVal = String(sourcePort[field] ?? "");
+      if (String(targetPort[field] ?? "") !== nextVal) {
+        targetPort[field] = nextVal;
+        changed = true;
+      }
+    }
+    if (changed && sourcePort.lastCheckedAt) {
+      targetPort.lastCheckedAt = sourcePort.lastCheckedAt;
+    }
+    if (changed) {
+      updatedPorts++;
+      updatedGameSet.add(targetGame);
+    }
+  }
+
+  return {
+    updatedPorts,
+    updatedGames: updatedGameSet.size,
+    totalLinkedPorts: associated.portCount,
+    totalLinkedGames: associated.gameCount,
+  };
+}
+
+function renderMultiAppBanner() {
+  const box = $("multi-app-banner");
+  if (!box) return;
+  const game = currentGame();
+  if (!game || !isMultiGameAppsPlatform(game.platform)) {
+    box.hidden = true;
+    box.innerHTML = "";
+    return;
+  }
+  const associated = findAssociatedPortsForMultiApp(game, getBaselineKeysForApp(game));
+  box.hidden = false;
+  if (associated.portCount > 0) {
+    box.innerHTML =
+      `<strong>Multi-Game App · ${associated.portCount} ${associated.portCount === 1 ? "port asociado" : "ports asociados"} en ${associated.gameCount} ${associated.gameCount === 1 ? "juego" : "juegos"}</strong>` +
+      `Al guardar, sincronizar o editar esta app se actualizarán automáticamente proyecto, desarrollador, versión, actualización, etiqueta, enlace, mando y estado en todos esos juegos (se conservan archivos, URL de archivos, notas e IDs).`;
+  } else {
+    box.innerHTML =
+      `<strong>Multi-Game App</strong>` +
+      `Todavía no hay otros juegos con un port asociado a «${esc(game.name || "esta app")}».`;
+  }
+}
+
 function renderAll() {
   renderGameList();
   renderEditor();
@@ -641,10 +844,12 @@ function renderEditor() {
   $("game-form").hidden = !game;
   if (!game) {
     renderEditorAlerts();
+    renderMultiAppBanner();
     return;
   }
   $("editor-title").textContent = game.name || "Nuevo juego";
   renderEditorAlerts();
+  renderMultiAppBanner();
   const form = $("game-form");
   for (const key of ["name","slug","platform","year","genre","coverUrl","description"]) {
     const field = form.elements.namedItem(key);
@@ -970,6 +1175,7 @@ async function loadState({ ignoreLocalDraft = false } = {}) {
   state = activeState;
   selectedGameRef = state.catalog.games[0] || null;
   selectedSlug = selectedGameRef?.slug || "";
+  captureActiveMultiAppBaseline(selectedGameRef);
   renderAll();
   void refreshPendingLinkReports();
 }
@@ -1117,6 +1323,7 @@ function validateCatalogBeforePersist(targetGame = null) {
 async function saveLocalDraft() {
   if (busy) return;
   const game = readDraft();
+  const multiSync = propagateMultiGameAppUpdates(game);
   validateCatalogBeforePersist(game);
   const ok = await writeLocalDraftRecord({
     baseSha: remoteStateSha,
@@ -1125,16 +1332,23 @@ async function saveLocalDraft() {
   });
   hasLocalDraftSaved = true;
   lastSavedDraftSnapshot = canonicalizeCatalog(state.catalog);
+  captureActiveMultiAppBaseline(game);
   renderAll();
   $("save-hint").textContent = ok
     ? "Guardado localmente · Pendiente de publicar arriba."
     : "Guardado en memoria de sesión · Pendiente de publicar arriba.";
-  notice("Guardado localmente. Usá «Publicar» arriba para subir los cambios.", "success");
+  const syncExtra = multiSync.updatedPorts > 0
+    ? ` También se ${multiSync.updatedPorts === 1 ? "actualizó" : "actualizaron"} ${multiSync.updatedPorts} ${multiSync.updatedPorts === 1 ? "port" : "ports"} en ${multiSync.updatedGames} ${multiSync.updatedGames === 1 ? "juego asociado" : "juegos asociados"}.`
+    : "";
+  notice(`Guardado localmente.${syncExtra} Usá «Publicar» arriba para subir los cambios.`, "success");
 }
 
 async function publishCatalog() {
   if (busy) return;
   const activeGame = currentGame() ? readDraft() : null;
+  if (activeGame && isMultiGameAppsPlatform(activeGame.platform)) {
+    propagateMultiGameAppUpdates(activeGame);
+  }
   ensureUniqueCatalogPortIds();
   validateCatalogBeforePersist(activeGame);
   const pending = computePendingChanges();
@@ -1165,6 +1379,7 @@ async function publishCatalog() {
     const targetSlug = activeGame?.slug || state.catalog.games[0]?.slug || "";
     selectedGameRef = state.catalog.games.find((g) => g.slug === targetSlug) || state.catalog.games[0] || null;
     selectedSlug = selectedGameRef?.slug || "";
+    captureActiveMultiAppBaseline(selectedGameRef);
     deployRun = await dispatchWorkflow("deploy-pages.yml", {});
     renderAll();
     $("save-hint").textContent = "Publicado en GitHub · Publicando en Pages en segundo plano…";
@@ -1428,6 +1643,7 @@ $("logout-button").addEventListener("click", () => {
   state = null;
   selectedGameRef = null;
   selectedSlug = "";
+  activeMultiAppBaseline = null;
   remoteStateSha = "";
   publishedGameSnapshots = new Map();
   hasLocalDraftSaved = false;
@@ -1453,8 +1669,14 @@ $("sync-filter").addEventListener("click", (event) => {
 });
 $("game-form").elements.namedItem("platform").addEventListener("change", (event) => {
   if (event.target.value !== "__add_new__") {
-    readDraft();
+    const game = readDraft();
+    if (!isMultiGameAppsPlatform(game?.platform)) {
+      activeMultiAppBaseline = null;
+    } else if (!activeMultiAppBaseline || activeMultiAppBaseline.gameRef !== game) {
+      captureActiveMultiAppBaseline(game);
+    }
     renderGameList();
+    renderMultiAppBanner();
     updatePublishUi();
     return;
   }
@@ -1464,8 +1686,14 @@ $("game-form").elements.namedItem("platform").addEventListener("change", (event)
   if (!state.catalog.platformOrder.includes(platform)) state.catalog.platformOrder.push(platform);
   event.target.insertAdjacentHTML("beforeend", `<option value="${esc(platform)}">${esc(platform)}</option>`);
   event.target.value = platform;
-  readDraft();
+  const game = readDraft();
+  if (!isMultiGameAppsPlatform(game?.platform)) {
+    activeMultiAppBaseline = null;
+  } else {
+    captureActiveMultiAppBaseline(game);
+  }
   renderGameList();
+  renderMultiAppBanner();
   updatePublishUi();
 });
 $("game-list").addEventListener("toggle", (event) => {
@@ -1474,10 +1702,25 @@ $("game-list").addEventListener("toggle", (event) => {
   const platform = accordion.dataset.platformAccordion;
   if (accordion.open) openPlatforms.add(platform); else openPlatforms.delete(platform);
 }, true);
+function syncEditedMultiAppBeforeSwitch() {
+  const prev = currentGame();
+  if (!prev) return null;
+  readDraft();
+  if (hasMultiAppSharedPortChanged(prev)) {
+    const syncRes = propagateMultiGameAppUpdates(prev);
+    if (syncRes.updatedPorts > 0) {
+      notice(
+        `Se ${syncRes.updatedPorts === 1 ? "actualizó" : "actualizaron"} ${syncRes.updatedPorts} ${syncRes.updatedPorts === 1 ? "port" : "ports"} en ${syncRes.updatedGames} ${syncRes.updatedGames === 1 ? "juego asociado" : "juegos asociados"} a ${prev.name || "la Multi-Game App"}.`,
+        "success"
+      );
+    }
+  }
+  return prev;
+}
 $("game-list").addEventListener("click", (event) => {
   const addPortButton = event.target.closest("[data-add-port-platform]");
   if (addPortButton) {
-    if (currentGame()) readDraft();
+    syncEditedMultiAppBeforeSwitch();
     const platform = addPortButton.dataset.addPortPlatform;
     const base = {name:"Nuevo juego",slug:"nuevo-juego",platform,year:"",coverUrl:"",genre:"",description:"",ports:[]};
     let slug=base.slug,n=2; while(state.catalog.games.some(g=>g.slug===slug)) slug=base.slug+"-"+n++;
@@ -1486,21 +1729,23 @@ $("game-list").addEventListener("click", (event) => {
     state.catalog.games.unshift(base);
     selectedGameRef = base;
     selectedSlug = slug;
+    captureActiveMultiAppBaseline(base);
     openPlatforms.add(platform);
     renderAll();
     return;
   }
   const button = event.target.closest("[data-select-game]");
   if (!button) return;
-  if (currentGame()) readDraft();
+  syncEditedMultiAppBeforeSwitch();
   const nextSlug = button.dataset.selectGame;
   selectedGameRef = state.catalog.games.find((g) => g.slug === nextSlug) || null;
   selectedSlug = nextSlug;
+  captureActiveMultiAppBaseline(selectedGameRef);
   renderAll();
 });
 
 $("new-game").addEventListener("click", () => {
-  if (currentGame()) readDraft();
+  syncEditedMultiAppBeforeSwitch();
   const base = { name:"Nuevo juego", slug:"nuevo-juego", platform:"", year:"", coverUrl:"", genre:"", description:"", ports:[] };
   let slug = base.slug, n = 2;
   while (state.catalog.games.some(g=>g.slug===slug)) slug = base.slug + "-" + n++;
@@ -1508,6 +1753,7 @@ $("new-game").addEventListener("click", () => {
   state.catalog.games.unshift(base);
   selectedGameRef = base;
   selectedSlug = slug;
+  captureActiveMultiAppBaseline(base);
   renderAll();
 });
 $("delete-game").addEventListener("click", async () => {
@@ -1516,6 +1762,7 @@ $("delete-game").addEventListener("click", async () => {
   state.catalog.games = state.catalog.games.filter(g => g !== game);
   selectedGameRef = state.catalog.games[0] || null;
   selectedSlug = selectedGameRef?.slug || "";
+  captureActiveMultiAppBaseline(selectedGameRef);
   await writeLocalDraftRecord({
     baseSha: remoteStateSha,
     savedAt: new Date().toISOString(),
@@ -1652,9 +1899,13 @@ $("ports-list").addEventListener("click", async (event) => {
     if (info?.status) port.githubStatus = info.status;
     if (info?.syncProvider) port.syncProvider = info.syncProvider;
     if (info?.syncTarget) port.syncTarget = info.syncTarget;
-    renderEditor();
-    updatePublishUi();
-    notice("Fuente consultada. Se completaron los datos disponibles; guardá localmente cuando termines.", "success");
+    const multiSync = propagateMultiGameAppUpdates(game);
+    if (multiSync.updatedPorts > 0) captureActiveMultiAppBaseline(game);
+    renderAll();
+    const syncExtra = multiSync.updatedPorts > 0
+      ? ` También se ${multiSync.updatedPorts === 1 ? "actualizó" : "actualizaron"} ${multiSync.updatedPorts} ${multiSync.updatedPorts === 1 ? "port" : "ports"} en ${multiSync.updatedGames} ${multiSync.updatedGames === 1 ? "juego asociado" : "juegos asociados"}.`
+      : "";
+    notice(`Fuente consultada. Se completaron los datos disponibles;${syncExtra} guardá localmente cuando termines.`, "success");
   } catch (error) {
     notice(error.message || "No se pudo consultar la fuente.", "error");
   } finally {
@@ -1799,6 +2050,11 @@ async function syncCurrentGameSources() {
       }
     }
 
+    const multiSync = propagateMultiGameAppUpdates(game);
+    if (multiSync.updatedPorts > 0) {
+      captureActiveMultiAppBaseline(game);
+    }
+
     renderAll();
 
     if (errorCount > 0 && updatedCount === 0 && downCount === 0) {
@@ -1806,6 +2062,7 @@ async function syncCurrentGameSources() {
     } else {
       const details = [];
       if (updatedCount > 0) details.push(`${updatedCount} port(s) actualizado(s)`);
+      if (multiSync.updatedPorts > 0) details.push(`${multiSync.updatedPorts} port(s) en ${multiSync.updatedGames} juego(s) asociado(s)`);
       if (downCount > 0) details.push(`${downCount} caído(s)`);
       if (errorCount > 0) details.push(`${errorCount} con error`);
       const summary = details.length ? details.join(", ") : "sin cambios nuevos";
@@ -1819,7 +2076,8 @@ async function syncCurrentGameSources() {
   }
 }
 $("game-form").addEventListener("input", (event) => {
-  if (!currentGame()) return;
+  const game = currentGame();
+  if (!game) return;
   if (event.target?.name === "platform" && event.target.value === "__add_new__") return;
   readDraft();
   if (event.target?.name === "coverUrl") {
@@ -1830,6 +2088,12 @@ $("game-form").addEventListener("input", (event) => {
   }
   if (event.target?.name === "name") {
     $("editor-title").textContent = event.target.value.trim() || "Nuevo juego";
+  }
+  if (
+    isMultiGameAppsPlatform(game.platform) &&
+    (event.target?.name === "name" || event.target?.dataset?.portField === "project")
+  ) {
+    renderMultiAppBanner();
   }
   updatePublishUi();
 });
