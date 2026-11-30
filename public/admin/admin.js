@@ -46,6 +46,44 @@ const esc = (value) => String(value ?? "").replace(/[&<>"']/g, (c) => ({
   "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
 }[c]));
 
+function generateUniquePortId(game, reserved = null) {
+  const used = reserved || new Set(
+    (state?.catalog?.games || []).flatMap((entry) =>
+      (entry.ports || []).map((port) => String(port.portId || "").trim()).filter(Boolean)
+    )
+  );
+  const base = makeSlug(game?.slug || game?.name || "game") || "game";
+  let candidate = "";
+  do {
+    const random = globalThis.crypto?.randomUUID
+      ? globalThis.crypto.randomUUID()
+      : Math.random().toString(36).slice(2) + Date.now().toString(36);
+    candidate = `${base}-port-${random}`;
+  } while (used.has(candidate));
+  used.add(candidate);
+  return candidate;
+}
+
+function ensureUniqueCatalogPortIds() {
+  const games = [...(state?.catalog?.games || [])].sort((a, b) =>
+    a.slug === "gran-turismo-4" ? -1 : b.slug === "gran-turismo-4" ? 1 : 0
+  );
+  const used = new Set();
+  let changed = false;
+  for (const game of games) {
+    for (const port of game.ports || []) {
+      const id = String(port.portId || "").trim();
+      if (!id || used.has(id)) {
+        port.portId = generateUniquePortId(game, used);
+        changed = true;
+      } else {
+        used.add(id);
+      }
+    }
+  }
+  return changed;
+}
+
 function notice(message, type = "") {
   const el = $("notice");
   el.textContent = message || "";
@@ -879,7 +917,7 @@ function readDraft() {
     });
     delete next.year;
     delete next.works;
-    if (!next.portId) next.portId = game.slug + "-port-" + (index + 1);
+    if (!next.portId) next.portId = generateUniquePortId(game);
     return next;
   });
   game.platforms = game.platform ? [game.platform] : [];
@@ -1089,7 +1127,7 @@ async function saveLocalDraft() {
 async function publishCatalog() {
   if (busy) return;
   const activeGame = currentGame() ? readDraft() : null;
-  validateCatalogBeforePersist(activeGame);
+  ensureUniqueCatalogPortIds();\n  validateCatalogBeforePersist(activeGame);
   const pending = computePendingChanges();
   if (pending.totalChanges === 0) {
     notice("No hay cambios pendientes para publicar.", "");
@@ -1435,7 +1473,7 @@ $("game-list").addEventListener("click", (event) => {
     const base = {name:"Nuevo juego",slug:"nuevo-juego",platform,year:"",coverUrl:"",genre:"",description:"",ports:[]};
     let slug=base.slug,n=2; while(state.catalog.games.some(g=>g.slug===slug)) slug=base.slug+"-"+n++;
     base.slug=slug;
-    base.ports.push({portId:slug+"-port-1",project:"",developer:"",version:"",controller:"",files:"",link:"",url:"",dataUrl:"",githubRepo:"",lastUpdate:"",dateAdded:new Date().toISOString().slice(0,10),notes:""});
+    base.ports.push({portId:generateUniquePortId(base),project:"",developer:"",version:"",controller:"",files:"",link:"",url:"",dataUrl:"",githubRepo:"",lastUpdate:"",dateAdded:new Date().toISOString().slice(0,10),notes:""});
     state.catalog.games.unshift(base);
     selectedGameRef = base;
     selectedSlug = slug;
@@ -1481,7 +1519,7 @@ $("delete-game").addEventListener("click", async () => {
 });
 $("add-port").addEventListener("click", () => {
   const game = readDraft();
-  game.ports.push({portId:game.slug+"-port-"+(game.ports.length+1),project:"",developer:"",version:"",controller:"",files:"",link:"",url:"",dataUrl:"",githubRepo:"",lastUpdate:"",dateAdded:new Date().toISOString().slice(0,10),notes:""});
+  game.ports.push({portId:generateUniquePortId(game),project:"",developer:"",version:"",controller:"",files:"",link:"",url:"",dataUrl:"",githubRepo:"",lastUpdate:"",dateAdded:new Date().toISOString().slice(0,10),notes:""});
   renderEditor();
   updatePublishUi();
 });
