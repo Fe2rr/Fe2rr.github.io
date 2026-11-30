@@ -54,6 +54,14 @@ jobs:
           fi
           test -s public/assets/data/catalog.json
 
+      - name: Validate AdSense ads.txt
+        run: |
+          expected='google.com, pub-6826586907052847, DIRECT, f08c47fec0942fa0'
+          if [ ! -s public/ads.txt ] || ! grep -Fqx "$expected" public/ads.txt; then
+            echo "::error::public/ads.txt is missing or does not contain the expected AdSense publisher record. Deployment blocked."
+            exit 1
+          fi
+
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3
         with:
