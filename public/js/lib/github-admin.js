@@ -1637,6 +1637,24 @@ export async function readRepoBinaryBlobDataUrl(
     return `data:${mimeType};base64,${cleanBase64}`;
 }
 
+export async function readCoverManifestSafe({ pat, configOverrides = {} } = {}) {
+    const result = await readRepoJsonFile("public/assets/covers/manifest.json", {
+        pat,
+        configOverrides,
+        optional: true,
+    });
+    const raw = result?.data;
+    const covers =
+        raw && typeof raw.covers === "object" && !Array.isArray(raw.covers)
+            ? { ...raw.covers }
+            : {};
+    return {
+        version: Number(raw?.version) || 1,
+        generatedAt: String(raw?.generatedAt || ""),
+        covers,
+    };
+}
+
 export async function fetchRemoteCoverForImport(rawUrl, { pat } = {}) {
     let target;
     try {

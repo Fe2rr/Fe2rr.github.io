@@ -53,26 +53,51 @@ async function getStaticCoverUrl(rawUrl) {
     }
 }
 
-const OPTIMIZABLE_COVER_HOSTS = new Set([
-    "images.launchbox-app.com",
-    "gamesdb-images.launchbox.gg",
-    "shared.fastly.steamstatic.com",
-    "shared.akamai.steamstatic.com",
-    "cdn.akamai.steamstatic.com",
-    "cdn.cloudflare.steamstatic.com",
-    "steamcdn-a.akamaihd.net",
-    "img.itch.zone",
-    "itch.zone",
-    "static.itch.io",
-    "cdn2.steamgriddb.com",
-]);
+function isNonOptimizableClientHost(hostname) {
+    const host = String(hostname || "").trim().toLowerCase().replace(/^\[|\]$/g, "");
+    if (!host) return true;
+    if (
+        host === "wsrv.nl" ||
+        host === "localhost" ||
+        host === "127.0.0.1" ||
+        host === "0.0.0.0" ||
+        host === "::1" ||
+        host.endsWith(".localhost") ||
+        host.endsWith(".local") ||
+        host.endsWith(".internal")
+    ) {
+        return true;
+    }
+    if (typeof window !== "undefined") {
+        const currentHost = String(window.location.hostname || "").toLowerCase();
+        if (currentHost && host === currentHost) {
+            return true;
+        }
+    }
+    const ipv4 = host.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+    if (ipv4) {
+        const a = Number(ipv4[1]);
+        const b = Number(ipv4[2]);
+        if (
+            a === 10 ||
+            a === 127 ||
+            a === 0 ||
+            (a === 169 && b === 254) ||
+            (a === 172 && b >= 16 && b <= 31) ||
+            (a === 192 && b === 168)
+        ) {
+            return true;
+        }
+    }
+    return false;
+}
 
 export function getOptimizedCoverUrl(rawUrl, width = 180) {
     try {
         const source = new URL(String(rawUrl || "").trim());
         if (
             !["http:", "https:"].includes(source.protocol) ||
-            !OPTIMIZABLE_COVER_HOSTS.has(source.hostname.toLowerCase())
+            isNonOptimizableClientHost(source.hostname)
         ) {
             return "";
         }

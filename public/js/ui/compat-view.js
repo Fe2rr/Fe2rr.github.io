@@ -6,7 +6,7 @@ import {
     isRenderableCoverUrl,
     normalizeText,
 } from "../lib/helpers.js";
-import { loadCoverImage } from "../lib/cover-fallback.js";
+import { loadOptimizedCoverImage } from "../lib/cover-fallback.js";
 import {
     COMPAT_STATUSES,
     getCompatStatusMeta,
@@ -510,11 +510,11 @@ export function createCompatViewController() {
                 };
                 img.addEventListener("load", markCompatLoaded, { once: true });
                 coverWrap.appendChild(img);
-                loadCoverImage(img, game.coverUrl, () => {
+                loadOptimizedCoverImage(img, game.coverUrl, () => {
                     img.remove();
                     coverWrap.classList.remove("is-loaded");
                     coverWrap.classList.add("cover-unavailable");
-                });
+                }, 120);
                 if (img.complete && img.naturalWidth > 0) {
                     markCompatLoaded();
                 }

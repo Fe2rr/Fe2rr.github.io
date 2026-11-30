@@ -1461,10 +1461,10 @@ button {
 .game-cover-placeholder{padding:10px;text-align:center;color:var(--muted);font-size:11px;line-height:1.35}
 .cover-pending-badge{position:absolute;left:5px;right:5px;bottom:5px;padding:3px 5px;border-radius:5px;background:rgba(16,42,38,.9);border:1px solid rgba(116,238,166,.55);color:var(--accent);font:700 9px/1.2 "JetBrains Mono",monospace;text-align:center;text-transform:uppercase;letter-spacing:.03em;pointer-events:none}
 .game-title-fields{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px;flex:1;min-width:0}
-.cover-upload-panel{grid-column:1/-1;margin-top:2px;padding:10px 11px;border:1px solid rgba(167,243,208,.2);border-radius:9px;background:rgba(20,40,36,.72)}
+.cover-upload-panel{grid-column:1/-1;margin-top:0;padding:10px 12px;border:1px solid rgba(167,243,208,.2);border-radius:9px;background:rgba(20,40,36,.72)}
 .cover-upload-label{display:block;color:var(--muted);font-size:10px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;margin-bottom:7px}
-.cover-upload-controls{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
-.cover-upload-controls input[type="text"],.cover-upload-controls input[type="url"]{flex:1 1 220px;min-width:0;margin-top:0;padding:7px 10px;font-size:11px}
+.cover-upload-controls{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.cover-upload-controls input[type="text"],.cover-upload-controls input[type="url"]{flex:1 1 220px;width:auto;min-width:0;margin-top:0;padding:8px 10px;font-size:12px}
 .game-data-details{margin-top:14px;border-top:1px solid var(--line);padding-top:12px}.game-data-details summary{cursor:pointer;color:#b2dfca;font-weight:700;margin-bottom:12px}
 #metadata-source{min-width:115px;padding:10px;border:1px solid var(--line);border-radius:7px;background:#142824;color:var(--text)}
 @media(max-width:680px){.game-title-fields{grid-template-columns:1fr}.game-cover-editor{flex-direction:column;align-items:stretch}.game-cover-preview-col{width:112px}}

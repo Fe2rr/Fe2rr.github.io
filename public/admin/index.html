@@ -113,16 +113,6 @@
               <div class="game-title-fields">
                 <label>Plataforma<select name="platform" required></select></label>
                 <label>Nombre<input name="name" required></label>
-                <div class="cover-upload-panel">
-                  <label class="cover-upload-label" for="cover-url-input">Portada (URL, ruta o subir imagen a GitHub)</label>
-                  <div class="cover-upload-controls">
-                    <input id="cover-file-input" type="file" accept="image/*" hidden>
-                    <input id="cover-url-input" name="coverUrl" type="text" placeholder="URL externa (https://…), ruta local o subí un archivo…">
-                    <button id="upload-cover-btn" type="button" class="button secondary small">Subir archivo</button>
-                    <button id="import-cover-url-btn" type="button" class="button secondary small" title="Descarga la URL externa y la sube a GitHub al publicar">Importar a GitHub</button>
-                    <button id="clear-pending-cover-btn" type="button" class="button quiet small" hidden>Cancelar subida</button>
-                  </div>
-                </div>
               </div>
             </div>
             <details class="game-data-details"><summary>Datos restantes del juego</summary>
@@ -130,7 +120,16 @@
                 <label>Slug<input name="slug" required></label>
                 <label>Año<input name="year"></label>
                 <label>Género<input name="genre"></label>
-                <label class="field full-width">Descripción<textarea name="description" rows="3"></textarea></label>
+                <div class="wide cover-upload-panel">
+                  <label class="cover-upload-label" for="cover-url-input">Portada (URL o subir imagen)</label>
+                  <div class="cover-upload-controls">
+                    <input id="cover-file-input" type="file" accept="image/*" hidden>
+                    <input id="cover-url-input" name="coverUrl" type="text" placeholder="Pegá una URL (https://…), ruta local o subí una imagen…">
+                    <button id="upload-cover-btn" type="button" class="button secondary small">Subir imagen</button>
+                    <button id="clear-pending-cover-btn" type="button" class="button quiet small" hidden>Cancelar subida</button>
+                  </div>
+                </div>
+                <label class="field full-width wide">Descripción<textarea name="description" rows="3"></textarea></label>
               </div>
             </details>
           </section>
