@@ -924,6 +924,16 @@ a.port-detail-value:hover {
   color: #ffffff;
 }
 
+.port-link.is-repo-down {
+  background: #b91c1c;
+  color: #ffffff;
+}
+
+.port-link.is-repo-down:hover {
+  background: #991b1b;
+  color: #ffffff;
+}
+
 .port-report-link-trigger {
   position: relative;
   display: inline-flex;

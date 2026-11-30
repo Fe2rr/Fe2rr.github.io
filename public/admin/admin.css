@@ -1422,7 +1422,11 @@ button {
 .port-fields label { min-width:0; }
 .port-fields input,.port-fields textarea { background:#162d28; border-color:rgba(167,243,208,.24); font-size:11px; padding:8px 10px; }
 .port-fields label:has(textarea), .port-fields label.wide { grid-column:1/-1; }
-.port-card-footer { margin-top:auto; display:flex; align-items:center; justify-content:flex-start; gap:10px; padding:12px 17px 14px; border-top:1px solid rgba(167,243,208,.18); }
+.port-card-footer { margin-top:auto; display:flex; align-items:center; justify-content:flex-start; flex-wrap:wrap; gap:10px; padding:12px 17px 14px; border-top:1px solid rgba(167,243,208,.18); }
+.port-open-link { display:inline-flex; align-items:center; gap:5px; text-decoration:none; }
+.port-open-link.is-repo-down { background:#b91c1c; border-color:#ef4444; color:#fff; }
+.port-open-link.is-repo-down:hover { background:#991b1b; border-color:#f87171; color:#fff; }
+.port-open-link.is-disabled { opacity:.45; pointer-events:none; cursor:not-allowed; }
 .save-row { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:20px 0 32px; border-top:1px solid rgba(167,243,208,.24); }
 .save-row span { color:var(--muted); font-size:11px; }
 #community-dialog { width:min(1100px,calc(100vw - 24px)); max-height:88vh; border:1px solid var(--line); border-radius:12px; padding:22px; background:#1d3631; color:var(--text); box-shadow:var(--shadow); }

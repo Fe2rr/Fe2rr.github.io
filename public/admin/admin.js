@@ -630,6 +630,8 @@ function renderEditor() {
   platformSelect.value = game.platform || "";
   $("ports-list").innerHTML = (game.ports || []).map((port, i) => {
     const repoStatus = getPortRepoStatusMeta(port);
+    const openUrl = resolvePortOpenUrl(port);
+    const isRepoDown = isRepoDownPortLabel(port.link);
     return `
     <article class="port-card" data-port-card="${i}">
       <div class="port-head">
@@ -654,9 +656,66 @@ function renderEditor() {
       </div></details>
       <div class="port-card-footer">
         <button type="button" class="button small danger-button" data-remove-port="${i}">Eliminar port</button>
+        <a class="button small secondary port-open-link${isRepoDown ? " is-repo-down" : ""}${openUrl ? "" : " is-disabled"}" data-open-port="${i}"${openUrl ? ` href="${esc(openUrl)}" target="_blank" rel="noopener noreferrer"` : ' aria-disabled="true" tabindex="-1"'} title="${esc(openUrl || "Agregá un enlace del port para abrirlo")}">Abrir port ↗</a>
       </div>
     </article>`;
   }).join("") || '<p class="muted">Esta ficha todavía no tiene ports.</p>';
+}
+
+function resolvePortOpenUrl(port) {
+  const rawUrl = String(port?.url || "").trim();
+  if (rawUrl) {
+    try {
+      const parsed = new URL(rawUrl);
+      if (parsed.protocol === "http:" || parsed.protocol === "https:") {
+        return parsed.href;
+      }
+    } catch {
+      return "";
+    }
+  }
+  const repo = String(port?.githubRepo || "").trim();
+  if (/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repo)) {
+    return `https://github.com/${repo}`;
+  }
+  return "";
+}
+
+function isRepoDownPortLabel(value) {
+  return /\b(?:repo|app)\s*down\b/i.test(String(value ?? "").trim());
+}
+
+function syncPortOpenLink(card) {
+  if (!card) return;
+  const linkEl = card.querySelector("[data-open-port]");
+  if (!linkEl) return;
+  const index = Number(card.dataset.portCard);
+  const urlInput = card.querySelector('[data-port-field="url"]');
+  const linkLabelInput = card.querySelector('[data-port-field="link"]');
+  const port = currentGame()?.ports?.[index] || {};
+  const openUrl = resolvePortOpenUrl({
+    ...port,
+    url: urlInput ? urlInput.value : port.url,
+  });
+  const isRepoDown = isRepoDownPortLabel(linkLabelInput ? linkLabelInput.value : port.link);
+  linkEl.classList.toggle("is-repo-down", isRepoDown);
+  if (openUrl) {
+    linkEl.href = openUrl;
+    linkEl.target = "_blank";
+    linkEl.rel = "noopener noreferrer";
+    linkEl.classList.remove("is-disabled");
+    linkEl.removeAttribute("aria-disabled");
+    linkEl.removeAttribute("tabindex");
+    linkEl.title = openUrl;
+  } else {
+    linkEl.removeAttribute("href");
+    linkEl.removeAttribute("target");
+    linkEl.removeAttribute("rel");
+    linkEl.classList.add("is-disabled");
+    linkEl.setAttribute("aria-disabled", "true");
+    linkEl.setAttribute("tabindex", "-1");
+    linkEl.title = "Agregá un enlace del port para abrirlo";
+  }
 }
 
 const SUGGEST_FIELDS = new Set(["link", "developer", "files"]);
@@ -781,6 +840,9 @@ function renderSuggestMenuForInput(input) {
 function applySuggestionToInput(input, value) {
   if (!input) return;
   input.value = value;
+  if (input.dataset.portField === "link") {
+    syncPortOpenLink(input.closest("[data-port-card]"));
+  }
   closeSuggestMenus();
   readDraft();
   updatePublishUi();
@@ -1438,7 +1500,11 @@ $("ports-list").addEventListener("focusin", (event) => {
 });
 $("ports-list").addEventListener("input", (event) => {
   const input = event.target.closest("[data-port-field]");
-  if (!input || !SUGGEST_FIELDS.has(input.dataset.portField)) return;
+  if (!input) return;
+  if (input.dataset.portField === "url" || input.dataset.portField === "link") {
+    syncPortOpenLink(input.closest("[data-port-card]"));
+  }
+  if (!SUGGEST_FIELDS.has(input.dataset.portField)) return;
   renderSuggestMenuForInput(input);
 });
 $("ports-list").addEventListener("focusout", (event) => {
@@ -1498,6 +1564,11 @@ $("ports-list").addEventListener("keydown", (event) => {
   }
 });
 $("ports-list").addEventListener("click", async (event) => {
+  const disabledOpenLink = event.target.closest("[data-open-port].is-disabled");
+  if (disabledOpenLink) {
+    event.preventDefault();
+    return;
+  }
   const suggestButton = event.target.closest("[data-suggest-value]");
   if (suggestButton) {
     const wrap = suggestButton.closest(".field-suggest-wrap");

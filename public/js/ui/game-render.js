@@ -1861,12 +1861,15 @@ function displayPortCard(
         const linkRow = document.createElement("div");
         linkRow.className = "port-link-row";
 
+        const linkLabel = String(port.link || "").trim();
+        const isRepoDown = /\b(?:repo|app)\s*down\b/i.test(linkLabel);
+
         const link = document.createElement("a");
-        link.className = "port-link";
+        link.className = isRepoDown ? "port-link is-repo-down" : "port-link";
         link.href = portUrl;
         link.target = "_blank";
         link.rel = "noopener noreferrer";
-        link.textContent = port.link || "Download / View Port";
+        link.textContent = linkLabel || "Download / View Port";
 
         const arrow = document.createElement("span");
         arrow.setAttribute("aria-hidden", "true");

@@ -589,6 +589,16 @@
   color: #ffffff;
 }
 
+.compat-port-download.is-repo-down {
+  background: #b91c1c;
+  color: #ffffff;
+}
+
+.compat-port-download.is-repo-down:hover {
+  background: #991b1b;
+  color: #ffffff;
+}
+
 .compat-port-footer {
   display: flex;
   flex-wrap: wrap;

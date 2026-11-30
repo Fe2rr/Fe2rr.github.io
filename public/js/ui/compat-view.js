@@ -595,12 +595,16 @@ export function createCompatViewController() {
 
                 const portUrl = String(port.url || "").trim();
                 if (/^https?:\/\/\S+$/i.test(portUrl)) {
+                    const linkLabel = String(port.link || "").trim();
+                    const isRepoDown = /\b(?:repo|app)\s*down\b/i.test(linkLabel);
                     const downloadLink = document.createElement("a");
-                    downloadLink.className = "compat-port-download";
+                    downloadLink.className = isRepoDown
+                        ? "compat-port-download is-repo-down"
+                        : "compat-port-download";
                     downloadLink.href = portUrl;
                     downloadLink.target = "_blank";
                     downloadLink.rel = "noopener noreferrer";
-                    downloadLink.textContent = port.link || "Download";
+                    downloadLink.textContent = linkLabel || "Download";
 
                     const arrow = document.createElement("span");
                     arrow.setAttribute("aria-hidden", "true");
