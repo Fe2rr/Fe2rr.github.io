@@ -921,6 +921,7 @@ function readDraft() {
     return next;
   });
   game.platforms = game.platform ? [game.platform] : [];
+  ensureUniqueCatalogPortIds();
   return game;
 }
 async function loadState({ ignoreLocalDraft = false } = {}) {
@@ -1127,7 +1128,8 @@ async function saveLocalDraft() {
 async function publishCatalog() {
   if (busy) return;
   const activeGame = currentGame() ? readDraft() : null;
-  ensureUniqueCatalogPortIds();\n  validateCatalogBeforePersist(activeGame);
+  ensureUniqueCatalogPortIds();
+  validateCatalogBeforePersist(activeGame);
   const pending = computePendingChanges();
   if (pending.totalChanges === 0) {
     notice("No hay cambios pendientes para publicar.", "");
