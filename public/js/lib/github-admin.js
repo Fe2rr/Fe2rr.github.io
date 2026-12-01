@@ -1531,11 +1531,17 @@ export async function fetchCommunityAdminDashboard({ pat, configOverrides = {} }
         throw new Error("Sesión GitHub requerida para consultar el dashboard.");
     }
 
-    const [summaryRes, reportsRes] = await Promise.all([
-        readRepoJsonFile("public/assets/data/community-summary.json", {
-            pat: token,
-            configOverrides,
-            optional: true,
+    const cfg = { ...getSessionConfig(), ...configOverrides };
+    const endpoint = "https://gsksanvcdbdoevairzpj.supabase.co/functions/v1/community-sync/admin-dashboard";
+    const [liveResponse, reportsRes] = await Promise.all([
+        fetch(endpoint, {
+            method: "GET",
+            headers: {
+                Accept: "application/json",
+                Authorization: `Bearer ${token}`,
+                "Cache-Control": "no-store",
+            },
+            cache: "no-store",
         }),
         readRepoJsonFile("private/link-reports.json", {
             pat: token,
@@ -1544,29 +1550,55 @@ export async function fetchCommunityAdminDashboard({ pat, configOverrides = {} }
         }),
     ]);
 
-    const snapshot = summaryRes.data && typeof summaryRes.data === "object"
-        ? summaryRes.data
-        : {
-            version: 1,
-            generatedAt: "",
-            ratings: { ports: [], global_avg: 0 },
-            popularity: { week: [], month: [], alltime: [] },
-            compatibility: {},
-        };
+    if (!liveResponse.ok) {
+        let detail = "";
+        try {
+            const body = await liveResponse.json();
+            detail = body?.error || "";
+        } catch {
+            // Keep a safe generic error if the endpoint did not return JSON.
+        }
+        if (liveResponse.status === 401) {
+            throw new Error("Supabase rechazó el acceso administrativo. Verificá el PAT de GitHub.");
+        }
+        throw new Error(detail || `No se pudieron consultar los datos comunitarios en vivo (HTTP ${liveResponse.status}).`);
+    }
 
+    const live = await liveResponse.json();
+    if (!live?.success || !live?.snapshot) {
+        throw new Error("La respuesta del dashboard comunitario no es válida.");
+    }
+
+    const snapshot = live.snapshot;
     const reportsDoc = reportsRes.data && typeof reportsRes.data === "object"
         ? reportsRes.data
         : { version: 1, updatedAt: "", reports: [] };
+    const archivedById = new Map(
+        (Array.isArray(reportsDoc.reports) ? reportsDoc.reports : [])
+            .filter((item) => item?.id !== undefined && item?.id !== null)
+            .map((item) => [String(item.id), normalizeLinkReportEntry(item)])
+    );
 
-    const reports = (Array.isArray(reportsDoc.reports) ? reportsDoc.reports : []).map((item) => {
-        const normalized = normalizeLinkReportEntry(item);
-        return {
-            ...normalized,
-            reportKey: getLinkReportKey(normalized),
-        };
-    });
+    const reports = (Array.isArray(live.reports) ? live.reports : [])
+        .map((item) => {
+            const normalized = normalizeLinkReportEntry(item);
+            const archived = archivedById.get(String(normalized.id));
+            const merged = {
+                ...normalized,
+                status: archived?.status || "pending",
+                resolved_at: archived?.resolved_at || null,
+            };
+            return { ...merged, reportKey: getLinkReportKey(merged) };
+        })
+        .sort((a, b) => {
+            const aTime = Date.parse(a.updated_at || a.created_at || "") || 0;
+            const bTime = Date.parse(b.updated_at || b.created_at || "") || 0;
+            return bTime - aTime || (Number(b.id) || 0) - (Number(a.id) || 0);
+        });
 
-    const ratings = Array.isArray(snapshot.ratings?.ports) ? snapshot.ratings.ports : [];
+    const ratings = (Array.isArray(snapshot.ratings?.ports) ? snapshot.ratings.ports : [])
+        .slice()
+        .sort((a, b) => (Number(b.votes) || 0) - (Number(a.votes) || 0));
     const week = new Map((snapshot.popularity?.week || []).map((item) => [item.slug, Number(item.visits) || 0]));
     const month = new Map((snapshot.popularity?.month || []).map((item) => [item.slug, Number(item.visits) || 0]));
     const popularity = (snapshot.popularity?.alltime || []).map((item) => ({
@@ -1575,7 +1607,7 @@ export async function fetchCommunityAdminDashboard({ pat, configOverrides = {} }
         week_visits: week.get(item.slug) || 0,
         month_visits: month.get(item.slug) || 0,
         updated_at: snapshot.generatedAt || "",
-    }));
+    })).sort((a, b) => b.all_time_visits - a.all_time_visits);
 
     const compatibilityMap = snapshot.compatibility && typeof snapshot.compatibility === "object"
         ? snapshot.compatibility
@@ -1588,7 +1620,8 @@ export async function fetchCommunityAdminDashboard({ pat, configOverrides = {} }
             status: report.status || "",
             works: Boolean(report.works),
         }))
-    );
+    ).sort((a, b) => (Date.parse(b.updated_at) || 0) - (Date.parse(a.updated_at) || 0));
+
     const compatibilityReports = Object.values(compatibilityMap).reduce(
         (total, item) => total + (Number(item?.yes) || 0) + (Number(item?.no) || 0),
         0
@@ -1597,9 +1630,10 @@ export async function fetchCommunityAdminDashboard({ pat, configOverrides = {} }
     const resolvedReports = reports.length - pendingReports;
 
     return {
+        source: "supabase",
         generatedAt: snapshot.generatedAt || "",
         reportsUpdatedAt: reportsDoc.updatedAt || "",
-        hasSummaryFile: !summaryRes.missing,
+        hasSummaryFile: true,
         hasReportsFile: !reportsRes.missing,
         totals: {
             linkReports: pendingReports,
