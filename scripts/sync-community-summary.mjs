@@ -253,6 +253,7 @@ export async function syncCommunitySummary({
     }
 
     const ids = pendingReports
+      .slice(0, 15)
       .map((r) => Number(r?.id))
       .filter((n) => Number.isInteger(n) && n > 0);
     if (ids.length > 0) {
@@ -270,7 +271,7 @@ export async function syncCommunitySummary({
       notifiedIds = ids;
       notifiedAt = new Date().toISOString();
     }
-    reportsDispatched = pendingReports.length;
+    reportsDispatched = ids.length;
     console.log(`Dispatched ${reportsDispatched} link report(s) to Discord.`);
   } else if (cleanWebhook) {
     console.log("No pending link reports for Discord digest.");
