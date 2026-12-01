@@ -1584,4 +1584,34 @@ button {
 .vault-transfer-actions .button { flex:1 1 0; }
 
 
-
+/* Community: keep readable horizontal tables on narrow screens. */
+#community-data { min-width: 0; width: 100%; }
+#community-data .table-wrap.community-table-wrap {
+  width: 100%;
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-y: auto;
+  overscroll-behavior-x: contain;
+  -webkit-overflow-scrolling: touch;
+}
+#community-data .community-table {
+  width: max-content;
+  min-width: 900px;
+  table-layout: auto;
+  white-space: normal;
+}
+#community-data .community-table th,
+#community-data .community-table td {
+  writing-mode: horizontal-tb;
+  word-break: normal;
+  overflow-wrap: break-word;
+  min-width: 76px;
+}
+#community-data .community-table th { white-space: nowrap; }
+#community-data .community-table td:nth-child(1) { min-width: 145px; white-space: nowrap; }
+#community-data .community-table td:nth-child(2) { min-width: 170px; }
+#community-data .community-table td:nth-child(5) { min-width: 220px; }
+#community-data .community-table td:last-child { min-width: 100px; }
+@media (max-width: 640px) {
+  #community-data .community-table { min-width: 900px; }
+}
