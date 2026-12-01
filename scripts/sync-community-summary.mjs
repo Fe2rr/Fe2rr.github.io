@@ -150,15 +150,15 @@ export async function syncCommunitySummary({
     Authorization: `Bearer ${token}`,
   };
 
-  // 1. Fetch pre-aggregated public community snapshot from Supabase Edge Function + Postgres
-  const snapshotRes = await fetchImpl(`${cleanBase}/community-snapshot`, {
+  // 1. Fetch the snapshot and recent link reports in one Edge Function invocation.
+  const dashboardRes = await fetchImpl(`${cleanBase}/admin-dashboard`, {
     method: "GET",
     headers,
   });
-  if (snapshotRes.status === 429) {
-    let retryAfterSeconds = Number(snapshotRes.headers?.get?.("Retry-After") || 0) || null;
+  if (dashboardRes.status === 429) {
+    let retryAfterSeconds = Number(dashboardRes.headers?.get?.("Retry-After") || 0) || null;
     try {
-      const cooldownBody = await snapshotRes.clone().json();
+      const cooldownBody = await dashboardRes.clone().json();
       retryAfterSeconds =
         Number(cooldownBody?.retry_after_seconds || retryAfterSeconds || 0) || null;
     } catch {
@@ -166,8 +166,8 @@ export async function syncCommunitySummary({
     }
     console.log(
       retryAfterSeconds
-        ? `Community snapshot is cooling down; skipping this run. Retry after approximately ${retryAfterSeconds}s.`
-        : "Community snapshot is cooling down (HTTP 429); skipping this run without treating it as a failure."
+        ? `Community dashboard is cooling down; skipping this run. Retry after approximately ${retryAfterSeconds}s.`
+        : "Community dashboard is cooling down (HTTP 429); skipping this run without treating it as a failure."
     );
     return {
       skipped: true,
@@ -178,18 +178,20 @@ export async function syncCommunitySummary({
       reportsDispatched: 0,
     };
   }
-  if (!snapshotRes.ok) {
-    throw new Error(`Community snapshot fetch failed (HTTP ${snapshotRes.status}).`);
+  if (!dashboardRes.ok) {
+    throw new Error(`Community dashboard fetch failed (HTTP ${dashboardRes.status}).`);
   }
-  const snapshot = await snapshotRes.json();
+  const dashboard = await dashboardRes.json();
+  const snapshot = dashboard?.snapshot;
   if (
+    !dashboard?.success ||
     !snapshot ||
     typeof snapshot !== "object" ||
     !snapshot.ratings ||
     !snapshot.popularity ||
     !snapshot.compatibility
   ) {
-    throw new Error("Community snapshot payload is invalid.");
+    throw new Error("Community dashboard payload is invalid.");
   }
 
   const outputPath = path.join(dataDir, "public", "assets", "data", "community-summary.json");
@@ -233,33 +235,14 @@ export async function syncCommunitySummary({
     }
   }
 
-  const pendingRes = await fetchImpl(`${cleanBase}/link-reports-pending`, {
-    method: "GET",
-    headers,
-  });
-  if (pendingRes.status === 429) {
-    console.log("Pending link reports endpoint is cooling down (HTTP 429); keeping existing private/link-reports.json.");
-    return {
-      skipped: false,
-      snapshotChanged,
-      linkReportsChanged: false,
-      reportsDispatched: 0,
-      outputPath,
-      linkReportsPath,
-    };
-  }
-  if (!pendingRes.ok) {
-    throw new Error(`Pending link reports fetch failed (HTTP ${pendingRes.status}).`);
-  }
-
-  const pendingData = await pendingRes.json();
-  const reports = Array.isArray(pendingData?.reports) ? pendingData.reports : [];
+  const reports = Array.isArray(dashboard.reports) ? dashboard.reports : [];
 
   let notifiedIds = [];
   let notifiedAt = "";
   const cleanWebhook = String(discordWebhookUrl || "").trim();
-  if (cleanWebhook && reports.length > 0) {
-    const payload = buildDiscordDigestPayload(reports);
+  const pendingReports = reports.filter((report) => !report?.discord_notified_at);
+  if (cleanWebhook && pendingReports.length > 0) {
+    const payload = buildDiscordDigestPayload(pendingReports);
     const discordRes = await fetchImpl(cleanWebhook, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -269,7 +252,7 @@ export async function syncCommunitySummary({
       throw new Error(`Discord webhook failed (HTTP ${discordRes.status}).`);
     }
 
-    const ids = reports
+    const ids = pendingReports
       .map((r) => Number(r?.id))
       .filter((n) => Number.isInteger(n) && n > 0);
     if (ids.length > 0) {
@@ -287,7 +270,7 @@ export async function syncCommunitySummary({
       notifiedIds = ids;
       notifiedAt = new Date().toISOString();
     }
-    reportsDispatched = reports.length;
+    reportsDispatched = pendingReports.length;
     console.log(`Dispatched ${reportsDispatched} link report(s) to Discord.`);
   } else if (cleanWebhook) {
     console.log("No pending link reports for Discord digest.");
