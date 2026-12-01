@@ -1,8 +1,9 @@
 /*
  * NAPL — PUBLIC CATALOG LOADER
  *
- * The catalog is fetched from the published static JSON on every page load.
- * No offline copy or browser-side catalog cache is maintained.
+ * A tiny, uncached metadata request identifies the published catalog.
+ * The large catalog remains browser-cacheable under its content hash URL,
+ * so visitors download it again only when the catalog actually changes.
  */
 
 import { hydrateCatalog } from "./catalog-schema.js";
@@ -32,15 +33,58 @@ function getCatalogUrls() {
     return [staticCatalogUrl];
 }
 
+async function fetchCatalogVersion(staticCatalogUrl) {
+    const metadataUrl = new URL(
+        "../../assets/data/catalog-meta.json",
+        import.meta.url
+    );
+    // Avoid stale browser/intermediary metadata while keeping the request tiny.
+    metadataUrl.searchParams.set("check", String(Date.now()));
+
+    try {
+        const response = await fetch(metadataUrl.toString(), {
+            method: "GET",
+            cache: "no-store",
+        });
+        if (!response.ok) return null;
+
+        const metadata = await response.json();
+        const version = String(
+            metadata?.catalogHash ||
+            metadata?.catalogVersion ||
+            ""
+        ).trim();
+
+        return version ? version : null;
+    } catch {
+        return null;
+    }
+}
+
 async function fetchStaticJsonCatalog() {
     const urls = getCatalogUrls();
     let lastError = null;
 
-    for (const url of urls) {
+    for (const originalUrl of urls) {
         try {
+            const isStaticCatalog = originalUrl.includes("/assets/data/catalog.json");
+            let url = originalUrl;
+            let cache = "no-store";
+
+            if (isStaticCatalog) {
+                const version = await fetchCatalogVersion(originalUrl);
+                if (version) {
+                    const versionedUrl = new URL(originalUrl);
+                    versionedUrl.searchParams.set("v", version);
+                    url = versionedUrl.toString();
+                    // Content hash changes on every catalog edit, so this URL is immutable.
+                    cache = "default";
+                }
+            }
+
             const response = await fetch(url, {
                 method: "GET",
-                cache: "default",
+                cache,
             });
 
             if (!response.ok) {

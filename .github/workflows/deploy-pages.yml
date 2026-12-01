@@ -45,7 +45,7 @@ jobs:
           token: ${{ secrets.NAPL_DATA_GITHUB_TOKEN }}
           persist-credentials: false
 
-      - name: Bundle catalog, device shards and WebP covers
+      - name: Bundle catalog, version metadata, device shards and WebP covers
         run: |
           mkdir -p public/assets/data public/assets/covers
           cp -a _napl_data/public/assets/data/. public/assets/data/
@@ -53,6 +53,21 @@ jobs:
             cp -a _napl_data/public/assets/covers/. public/assets/covers/
           fi
           test -s public/assets/data/catalog.json
+
+          catalog_hash="$(sha256sum public/assets/data/catalog.json | cut -d ' ' -f 1)"
+          games="$(jq '.games | length' public/assets/data/catalog.json)"
+          ports="$(jq '[.games[] | (.ports // []) | length] | add // 0' public/assets/data/catalog.json)"
+          updated_at="$(date -u +'%Y-%m-%dT%H:%M:%SZ')"
+
+          jq -n             --arg hash "$catalog_hash"             --arg updated "$updated_at"             --argjson games "$games"             --argjson ports "$ports"             '{
+              version: 1,
+              catalogHash: $hash,
+              updatedAt: $updated,
+              games: $games,
+              ports: $ports
+            }' > public/assets/data/catalog-meta.json
+
+          echo "Catalog version: $catalog_hash ($games games, $ports ports)"
 
       - name: Validate AdSense ads.txt
         run: |
