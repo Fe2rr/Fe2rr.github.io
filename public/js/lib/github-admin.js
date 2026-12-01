@@ -1531,17 +1531,11 @@ export async function fetchCommunityAdminDashboard({ pat, configOverrides = {} }
         throw new Error("Sesión GitHub requerida para consultar el dashboard.");
     }
 
-    const cfg = { ...getSessionConfig(), ...configOverrides };
-    const endpoint = "https://gsksanvcdbdoevairzpj.supabase.co/functions/v1/community-sync/admin-dashboard";
-    const [liveResponse, reportsRes] = await Promise.all([
-        fetch(endpoint, {
-            method: "GET",
-            headers: {
-                Accept: "application/json",
-                Authorization: `Bearer ${token}`,
-                "Cache-Control": "no-store",
-            },
-            cache: "no-store",
+    const [summaryRes, reportsRes] = await Promise.all([
+        readRepoJsonFile("public/assets/data/community-summary.json", {
+            pat: token,
+            configOverrides,
+            optional: true,
         }),
         readRepoJsonFile("private/link-reports.json", {
             pat: token,
@@ -1550,45 +1544,24 @@ export async function fetchCommunityAdminDashboard({ pat, configOverrides = {} }
         }),
     ]);
 
-    if (!liveResponse.ok) {
-        let detail = "";
-        try {
-            const body = await liveResponse.json();
-            detail = body?.error || "";
-        } catch {
-            // Keep a safe generic error if the endpoint did not return JSON.
-        }
-        if (liveResponse.status === 401) {
-            throw new Error("Supabase rechazó el acceso administrativo. Verificá el PAT de GitHub.");
-        }
-        throw new Error(detail || `No se pudieron consultar los datos comunitarios en vivo (HTTP ${liveResponse.status}).`);
-    }
+    const snapshot = summaryRes.data && typeof summaryRes.data === "object"
+        ? summaryRes.data
+        : {
+            version: 1,
+            generatedAt: "",
+            ratings: { ports: [], global_avg: 0 },
+            popularity: { week: [], month: [], alltime: [] },
+            compatibility: {},
+        };
 
-    const live = await liveResponse.json();
-    if (!live?.success || !live?.snapshot) {
-        throw new Error("La respuesta del dashboard comunitario no es válida.");
-    }
-
-    const snapshot = live.snapshot;
     const reportsDoc = reportsRes.data && typeof reportsRes.data === "object"
         ? reportsRes.data
         : { version: 1, updatedAt: "", reports: [] };
-    const archivedById = new Map(
-        (Array.isArray(reportsDoc.reports) ? reportsDoc.reports : [])
-            .filter((item) => item?.id !== undefined && item?.id !== null)
-            .map((item) => [String(item.id), normalizeLinkReportEntry(item)])
-    );
 
-    const reports = (Array.isArray(live.reports) ? live.reports : [])
+    const reports = (Array.isArray(reportsDoc.reports) ? reportsDoc.reports : [])
         .map((item) => {
             const normalized = normalizeLinkReportEntry(item);
-            const archived = archivedById.get(String(normalized.id));
-            const merged = {
-                ...normalized,
-                status: archived?.status || "pending",
-                resolved_at: archived?.resolved_at || null,
-            };
-            return { ...merged, reportKey: getLinkReportKey(merged) };
+            return { ...normalized, reportKey: getLinkReportKey(normalized) };
         })
         .sort((a, b) => {
             const aTime = Date.parse(a.updated_at || a.created_at || "") || 0;
@@ -1620,8 +1593,7 @@ export async function fetchCommunityAdminDashboard({ pat, configOverrides = {} }
             status: report.status || "",
             works: Boolean(report.works),
         }))
-    ).sort((a, b) => (Date.parse(b.updated_at) || 0) - (Date.parse(a.updated_at) || 0));
-
+    );
     const compatibilityReports = Object.values(compatibilityMap).reduce(
         (total, item) => total + (Number(item?.yes) || 0) + (Number(item?.no) || 0),
         0
@@ -1630,10 +1602,10 @@ export async function fetchCommunityAdminDashboard({ pat, configOverrides = {} }
     const resolvedReports = reports.length - pendingReports;
 
     return {
-        source: "supabase",
+        source: "github",
         generatedAt: snapshot.generatedAt || "",
         reportsUpdatedAt: reportsDoc.updatedAt || "",
-        hasSummaryFile: true,
+        hasSummaryFile: !summaryRes.missing,
         hasReportsFile: !reportsRes.missing,
         totals: {
             linkReports: pendingReports,
