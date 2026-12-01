@@ -2095,7 +2095,7 @@ function renderCommunityDashboard(data) {
     $("community-status").textContent = "Todavía no hay archivos comunitarios en Fe2rr/NAPL-Data. Usá «Actualizar desde GitHub Actions» para generarlos.";
     return;
   }
-  const parts = [data.source === "supabase" ? "Datos en vivo desde Supabase" : "Datos desde GitHub (Fe2rr/NAPL-Data)"];
+  const parts = ["Datos desde GitHub (Fe2rr/NAPL-Data)"];
   if (data.generatedAt) parts.push("Datos actualizados: " + formatCommunityTimestamp(data.generatedAt));
   if (data.reportsUpdatedAt) parts.push("Historial archivado: " + formatCommunityTimestamp(data.reportsUpdatedAt));
   if (!data.hasReportsFile) parts.push("Sin historial de reportes aún");
