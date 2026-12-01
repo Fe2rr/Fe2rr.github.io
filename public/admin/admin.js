@@ -2052,7 +2052,7 @@ function formatCommunityTimestamp(iso) {
 
 function table(title, rows, columns) {
   const content = Array.isArray(rows) ? rows : [];
-  return `<section class="community-section"><h3>${esc(title)} · ${content.length}</h3><div class="table-wrap"><table><thead><tr>${columns.map(c=>`<th>${esc(c.label)}</th>`).join("")}</tr></thead><tbody>${content.map(row=>`<tr>${columns.map(c=>`<td>${typeof c.html === "function" ? c.html(row) : esc(typeof c.value==="function"?c.value(row):row[c.key])}</td>`).join("")}</tr>`).join("") || `<tr><td colspan="${columns.length}">Sin registros.</td></tr>`}</tbody></table></div></section>`;
+  return `<section class="community-section"><h3>${esc(title)} · ${content.length}</h3><div class="table-wrap community-table-wrap"><table class="community-table"><thead><tr>${columns.map(c=>`<th>${esc(c.label)}</th>`).join("")}</tr></thead><tbody>${content.map(row=>`<tr>${columns.map(c=>`<td>${typeof c.html === "function" ? c.html(row) : esc(typeof c.value==="function"?c.value(row):row[c.key])}</td>`).join("")}</tr>`).join("") || `<tr><td colspan="${columns.length}">Sin registros.</td></tr>`}</tbody></table></div></section>`;
 }
 
 function renderCommunityDashboard(data) {
@@ -2095,8 +2095,9 @@ function renderCommunityDashboard(data) {
     $("community-status").textContent = "Todavía no hay archivos comunitarios en Fe2rr/NAPL-Data. Usá «Actualizar desde GitHub Actions» para generarlos.";
     return;
   }
-  const parts = ["Datos leídos desde JSON en GitHub (Fe2rr/NAPL-Data)"];
-  if (data.generatedAt) parts.push("Snapshot: " + formatCommunityTimestamp(data.generatedAt));
+  const parts = [data.source === "supabase" ? "Datos en vivo desde Supabase" : "Datos desde GitHub (Fe2rr/NAPL-Data)"];
+  if (data.generatedAt) parts.push("Datos actualizados: " + formatCommunityTimestamp(data.generatedAt));
+  if (data.reportsUpdatedAt) parts.push("Historial archivado: " + formatCommunityTimestamp(data.reportsUpdatedAt));
   if (!data.hasReportsFile) parts.push("Sin historial de reportes aún");
   $("community-status").textContent = parts.join(" · ");
 }
