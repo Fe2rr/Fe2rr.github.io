@@ -1593,7 +1593,7 @@ export async function fetchCommunityAdminDashboard({ pat, configOverrides = {} }
             status: report.status || "",
             works: Boolean(report.works),
         }))
-    );
+    ).sort((a, b) => (Date.parse(b.updated_at) || 0) - (Date.parse(a.updated_at) || 0));
     const compatibilityReports = Object.values(compatibilityMap).reduce(
         (total, item) => total + (Number(item?.yes) || 0) + (Number(item?.no) || 0),
         0
