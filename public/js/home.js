@@ -13,6 +13,7 @@ import { createCategoryController } from "./ui/categories.js?v=2";
 import { createSpotlightController } from "./ui/spotlight.js";
 import { createGameViewController } from "./ui/game-view.js";
 import { createCompatViewController } from "./ui/compat-view.js";
+import { initAdSeparators } from "./ui/ads.js";
 
 initThemeToggle();
 
@@ -792,4 +793,5 @@ function initScrollTopButton() {
 
 initFeatureBanners();
 initScrollTopButton();
+initAdSeparators();
 initHomePage();

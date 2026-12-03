@@ -87,13 +87,19 @@ function buildSpotlightQueue(games) {
         .sort((a, b) => b.score - a.score)
         .slice(0, 5);
 
-    // Rising: ranking de los últimos 50 juegos agregados, ponderando semana y mes.
-    const newest50 = [...eligible]
+    const now = Date.now();
+    const risingWindowMs = 5 * 24 * 60 * 60 * 1000;
+
+    // Rising: ranking de los juegos agregados en los últimos 5 días, ponderando semana y mes.
+    const recentAdded = [...eligible]
         .map((item) => ({ ...item, addedAt: getDateAdded(item.game) }))
-        .filter((item) => item.addedAt)
-        .sort((a, b) => b.addedAt - a.addedAt)
-        .slice(0, 50);
-    const rising = newest50
+        .filter(
+            (item) =>
+                item.addedAt &&
+                item.addedAt.getTime() <= now + 24 * 60 * 60 * 1000 &&
+                now - item.addedAt.getTime() <= risingWindowMs
+        );
+    const rising = recentAdded
         .map((item) => ({
             ...item,
             score: visits(item, "week") * 4 + visits(item, "month"),
@@ -111,7 +117,6 @@ function buildSpotlightQueue(games) {
     const popular = shuffleInPlace(top100.slice(0, 50)).slice(0, 5);
 
     // Recently Updated: solo juegos del Top 100 histórico; ventana 24 h y fallback hasta 48 h.
-    const now = Date.now();
     const updatedCandidates = top100
         .map((item) => ({ ...item, updatedAt: getLatestUpdate(item.game) }))
         .filter((item) => item.updatedAt && item.updatedAt.getTime() <= now)
