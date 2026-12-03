@@ -82,6 +82,33 @@ function getPlatformGroup(platform) {
     }
 
     if (
+        normalized === "pc" ||
+        normalized.startsWith("pc ") ||
+        normalized.startsWith("pc (") ||
+        normalized === "ms-dos" ||
+        normalized === "msdos" ||
+        normalized === "dos" ||
+        normalized.includes("ms-dos")
+    ) {
+        return "Desktop";
+    }
+
+    if (
+        normalized.includes("android") ||
+        normalized === "ios" ||
+        normalized.startsWith("ios ") ||
+        normalized.includes("iphone") ||
+        normalized.includes("ipad") ||
+        normalized.includes("shield") ||
+        normalized.includes("nvidia") ||
+        normalized === "java" ||
+        normalized.startsWith("java ") ||
+        normalized.includes("j2me")
+    ) {
+        return "Mobile";
+    }
+
+    if (
         normalized.includes("playstation") ||
         normalized.includes("sony") ||
         /\bps[1-5p]\b/.test(normalized) ||
@@ -109,6 +136,74 @@ function getPlatformGroup(platform) {
     }
 
     return "Others";
+}
+
+function getGroupPlatformSortRank(group, platform) {
+    const normalized = normalizeText(platform);
+
+    if (group === "Desktop") {
+        if (normalized === "pc" || normalized.startsWith("pc ") || normalized.startsWith("pc (")) return 0;
+        if (normalized === "ms-dos" || normalized === "msdos" || normalized === "dos" || normalized.includes("ms-dos")) return 1;
+        return 2;
+    }
+
+    if (group === "Mobile") {
+        if (normalized.includes("android")) return 0;
+        if (normalized === "ios" || normalized.startsWith("ios ") || normalized.includes("iphone") || normalized.includes("ipad")) return 1;
+        if (normalized.includes("shield") || normalized.includes("nvidia")) return 2;
+        if (normalized === "java" || normalized.startsWith("java ") || normalized.includes("j2me")) return 3;
+        return 4;
+    }
+
+    if (group === "Sega") {
+        if (normalized.includes("master system")) return 0;
+        if (normalized.includes("mega drive") || normalized.includes("genesis")) return 1;
+        if (normalized.includes("saturn")) return 2;
+        if (normalized.includes("dreamcast")) return 3;
+        return 4;
+    }
+
+    return 0;
+}
+
+function getPlatformPortCounts(games) {
+    const counts = new Map();
+
+    for (const game of Array.isArray(games) ? games : []) {
+        const ports = Array.isArray(game?.ports) ? game.ports : [];
+        if (ports.length === 0) continue;
+
+        const gamePlatforms =
+            Array.isArray(game?.platforms) && game.platforms.length > 0
+                ? game.platforms
+                : game?.platform
+                  ? [game.platform]
+                  : [];
+
+        const uniqueGamePlatformKeys = new Set();
+        for (const raw of gamePlatforms) {
+            const label = normalizePlatformLabel(raw);
+            const key = normalizeText(label);
+            if (key && !isMultiGameAppsPlatform(label)) {
+                uniqueGamePlatformKeys.add(key);
+            }
+        }
+
+        if (uniqueGamePlatformKeys.size > 0) {
+            for (const key of uniqueGamePlatformKeys) {
+                counts.set(key, (counts.get(key) || 0) + ports.length);
+            }
+        } else {
+            for (const port of ports) {
+                const label = normalizePlatformLabel(port?.platform);
+                const key = normalizeText(label);
+                if (!key || isMultiGameAppsPlatform(label)) continue;
+                counts.set(key, (counts.get(key) || 0) + 1);
+            }
+        }
+    }
+
+    return counts;
 }
 
 function getUniquePlatforms(platformOrder, games) {
@@ -273,11 +368,28 @@ export function initNavigation(options = {}) {
         menuButton?.setAttribute("aria-expanded", "false");
     }
 
-    function createPlatformMenuItem(label, onClick) {
+    function createPlatformMenuItem(label, portCount, onClick) {
         const button = document.createElement("button");
         button.type = "button";
         button.className = "platform-button platform-sub-button";
-        button.textContent = label;
+
+        const labelSpan = document.createElement("span");
+        labelSpan.className = "platform-sub-label";
+        labelSpan.textContent = label;
+
+        button.appendChild(labelSpan);
+
+        if (typeof portCount === "number" && portCount >= 0) {
+            const countSpan = document.createElement("span");
+            countSpan.className = "platform-sub-count";
+            countSpan.textContent = portCount.toLocaleString("en-US");
+            countSpan.setAttribute(
+                "aria-label",
+                `${portCount} ${portCount === 1 ? "port" : "ports"}`
+            );
+            button.appendChild(countSpan);
+        }
+
         button.addEventListener("click", () => {
             onActionResetSearch?.();
             onClick?.();
@@ -292,7 +404,16 @@ export function initNavigation(options = {}) {
         platformList.replaceChildren();
 
         const platforms = getUniquePlatforms(platformOrder, loadedGames);
-        const groupOrder = ["Nintendo", "Sega", "Sony", "Xbox", "Others"];
+        const portCounts = getPlatformPortCounts(loadedGames);
+        const groupOrder = [
+            "Desktop",
+            "Nintendo",
+            "Sega",
+            "Sony",
+            "Xbox",
+            "Mobile",
+            "Others",
+        ];
         const grouped = new Map(groupOrder.map((group) => [group, []]));
 
         for (const platform of platforms) {
@@ -328,7 +449,14 @@ export function initNavigation(options = {}) {
         const fragment = document.createDocumentFragment();
 
         for (const group of populatedGroups) {
-            const entries = grouped.get(group) || [];
+            const entries = (grouped.get(group) || [])
+                .map((platform, index) => ({
+                    platform,
+                    index,
+                    rank: getGroupPlatformSortRank(group, platform),
+                }))
+                .sort((a, b) => a.rank - b.rank || a.index - b.index)
+                .map((item) => item.platform);
             const slug = group.toLowerCase().replace(/[^a-z0-9]+/g, "-");
             const panelId = `platform-group-panel-${slug}`;
             const isOpen = openGroups.has(group);
@@ -360,8 +488,9 @@ export function initNavigation(options = {}) {
             panel.hidden = !isOpen;
 
             for (const platform of entries) {
+                const portCount = portCounts.get(normalizeText(platform)) ?? 0;
                 panel.appendChild(
-                    createPlatformMenuItem(platform, () =>
+                    createPlatformMenuItem(platform, portCount, () =>
                         onSelectPlatform?.(platform)
                     )
                 );
