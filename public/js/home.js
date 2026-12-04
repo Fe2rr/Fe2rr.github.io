@@ -426,6 +426,19 @@ function applyRouteFromLocation({ restoreHomeScroll = false } = {}) {
     showHomeRoute(params, { restoreScroll: restoreHomeScroll });
 }
 
+function getAdPageRoute(url) {
+    const params = new URLSearchParams(url.search);
+    if (params.get("game")) return "game";
+    if (
+        params.get("page") === "compatibility" ||
+        params.get("device") ||
+        params.get("soc")
+    ) {
+        return "compatibility";
+    }
+    return "home";
+}
+
 function navigateToRelativeUrl(relativeUrl, { push = true, restoreHomeScroll = false } = {}) {
     const target = new URL(relativeUrl, window.location.href);
     const nextUrl = target.pathname + target.search + target.hash;
@@ -433,6 +446,17 @@ function navigateToRelativeUrl(relativeUrl, { push = true, restoreHomeScroll = f
         window.location.pathname + window.location.search + window.location.hash;
 
     if (nextUrl !== currentUrl) {
+        const currentRoute = getAdPageRoute(window.location);
+        const targetRoute = getAdPageRoute(target);
+
+        // NAPL is an SPA, so route changes normally reuse the same document.
+        // For a real page transition, perform a normal navigation: this gives
+        // AdSense a fresh, user-initiated page load without manually refreshing ads.
+        if (currentRoute !== targetRoute) {
+            window.location.assign(target.href);
+            return;
+        }
+
         updateHistoryUrl(nextUrl, { push });
     }
 
