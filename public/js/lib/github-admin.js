@@ -410,8 +410,17 @@ async function githubApi(path, { pat, method = "GET", headers = {}, body, raw = 
     }
 
     if (!response.ok) {
-        const err = new Error(data?.message || `GitHub HTTP ${response.status}`);
+        const cleanPath = String(path || "").split("?")[0];
+        const detail = data?.message || `GitHub HTTP ${response.status}`;
+        const authHint = response.status === 401
+            ? " GitHub rechazó el token guardado; no se modificó ni eliminó la bóveda local."
+            : response.status === 403
+                ? " Revisá los permisos Contents: Read and write del Fine-grained PAT sobre el repositorio de datos."
+                : "";
+        const err = new Error(`GitHub HTTP ${response.status} en ${method} ${cleanPath}: ${detail}.${authHint}`);
         err.status = response.status;
+        err.path = cleanPath;
+        err.method = method;
         throw err;
     }
 
