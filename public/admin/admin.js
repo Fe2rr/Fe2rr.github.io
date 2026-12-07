@@ -1880,6 +1880,26 @@ async function publishCatalog() {
     return;
   }
 
+  // Persist a recovery copy before any network request. A failed GitHub
+  // publish must never discard the current catalog draft or staged covers.
+  const localDraftSaved = await writeLocalDraftRecord({
+    baseSha: remoteStateSha,
+    savedAt: new Date().toISOString(),
+    state,
+  });
+  if (!localDraftSaved) {
+    throw new Error("No se pudo guardar una copia local de seguridad. No se inició la publicación; mantené esta pestaña abierta e intentá guardar el borrador nuevamente.");
+  }
+  hasLocalDraftSaved = true;
+  lastSavedDraftSnapshot = canonicalizeCatalog(state.catalog);
+
+  if (stagedCovers.length > 0) {
+    const localCoversSaved = await syncPendingCoversToDb(stagedCovers);
+    if (!localCoversSaved) {
+      throw new Error("El catálogo quedó respaldado localmente, pero no se pudieron respaldar las portadas pendientes. No se inició la publicación; mantené esta pestaña abierta.");
+    }
+  }
+
   const commitSummary =
     pending.totalChanges === 1 && activeGame?.name && pending.dirtySlugs.has(activeGame.slug)
       ? `NAPL Admin: ${activeGame.name}`
