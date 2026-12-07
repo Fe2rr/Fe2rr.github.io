@@ -1682,7 +1682,8 @@ async function monitorBackgroundPagesDeploy(workflowFile, dispatchedAt, generati
   try {
     const run = await waitForDispatchedWorkflow(workflowFile, dispatchedAt, {
       timeoutMs: 300000,
-      pollIntervalMs: 2500,
+      pollIntervalMs: 4000,
+      includeJobs: false,
       shouldStop: isStale,
       onProgress: (progress) => {
         if (isStale()) return;
@@ -1797,9 +1798,10 @@ async function prepareStaticExternalCoverFiles(dirtySlugs) {
     return { files: [], copiedCount: 0, fallbackOptimizeUrls: [] };
   }
 
+  const activePat = getStoredGithubPat() || pat;
   let manifest = null;
   try {
-    manifest = await readCoverManifestSafe({ pat });
+    manifest = await readCoverManifestSafe({ pat: activePat });
   } catch {
     return { files: [], copiedCount: 0, fallbackOptimizeUrls: urls };
   }
@@ -1813,38 +1815,45 @@ async function prepareStaticExternalCoverFiles(dirtySlugs) {
   const fallbackOptimizeUrls = [];
   let copiedCount = 0;
 
-  for (const url of missingUrls) {
-    try {
-      const fetched = await fetchRemoteCoverForImport(url, { pat });
-      let blob = fetched?.blob || null;
-      if (!blob && fetched?.dataUrl) {
-        const res = await fetch(fetched.dataUrl);
-        blob = await res.blob();
+  const CONCURRENCY = Math.min(3, missingUrls.length);
+  let cursor = 0;
+  async function worker() {
+    while (cursor < missingUrls.length) {
+      const url = missingUrls[cursor++];
+      try {
+        const fetched = await fetchRemoteCoverForImport(url, { pat: activePat });
+        let blob = fetched?.blob || null;
+        if (!blob && fetched?.dataUrl) {
+          const res = await fetch(fetched.dataUrl);
+          blob = await res.blob();
+        }
+        if (!blob) throw new Error("Empty image response");
+
+        const optimized = await renderCoverToOptimizedBlob(blob, {
+          maxWidth: 240,
+          maxHeight: 1600,
+        });
+        const outBuffer = await optimized.blob.arrayBuffer();
+        const base64 = arrayBufferToBase64(outBuffer);
+        const urlBytes = new TextEncoder().encode(url);
+        const hash24 = (await computeSha256Hex(urlBytes)).slice(0, 24);
+        const fileName = `${hash24}.${optimized.ext}`;
+        const relativePath = `assets/covers/${fileName}`;
+
+        files.push({
+          path: `public/${relativePath}`,
+          content: base64,
+          isBase64: true,
+        });
+        manifest.covers[url] = relativePath;
+        copiedCount += 1;
+      } catch {
+        fallbackOptimizeUrls.push(url);
       }
-      if (!blob) throw new Error("Empty image response");
-
-      const optimized = await renderCoverToOptimizedBlob(blob, {
-        maxWidth: 240,
-        maxHeight: 1600,
-      });
-      const outBuffer = await optimized.blob.arrayBuffer();
-      const base64 = arrayBufferToBase64(outBuffer);
-      const urlBytes = new TextEncoder().encode(url);
-      const hash24 = (await computeSha256Hex(urlBytes)).slice(0, 24);
-      const fileName = `${hash24}.${optimized.ext}`;
-      const relativePath = `assets/covers/${fileName}`;
-
-      files.push({
-        path: `public/${relativePath}`,
-        content: base64,
-        isBase64: true,
-      });
-      manifest.covers[url] = relativePath;
-      copiedCount += 1;
-    } catch {
-      fallbackOptimizeUrls.push(url);
     }
   }
+
+  await Promise.all(Array.from({ length: CONCURRENCY }, () => worker()));
 
   if (copiedCount > 0) {
     const sortedEntries = Object.entries(manifest.covers).sort(([a], [b]) =>
@@ -1905,6 +1914,7 @@ async function publishCatalog() {
       ? `NAPL Admin: ${activeGame.name}`
       : `NAPL Admin: publish ${Math.max(1, pending.totalChanges)} catalog change(s)`;
 
+  activeDeployGeneration += 1;
   setBusy(true, "Preparando portadas y publicando catálogo…");
   let deployRun = null;
   let fallbackOptimizeUrls = [];
@@ -1929,6 +1939,7 @@ async function publishCatalog() {
       publishPublic: true,
       message: commitSummary,
       extraFiles,
+      baseStateSha: remoteStateSha,
     });
     for (const cover of stagedCovers) {
       if (cover.publicPath && cover.dataUrl) {
@@ -1938,7 +1949,7 @@ async function publishCatalog() {
     pendingCoversMap.clear();
     await clearPendingCoversStorage();
     state = normalizeState(saved.state);
-    remoteStateSha = saved.commitSha || remoteStateSha;
+    remoteStateSha = saved.stateBlobSha || remoteStateSha;
     capturePublishedBaseline(state.catalog);
     await clearLocalDraftRecord();
     hasLocalDraftSaved = false;
@@ -1947,15 +1958,24 @@ async function publishCatalog() {
     selectedGameRef = state.catalog.games.find((g) => g.slug === targetSlug) || state.catalog.games[0] || null;
     selectedSlug = selectedGameRef?.slug || "";
     captureActiveMultiAppBaseline(selectedGameRef);
-    deployRun = await dispatchWorkflow("deploy-pages.yml", {});
     renderAll();
-    $("save-hint").textContent = "Publicado en GitHub · Publicando en Pages en segundo plano…";
-    notice(
-      totalUploadedCovers > 0
-        ? `Publicado en GitHub con ${totalUploadedCovers} portada(s) guardada(s). Publicación en Pages iniciada…`
-        : "Publicado en GitHub. Publicación en GitHub Pages iniciada…",
-      "success"
-    );
+
+    try {
+      deployRun = await dispatchWorkflow("deploy-pages.yml", {});
+      $("save-hint").textContent = "Publicado en GitHub · Publicando en Pages en segundo plano…";
+      notice(
+        totalUploadedCovers > 0
+          ? `Publicado en GitHub con ${totalUploadedCovers} portada(s) guardada(s). Publicación en Pages iniciada…`
+          : "Publicado en GitHub. Publicación en GitHub Pages iniciada…",
+        "success"
+      );
+    } catch (deployError) {
+      $("save-hint").textContent = "Publicado en GitHub, pero falló iniciar el workflow de Pages.";
+      notice(
+        `El catálogo se guardó en GitHub, pero no se pudo iniciar GitHub Pages: ${deployError?.message || "error al despachar workflow"}`,
+        "error"
+      );
+    }
   } finally {
     setBusy(false);
   }
@@ -2320,7 +2340,6 @@ $("game-list").addEventListener("click", (event) => {
     selectedGameRef = base;
     selectedSlug = slug;
     captureActiveMultiAppBaseline(base);
-    openPlatforms.add(platform);
     renderAll();
     return;
   }
@@ -2365,7 +2384,7 @@ $("delete-game").addEventListener("click", async () => {
 });
 $("add-port").addEventListener("click", () => {
   const game = readDraft();
-  game.ports.push({portId:generateUniquePortId(game),project:"",developer:"",version:"",controller:"",files:"",link:"",url:"",dataUrl:"",githubRepo:"",lastUpdate:"",dateAdded:new Date().toISOString().slice(0,10),notes:""});
+  game.ports.unshift({portId:generateUniquePortId(game),project:"",developer:"",version:"",controller:"",files:"",link:"",url:"",dataUrl:"",githubRepo:"",lastUpdate:"",dateAdded:new Date().toISOString().slice(0,10),notes:""});
   renderEditor();
   updatePublishUi();
 });

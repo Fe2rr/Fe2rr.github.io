@@ -113,10 +113,6 @@ function base64ToBytes(base64) {
     return out;
 }
 
-function utf8ToBase64(str) {
-    return bytesToBase64(new TextEncoder().encode(String(str)));
-}
-
 function readStoredVaultObject() {
     try {
         if (typeof localStorage === "undefined") return null;
@@ -351,7 +347,61 @@ export async function unlockGithubVaultWithPassword(password, configOverrides = 
     }
 }
 
-async function githubApi(path, { pat, method = "GET", headers = {}, body, raw = false } = {}) {
+function waitMs(ms) {
+    return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function parseRetryAfterMs(response) {
+    const raw = response?.headers?.get?.("retry-after");
+    if (!raw) return 0;
+    const seconds = Number(raw);
+    if (Number.isFinite(seconds) && seconds > 0) {
+        return Math.min(seconds * 1000, 15_000);
+    }
+    const parsedDate = Date.parse(raw);
+    if (Number.isFinite(parsedDate)) {
+        const delta = parsedDate - Date.now();
+        if (delta > 0) return Math.min(delta, 15_000);
+    }
+    return 0;
+}
+
+function isRateLimitForbidden(response, message) {
+    const remaining = response?.headers?.get?.("x-ratelimit-remaining");
+    if (remaining === "0") return true;
+    if (response?.headers?.get?.("retry-after")) return true;
+    const lower = String(message || "").toLowerCase();
+    return (
+        lower.includes("rate limit") ||
+        lower.includes("secondary rate") ||
+        lower.includes("too many requests") ||
+        lower.includes("abuse")
+    );
+}
+
+function isIdempotentMethodOrGitObject(method, path) {
+    const upper = String(method || "GET").toUpperCase();
+    if (upper === "GET" || upper === "HEAD") return true;
+    if (upper === "POST") {
+        const cleanPath = String(path || "").split("?")[0];
+        return /\/git\/(blobs|trees|commits)$/.test(cleanPath);
+    }
+    return false;
+}
+
+async function githubApi(
+    path,
+    {
+        pat,
+        method = "GET",
+        headers = {},
+        body,
+        raw = false,
+        retry = true,
+        allowAuthRetry = true,
+        maxAttempts = 4,
+    } = {}
+) {
     const token = String(pat || getStoredGithubPat() || "").trim();
     if (!token) {
         throw new Error("Sesión GitHub no iniciada. Ingresá tu Fine-grained PAT.");
@@ -366,65 +416,100 @@ async function githubApi(path, { pat, method = "GET", headers = {}, body, raw = 
         Authorization: `Bearer ${token}`,
         ...headers,
     };
-    if (body !== undefined && !reqHeaders["Content-Type"]) {
+    const serializedBody =
+        body !== undefined ? (typeof body === "string" ? body : JSON.stringify(body)) : undefined;
+    if (serializedBody !== undefined && !reqHeaders["Content-Type"]) {
         reqHeaders["Content-Type"] = "application/json";
     }
 
-    let response;
-    try {
-        response = await fetch(`https://api.github.com${path}`, {
-            method,
-            headers: reqHeaders,
-            body: body !== undefined ? (typeof body === "string" ? body : JSON.stringify(body)) : undefined,
-            cache: "no-store",
-        });
-    } catch (error) {
-        const cleanPath = String(path || "").split("?")[0];
-        throw new Error(
-            `Error de red al conectar con GitHub (${cleanPath}): ${error?.message || "Failed to fetch"}. Verificá tu conexión o bloqueadores del navegador.`
-        );
-    }
+    const totalAttempts = retry === false ? 1 : Math.max(1, Number(maxAttempts) || 4);
+    const cleanPath = String(path || "").split("?")[0];
+    const idempotentOrGitObject = isIdempotentMethodOrGitObject(method, path);
 
-    const text = await response.text();
-    if (raw) {
-        if (!response.ok) {
-            let msg = `GitHub HTTP ${response.status}`;
-            try {
-                const errJson = JSON.parse(text);
-                if (errJson?.message) msg = errJson.message;
-            } catch {
-                // Keep HTTP message
+    for (let attempt = 0; attempt < totalAttempts; attempt++) {
+        let response;
+        try {
+            response = await fetch(`https://api.github.com${path}`, {
+                method,
+                headers: reqHeaders,
+                body: serializedBody,
+                cache: "no-store",
+            });
+        } catch (error) {
+            if (attempt + 1 < totalAttempts && idempotentOrGitObject) {
+                const expDelay = Math.min(800 * (2 ** attempt) + Math.floor(Math.random() * 250), 10_000);
+                await waitMs(expDelay);
+                continue;
             }
-            const err = new Error(msg);
+            throw new Error(
+                `Error de red al conectar con GitHub (${cleanPath}): ${error?.message || "Failed to fetch"}. Verificá tu conexión o bloqueadores del navegador.`
+            );
+        }
+
+        const text = await response.text();
+        if (raw) {
+            if (!response.ok) {
+                let msg = `GitHub HTTP ${response.status}`;
+                try {
+                    const errJson = JSON.parse(text);
+                    if (errJson?.message) msg = errJson.message;
+                } catch {
+                    // Keep HTTP message
+                }
+                const canRetryRaw =
+                    attempt + 1 < totalAttempts &&
+                    ((response.status === 401 && allowAuthRetry) ||
+                        (response.status === 403 && isRateLimitForbidden(response, msg)) ||
+                        response.status === 429 ||
+                        ((response.status >= 500 && response.status <= 504) && idempotentOrGitObject));
+                if (canRetryRaw) {
+                    const headerDelay = parseRetryAfterMs(response);
+                    const expDelay = Math.min(800 * (2 ** attempt) + Math.floor(Math.random() * 250), 10_000);
+                    await waitMs(Math.max(headerDelay, expDelay));
+                    continue;
+                }
+                const err = new Error(msg);
+                err.status = response.status;
+                throw err;
+            }
+            return { response, text };
+        }
+
+        let data = {};
+        try {
+            data = text ? JSON.parse(text) : {};
+        } catch {
+            data = {};
+        }
+
+        if (!response.ok) {
+            const detail = data?.message || `GitHub HTTP ${response.status}`;
+            const canRetry =
+                attempt + 1 < totalAttempts &&
+                ((response.status === 401 && allowAuthRetry) ||
+                    (response.status === 403 && isRateLimitForbidden(response, detail)) ||
+                    response.status === 429 ||
+                    ((response.status >= 500 && response.status <= 504) && idempotentOrGitObject));
+            if (canRetry) {
+                const headerDelay = parseRetryAfterMs(response);
+                const expDelay = Math.min(800 * (2 ** attempt) + Math.floor(Math.random() * 250), 10_000);
+                await waitMs(Math.max(headerDelay, expDelay));
+                continue;
+            }
+            const authHint = response.status === 401
+                ? " GitHub rechazó el token guardado; no se modificó ni eliminó la bóveda local."
+                : response.status === 403
+                    ? " Revisá los permisos Contents: Read and write del Fine-grained PAT sobre el repositorio de datos."
+                    : "";
+            const err = new Error(`GitHub HTTP ${response.status} en ${method} ${cleanPath}: ${detail}.${authHint}`);
             err.status = response.status;
+            err.path = cleanPath;
+            err.method = method;
             throw err;
         }
-        return { response, text };
-    }
 
-    let data = {};
-    try {
-        data = text ? JSON.parse(text) : {};
-    } catch {
-        data = {};
+        return { response, data };
     }
-
-    if (!response.ok) {
-        const cleanPath = String(path || "").split("?")[0];
-        const detail = data?.message || `GitHub HTTP ${response.status}`;
-        const authHint = response.status === 401
-            ? " GitHub rechazó el token guardado; no se modificó ni eliminó la bóveda local."
-            : response.status === 403
-                ? " Revisá los permisos Contents: Read and write del Fine-grained PAT sobre el repositorio de datos."
-                : "";
-        const err = new Error(`GitHub HTTP ${response.status} en ${method} ${cleanPath}: ${detail}.${authHint}`);
-        err.status = response.status;
-        err.path = cleanPath;
-        err.method = method;
-        throw err;
-    }
-
-    return { response, data };
 }
 
 export function buildPublicCatalogProjection(catalog) {
@@ -474,9 +559,9 @@ export async function loginWithGithubPat(rawPat, configOverrides = {}) {
 
     const cfg = { ...getSessionConfig(), ...configOverrides };
     const [repoRes, workflowsRes, userRes] = await Promise.all([
-        githubApi(`/repos/${cfg.dataRepo}`, { pat }),
-        githubApi(`/repos/${cfg.codeRepo}/actions/workflows?per_page=100`, { pat }),
-        githubApi("/user", { pat }).catch(() => null),
+        githubApi(`/repos/${cfg.dataRepo}`, { pat, allowAuthRetry: false }),
+        githubApi(`/repos/${cfg.codeRepo}/actions/workflows?per_page=100`, { pat, allowAuthRetry: false }),
+        githubApi("/user", { pat, allowAuthRetry: false }).catch(() => null),
     ]);
 
     const repo = repoRes.data;
@@ -652,14 +737,23 @@ async function readRepoJsonFile(repoPath, { pat, configOverrides = {}, optional 
     }
 }
 
-async function commitRepoFiles(files, { message, pat, configOverrides = {} } = {}) {
+async function commitRepoFiles(files, { message, baseStateSha = "", pat, configOverrides = {} } = {}) {
     const cfg = { ...getSessionConfig(), ...configOverrides };
     const token = pat || getStoredGithubPat();
 
-    const refPromise = githubApi(
-        `/repos/${cfg.dataRepo}/git/ref/heads/${encodeURIComponent(cfg.branch)}`,
-        { pat: token }
-    ).then(async ({ data: refData }) => {
+    const dedupedByPath = new Map();
+    for (const file of files || []) {
+        const cleanPath = String(file?.path || "").replace(/^\/+/, "");
+        if (!cleanPath) continue;
+        dedupedByPath.set(cleanPath, { ...file, path: cleanPath });
+    }
+    const uniqueFiles = [...dedupedByPath.values()];
+
+    const loadHeadRef = async () => {
+        const { data: refData } = await githubApi(
+            `/repos/${cfg.dataRepo}/git/ref/heads/${encodeURIComponent(cfg.branch)}`,
+            { pat: token }
+        );
         const parentCommitSha = refData?.object?.sha;
         if (!parentCommitSha) {
             throw new Error("No se pudo resolver la rama de destino en GitHub.");
@@ -672,77 +766,118 @@ async function commitRepoFiles(files, { message, pat, configOverrides = {} } = {
             parentCommitSha,
             baseTreeSha: parentCommit?.tree?.sha,
         };
-    });
+    };
 
-    const blobsPromise = Promise.all(
-        files.map(async (file) => {
-            const base64Content = file.isBase64
-                ? String(file.content || "").replace(/\s+/g, "")
-                : utf8ToBase64(file.content);
-            const { data: blob } = await githubApi(
-                `/repos/${cfg.dataRepo}/git/blobs`,
-                {
-                    pat: token,
-                    method: "POST",
-                    body: {
-                        content: base64Content,
-                        encoding: "base64",
-                    },
-                }
-            );
-            if (!file.isBase64 && typeof file.content === "string") {
-                setCachedBlobText(`${cfg.dataRepo}:${blob.sha}`, file.content);
+    const { parentCommitSha, baseTreeSha } = await loadHeadRef();
+
+    // Upload blobs sequentially to avoid concurrent mutation bursts (401/403)
+    // and send UTF-8 text directly to cut multi-MB JSON payload overhead.
+    const treeItems = [];
+    let stateBlobSha = "";
+    for (const file of uniqueFiles) {
+        const body = file.isBase64
+            ? {
+                content: String(file.content || "").replace(/\s+/g, ""),
+                encoding: "base64",
             }
-            return {
-                path: file.path,
-                mode: "100644",
-                type: "blob",
-                sha: blob.sha,
+            : {
+                content: String(file.content ?? ""),
+                encoding: "utf-8",
             };
-        })
-    );
-
-    const [{ parentCommitSha, baseTreeSha }, treeItems] = await Promise.all([
-        refPromise,
-        blobsPromise,
-    ]);
-
-    const { data: newTree } = await githubApi(
-        `/repos/${cfg.dataRepo}/git/trees`,
-        {
-            pat: token,
-            method: "POST",
-            body: {
-                base_tree: baseTreeSha,
-                tree: treeItems,
-            },
+        const { data: blob } = await githubApi(
+            `/repos/${cfg.dataRepo}/git/blobs`,
+            {
+                pat: token,
+                method: "POST",
+                body,
+            }
+        );
+        if (!file.isBase64 && typeof file.content === "string") {
+            setCachedBlobText(`${cfg.dataRepo}:${blob.sha}`, file.content);
         }
-    );
-
-    const { data: newCommit } = await githubApi(
-        `/repos/${cfg.dataRepo}/git/commits`,
-        {
-            pat: token,
-            method: "POST",
-            body: {
-                message,
-                tree: newTree.sha,
-                parents: [parentCommitSha],
-            },
+        if (file.path === "private/catalog-state.json") {
+            stateBlobSha = String(blob.sha || "");
         }
-    );
+        treeItems.push({
+            path: file.path,
+            mode: "100644",
+            type: "blob",
+            sha: blob.sha,
+        });
+    }
 
-    await githubApi(
-        `/repos/${cfg.dataRepo}/git/refs/heads/${encodeURIComponent(cfg.branch)}`,
-        {
-            pat: token,
-            method: "PATCH",
-            body: { sha: newCommit.sha, force: false },
+    const createAndMoveRef = async (targetParentCommitSha, targetBaseTreeSha) => {
+        const { data: newTree } = await githubApi(
+            `/repos/${cfg.dataRepo}/git/trees`,
+            {
+                pat: token,
+                method: "POST",
+                body: {
+                    base_tree: targetBaseTreeSha,
+                    tree: treeItems,
+                },
+            }
+        );
+
+        const { data: newCommit } = await githubApi(
+            `/repos/${cfg.dataRepo}/git/commits`,
+            {
+                pat: token,
+                method: "POST",
+                body: {
+                    message,
+                    tree: newTree.sha,
+                    parents: [targetParentCommitSha],
+                },
+            }
+        );
+
+        await githubApi(
+            `/repos/${cfg.dataRepo}/git/refs/heads/${encodeURIComponent(cfg.branch)}`,
+            {
+                pat: token,
+                method: "PATCH",
+                body: { sha: newCommit.sha, force: false },
+            }
+        );
+
+        return newCommit.sha;
+    };
+
+    let commitSha = "";
+    try {
+        commitSha = await createAndMoveRef(parentCommitSha, baseTreeSha);
+    } catch (error) {
+        if (error?.status !== 409 && error?.status !== 422) {
+            throw error;
         }
-    );
+        if (baseStateSha) {
+            const remoteBlobSha = await resolveBlobShaFromBranch(
+                cfg,
+                "private/catalog-state.json",
+                token
+            ).catch(() => "");
+            if (remoteBlobSha && remoteBlobSha === baseStateSha) {
+                const latestHead = await loadHeadRef();
+                commitSha = await createAndMoveRef(
+                    latestHead.parentCommitSha,
+                    latestHead.baseTreeSha
+                );
+            } else {
+                throw new Error(
+                    "El catálogo en GitHub cambió mientras publicabas. Recargá el panel antes de reintentar para no sobrescribir cambios remotos."
+                );
+            }
+        } else {
+            throw new Error(
+                "La rama en GitHub avanzó mientras publicabas. Recargá el estado remoto antes de volver a intentar."
+            );
+        }
+    }
 
     return {
-        commitSha: newCommit.sha,
+        commitSha,
+        stateBlobSha,
         config: cfg,
     };
 }
@@ -764,6 +899,7 @@ export async function saveAndPublishCatalogState(
         message = "NAPL Admin: update catalog state and publish public JSON",
         publishPublic = true,
         extraFiles = [],
+        baseStateSha = "",
         pat,
         configOverrides = {},
     } = {}
@@ -799,8 +935,9 @@ export async function saveAndPublishCatalogState(
         }
     }
 
-    const { commitSha } = await commitRepoFiles(files, {
+    const { commitSha, stateBlobSha } = await commitRepoFiles(files, {
         message,
+        baseStateSha,
         pat,
         configOverrides,
     });
@@ -808,6 +945,7 @@ export async function saveAndPublishCatalogState(
     return {
         success: true,
         commitSha,
+        stateBlobSha,
         state: stateToSave,
     };
 }
@@ -842,6 +980,7 @@ export async function waitForDispatchedWorkflow(
     {
         pollIntervalMs = 3000,
         timeoutMs = 300_000,
+        includeJobs = true,
         onProgress,
         shouldStop,
         pat,
@@ -878,21 +1017,24 @@ export async function waitForDispatchedWorkflow(
 
         if (matchedRun) {
             if (typeof onProgress === "function") {
-                if (Date.now() - lastJobsFetchAt >= 5000 || matchedRun.status === "completed") {
+                if (
+                    includeJobs &&
+                    (Date.now() - lastJobsFetchAt >= 5000 || matchedRun.status === "completed")
+                ) {
                     try {
                         const { data: jobData } = await githubApi(
                             `/repos/${cfg.codeRepo}/actions/runs/${matchedRun.id}/jobs?per_page=100`,
                             { pat: token }
                         );
                         cachedJobs = (jobData?.jobs || []).map((job) => ({
-                        name: job.name || "Job",
-                        status: job.status || "queued",
-                        conclusion: job.conclusion || "",
-                        steps: (job.steps || []).map((step) => ({
-                            name: step.name || "Paso",
-                            status: step.status || "queued",
-                            conclusion: step.conclusion || "",
-                        })),
+                            name: job.name || "Job",
+                            status: job.status || "queued",
+                            conclusion: job.conclusion || "",
+                            steps: (job.steps || []).map((step) => ({
+                                name: step.name || "Paso",
+                                status: step.status || "queued",
+                                conclusion: step.conclusion || "",
+                            })),
                         }));
                         lastJobsFetchAt = Date.now();
                     } catch {
