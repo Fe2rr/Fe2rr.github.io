@@ -1596,13 +1596,22 @@ export async function triggerCommunitySummarySync(options = {}) {
 }
 
 export async function updateCommunityLinkReportStatus(
-    reportKey,
+    reportKeyOrKeys,
     nextStatus,
     { pat, configOverrides = {} } = {}
 ) {
     const token = pat || getStoredGithubPat();
     if (!token) {
         throw new Error("Sesión GitHub requerida para actualizar reportes.");
+    }
+
+    const targetKeys = new Set(
+        (Array.isArray(reportKeyOrKeys) ? reportKeyOrKeys : [reportKeyOrKeys])
+            .map((key) => String(key || "").trim())
+            .filter(Boolean)
+    );
+    if (targetKeys.size === 0) {
+        throw new Error("Falta el identificador del reporte.");
     }
 
     const reportsRes = await readRepoJsonFile("private/link-reports.json", {
@@ -1616,13 +1625,13 @@ export async function updateCommunityLinkReportStatus(
     const normalizedStatus = nextStatus === "resolved" ? "resolved" : "pending";
     const nowIso = new Date().toISOString();
 
-    let found = false;
+    let updatedCount = 0;
     const updatedReports = (Array.isArray(doc.reports) ? doc.reports : []).map((raw) => {
         const entry = normalizeLinkReportEntry(raw);
-        if (getLinkReportKey(entry) !== String(reportKey)) {
+        if (!targetKeys.has(getLinkReportKey(entry))) {
             return entry;
         }
-        found = true;
+        updatedCount += 1;
         return {
             ...entry,
             status: normalizedStatus,
@@ -1630,7 +1639,7 @@ export async function updateCommunityLinkReportStatus(
         };
     });
 
-    if (!found) {
+    if (updatedCount === 0) {
         throw new Error("No se encontró el reporte en private/link-reports.json.");
     }
 
@@ -1640,6 +1649,7 @@ export async function updateCommunityLinkReportStatus(
         reports: updatedReports,
     };
 
+    const actionVerb = normalizedStatus === "resolved" ? "resolve" : "reopen";
     const { commitSha } = await commitRepoFiles(
         [
             {
@@ -1648,7 +1658,9 @@ export async function updateCommunityLinkReportStatus(
             },
         ],
         {
-            message: `NAPL Admin: ${normalizedStatus === "resolved" ? "resolve" : "reopen"} link report`,
+            message: updatedCount > 1
+                ? `NAPL Admin: ${actionVerb} ${updatedCount} link reports`
+                : `NAPL Admin: ${actionVerb} link report`,
             pat: token,
             configOverrides,
         }
@@ -1657,8 +1669,12 @@ export async function updateCommunityLinkReportStatus(
     return {
         success: true,
         commitSha,
+        updatedCount,
         updatedAt: nextDoc.updatedAt,
-        reports: updatedReports,
+        reports: updatedReports.map((entry) => ({
+            ...entry,
+            reportKey: getLinkReportKey(entry),
+        })),
     };
 }
 
@@ -1672,7 +1688,10 @@ export async function readPendingLinkReports({ pat, configOverrides = {} } = {})
     });
     const list = Array.isArray(reportsRes?.data?.reports) ? reportsRes.data.reports : [];
     return list
-        .map((item) => normalizeLinkReportEntry(item))
+        .map((item) => {
+            const normalized = normalizeLinkReportEntry(item);
+            return { ...normalized, reportKey: getLinkReportKey(normalized) };
+        })
         .filter((item) => item.status !== "resolved");
 }
 

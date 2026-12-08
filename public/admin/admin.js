@@ -51,6 +51,7 @@ let publishedPlatformOrderJson = "[]";
 let hasLocalDraftSaved = false;
 let lastSavedDraftSnapshot = "";
 let pendingReportsByPortId = new Map();
+let openReportPopoverPortId = "";
 let pendingCoversMap = new Map();
 let recentlyPublishedCoversMap = new Map();
 let repoCoverPreviewCache = new Map();
@@ -783,15 +784,125 @@ function syncPendingReportsIndex(reports) {
 
 async function refreshPendingLinkReports() {
   try {
-    const reports = await readPendingLinkReports({ pat });
+    const reports = await readPendingLinkReports({ pat: getStoredGithubPat() || pat });
     syncPendingReportsIndex(reports);
     if (state) {
       renderGameList();
       renderEditorAlerts();
+      syncPortsPendingReportsUi();
     }
   } catch {
     // Non-critical if reports file cannot be read
   }
+}
+
+function formatSafeHttpUrl(rawUrl) {
+  try {
+    const parsed = new URL(String(rawUrl || "").trim());
+    if (parsed.protocol === "http:" || parsed.protocol === "https:") {
+      return parsed.href;
+    }
+  } catch {
+    // Ignore invalid URL
+  }
+  return "";
+}
+
+function renderPortReportsHtml(port) {
+  const portId = String(port?.portId || "").trim();
+  const reports = portId ? (pendingReportsByPortId.get(portId) || []) : [];
+  if (!reports.length) return "";
+  const isOpen = openReportPopoverPortId === portId;
+  const allKeysJson = JSON.stringify(reports.map((r) => r.reportKey).filter(Boolean));
+  return `
+    <div class="port-report-popover-wrap">
+      <button
+        type="button"
+        class="gh-badge port-report-trigger"
+        data-toggle-port-report-popover="${esc(portId)}"
+        aria-expanded="${isOpen ? "true" : "false"}"
+        aria-haspopup="dialog"
+        title="Ver información del reporte y cerrar como corregido"
+      >⚠ ${reports.length === 1 ? "1 reporte" : `${reports.length} reportes`}</button>
+      <div class="port-report-popover" role="dialog" aria-label="Reportes pendientes del port" ${isOpen ? "" : "hidden"}>
+        <div class="port-report-popover-head">
+          <strong>⚠ ${reports.length === 1 ? "Reporte pendiente" : `${reports.length} reportes pendientes`}</strong>
+          <div class="port-report-popover-head-actions">
+            ${reports.length > 1
+              ? `<button type="button" class="button small port-report-resolve-btn" data-resolve-port-reports="${esc(portId)}" data-report-keys="${esc(allKeysJson)}">Cerrar todos</button>`
+              : ""}
+            <button type="button" class="port-report-close-btn" data-close-port-report-popover aria-label="Cerrar tarjeta de reporte" title="Cerrar">✕</button>
+          </div>
+        </div>
+        <ul class="port-report-popover-list">
+          ${reports.map((r) => {
+            const when = formatCommunityTimestamp(r.updated_at || r.created_at) || "Sin fecha";
+            const reason = r.reason || "Reporte de enlace";
+            const safeUrl = formatSafeHttpUrl(r.url);
+            const singleKeyJson = JSON.stringify(r.reportKey ? [r.reportKey] : []);
+            return `
+              <li class="port-report-item">
+                <div class="port-report-item-top">
+                  <span class="port-report-reason">${esc(reason)}</span>
+                  <span class="port-report-date">${esc(when)}</span>
+                </div>
+                ${r.note ? `<p class="port-report-note">${esc(r.note)}</p>` : ""}
+                ${r.url
+                  ? (safeUrl
+                    ? `<a class="port-report-url" href="${esc(safeUrl)}" target="_blank" rel="noopener noreferrer">${esc(r.url)}</a>`
+                    : `<span class="port-report-url-text">${esc(r.url)}</span>`)
+                  : ""}
+                <div class="port-report-item-footer">
+                  <span class="port-report-discord">Discord: ${r.discord_notified_at ? "Enviado" : "Pendiente"}</span>
+                  <button
+                    type="button"
+                    class="button small port-report-resolve-btn"
+                    data-resolve-port-reports="${esc(portId)}"
+                    data-report-keys="${esc(singleKeyJson)}"
+                  >Cerrar como corregido</button>
+                </div>
+              </li>`;
+          }).join("")}
+        </ul>
+      </div>
+    </div>`;
+}
+
+function updateOpenReportPopoverUi() {
+  const listEl = $("ports-list");
+  if (!listEl) return;
+  listEl.querySelectorAll(".port-report-popover-wrap").forEach((wrap) => {
+    const trigger = wrap.querySelector("[data-toggle-port-report-popover]");
+    const popover = wrap.querySelector(".port-report-popover");
+    const portId = String(trigger?.dataset?.togglePortReportPopover || "").trim();
+    const isOpen = Boolean(openReportPopoverPortId && portId === openReportPopoverPortId);
+    if (trigger) {
+      trigger.setAttribute("aria-expanded", isOpen ? "true" : "false");
+    }
+    if (popover) {
+      popover.hidden = !isOpen;
+    }
+  });
+}
+
+function syncPortsPendingReportsUi() {
+  if (openReportPopoverPortId && !(pendingReportsByPortId.get(openReportPopoverPortId) || []).length) {
+    openReportPopoverPortId = "";
+  }
+  const listEl = $("ports-list");
+  const game = currentGame();
+  if (!listEl || !game) return;
+  listEl.querySelectorAll("[data-port-card]").forEach((card) => {
+    const slot = card.querySelector("[data-port-reports]");
+    if (!slot) return;
+    const index = Number(card.dataset.portCard);
+    const port = game.ports?.[index];
+    const portIdField = card.querySelector('[data-port-field="portId"]');
+    const effectivePortId = String(portIdField?.value ?? port?.portId ?? "").trim();
+    slot.innerHTML = renderPortReportsHtml(
+      port ? { ...port, portId: effectivePortId } : null
+    );
+  });
 }
 
 function buildAlertContext() {
@@ -1276,7 +1387,10 @@ function renderEditor() {
     <article class="port-card" data-port-card="${i}">
       <div class="port-head">
         <strong>Port ${i + 1} · ${esc(port.project || "Sin proyecto")}</strong>
-        <span class="gh-badge ${repoStatus.cls}" title="Estado del repositorio">${esc(repoStatus.label)}</span>
+        <div class="port-head-badges">
+          <span class="port-reports-slot" data-port-reports="${i}">${renderPortReportsHtml(port)}</span>
+          <span class="gh-badge ${repoStatus.cls}" title="Estado del repositorio">${esc(repoStatus.label)}</span>
+        </div>
       </div>
       <div class="port-source-row">${portField(i,"url","Enlace del port",port.url,"url")}<button type="button" class="button secondary" data-inspect-port="${i}">Obtener datos del enlace</button></div>
       <div class="port-fields">
@@ -2149,7 +2263,13 @@ async function loadCommunity() {
     $("community-dialog").showModal();
   }
   try {
-    const data = await fetchCommunityAdminDashboard({ pat });
+    const data = await fetchCommunityAdminDashboard({ pat: getStoredGithubPat() || pat });
+    syncPendingReportsIndex(data?.reports || []);
+    if (state) {
+      renderGameList();
+      renderEditorAlerts();
+      syncPortsPendingReportsUi();
+    }
     renderCommunityDashboard(data);
   } catch (error) {
     $("community-status").textContent = error.message || "No se pudo cargar el dashboard desde GitHub.";
@@ -2346,6 +2466,7 @@ $("game-list").addEventListener("click", (event) => {
   const button = event.target.closest("[data-select-game]");
   if (!button) return;
   syncEditedMultiAppBeforeSwitch();
+  openReportPopoverPortId = "";
   const nextSlug = button.dataset.selectGame;
   selectedGameRef = state.catalog.games.find((g) => g.slug === nextSlug) || null;
   selectedSlug = nextSlug;
@@ -2355,6 +2476,7 @@ $("game-list").addEventListener("click", (event) => {
 
 $("new-game").addEventListener("click", () => {
   syncEditedMultiAppBeforeSwitch();
+  openReportPopoverPortId = "";
   const base = { name:"Nuevo juego", slug:"nuevo-juego", platform:"", year:"", coverUrl:"", genre:"", description:"", ports:[] };
   let slug = base.slug, n = 2;
   while (state.catalog.games.some(g=>g.slug===slug)) slug = base.slug + "-" + n++;
@@ -2368,6 +2490,7 @@ $("new-game").addEventListener("click", () => {
 $("delete-game").addEventListener("click", async () => {
   const game = currentGame();
   if (!game || !confirm("¿Eliminar " + game.name + " del catálogo? Se aplicará localmente hasta que publiques.")) return;
+  openReportPopoverPortId = "";
   state.catalog.games = state.catalog.games.filter(g => g !== game);
   selectedGameRef = state.catalog.games[0] || null;
   selectedSlug = selectedGameRef?.slug || "";
@@ -2485,6 +2608,80 @@ $("ports-list").addEventListener("click", async (event) => {
     game.ports.splice(Number(removeButton.dataset.removePort),1);
     renderEditor();
     updatePublishUi();
+    return;
+  }
+  const toggleReportButton = event.target.closest("[data-toggle-port-report-popover]");
+  if (toggleReportButton) {
+    const portId = String(toggleReportButton.dataset.togglePortReportPopover || "").trim();
+    openReportPopoverPortId = openReportPopoverPortId === portId ? "" : portId;
+    updateOpenReportPopoverUi();
+    return;
+  }
+  const closeReportButton = event.target.closest("[data-close-port-report-popover]");
+  if (closeReportButton) {
+    openReportPopoverPortId = "";
+    updateOpenReportPopoverUi();
+    return;
+  }
+  const resolveReportButton = event.target.closest("[data-resolve-port-reports]");
+  if (resolveReportButton) {
+    if (resolveReportButton.disabled) return;
+    if (busy) {
+      notice("Esperá a que termine la operación actual.", "error");
+      return;
+    }
+    let reportKeys = [];
+    try {
+      const parsed = JSON.parse(resolveReportButton.dataset.reportKeys || "[]");
+      if (Array.isArray(parsed)) reportKeys = parsed.filter(Boolean);
+    } catch {
+      reportKeys = [];
+    }
+    if (!reportKeys.length) return;
+    const reportsBox = resolveReportButton.closest(".port-report-popover");
+    const boxButtons = [...(reportsBox?.querySelectorAll(".port-report-resolve-btn") || [resolveReportButton])];
+    const previousLabels = new Map(boxButtons.map((btn) => [btn, btn.textContent]));
+    boxButtons.forEach((btn) => { btn.disabled = true; });
+    resolveReportButton.textContent = "Cerrando…";
+    try {
+      const result = await updateCommunityLinkReportStatus(reportKeys, "resolved", {
+        pat: getStoredGithubPat() || pat,
+      });
+      const updatedReports = result.reports || [];
+      syncPendingReportsIndex(updatedReports);
+      if (communityState) {
+        const pendingCount = updatedReports.filter((item) => item.status !== "resolved").length;
+        communityState = {
+          ...communityState,
+          reportsUpdatedAt: result.updatedAt,
+          hasReportsFile: true,
+          totals: {
+            ...communityState.totals,
+            linkReports: pendingCount,
+            resolvedLinkReports: updatedReports.length - pendingCount,
+            totalLinkReports: updatedReports.length,
+          },
+          reports: updatedReports,
+        };
+      }
+      if (state) {
+        renderGameList();
+        renderEditorAlerts();
+        syncPortsPendingReportsUi();
+      }
+      notice(
+        reportKeys.length > 1
+          ? `Se cerraron ${reportKeys.length} reportes como corregidos.`
+          : "Reporte cerrado como corregido.",
+        "success"
+      );
+    } catch (error) {
+      boxButtons.forEach((btn) => {
+        btn.disabled = false;
+        btn.textContent = previousLabels.get(btn) || "Cerrar como corregido";
+      });
+      notice(error.message || "No se pudo cerrar el reporte.", "error");
+    }
     return;
   }
   const syncGameButton = event.target.closest("[data-sync-game]");
@@ -2753,19 +2950,24 @@ $("community-data").addEventListener("click", async (event) => {
   button.textContent = "Guardando…";
   $("community-status").textContent = "Guardando estado del reporte en GitHub…";
   try {
-    const result = await updateCommunityLinkReportStatus(reportKey, nextStatus, { pat });
+    const result = await updateCommunityLinkReportStatus(reportKey, nextStatus, {
+      pat: getStoredGithubPat() || pat,
+    });
     if (communityState) {
       const updatedReports = (result.reports || []).map((item) => ({
         ...item,
-        reportKey: item.id !== null && item.id !== undefined && String(item.id).trim() !== ""
-          ? `id:${String(item.id).trim()}`
-          : `key:${item.port_id}|${item.created_at || item.updated_at}|${item.url}`,
+        reportKey: item.reportKey || (
+          item.id !== null && item.id !== undefined && String(item.id).trim() !== ""
+            ? `id:${String(item.id).trim()}`
+            : `key:${item.port_id}|${item.created_at || item.updated_at}|${item.url}`
+        ),
       }));
       const pendingCount = updatedReports.filter((item) => item.status !== "resolved").length;
       syncPendingReportsIndex(updatedReports);
       if (state) {
         renderGameList();
         renderEditorAlerts();
+        syncPortsPendingReportsUi();
       }
       renderCommunityDashboard({
         ...communityState,
@@ -2907,6 +3109,20 @@ if (coverDropZone) {
     }
   });
 }
+
+document.addEventListener("click", (event) => {
+  if (!openReportPopoverPortId) return;
+  if (event.target.closest(".port-report-popover-wrap")) return;
+  openReportPopoverPortId = "";
+  updateOpenReportPopoverUi();
+});
+
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && openReportPopoverPortId) {
+    openReportPopoverPortId = "";
+    updateOpenReportPopoverUi();
+  }
+});
 
 async function boot() {
   if (!pat) {
