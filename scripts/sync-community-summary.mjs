@@ -10,39 +10,6 @@ function stableComparableSummary(summary) {
   });
 }
 
-export function buildDiscordDigestPayload(reports) {
-  const list = Array.isArray(reports) ? reports : [];
-  const shown = list.slice(0, 15);
-  const fields = shown.map((r) => {
-    const portId = String(r?.port_id || "unknown").slice(0, 120);
-    const reason = String(r?.reason || "Report").slice(0, 120);
-    const note = String(r?.note || "").trim().slice(0, 300);
-    const url = String(r?.url || "").trim().slice(0, 350);
-    const parts = [`**Reason:** ${reason}`];
-    if (note) parts.push(`**Note:** ${note}`);
-    if (url) parts.push(`**URL:** ${url}`);
-    return {
-      name: `Port: ${portId}`.slice(0, 256),
-      value: parts.join("\n").slice(0, 1024),
-      inline: false,
-    };
-  });
-
-  const extra = list.length > shown.length ? `\n…and ${list.length - shown.length} more pending.` : "";
-  return {
-    username: "NAPL Link Digest",
-    embeds: [
-      {
-        title: "NAPL — Broken Link Report Digest",
-        description: `${list.length} pending community link report(s).${extra}`.slice(0, 4096),
-        color: 0xe67e22,
-        fields,
-        timestamp: new Date().toISOString(),
-      },
-    ],
-  };
-}
-
 function stableComparableReports(doc) {
   return JSON.stringify(Array.isArray(doc?.reports) ? doc.reports : []);
 }
@@ -54,7 +21,7 @@ function reportKey(report) {
   return `key:${String(report?.port_id || "")}|${String(report?.created_at || report?.updated_at || "")}|${String(report?.url || "")}`;
 }
 
-export function mergeLinkReportsDocument(existingDoc, incomingReports, { notifiedIds = [], notifiedAt = "" } = {}) {
+export function mergeLinkReportsDocument(existingDoc, incomingReports) {
   const existingList = Array.isArray(existingDoc?.reports) ? existingDoc.reports : [];
   const byKey = new Map();
 
@@ -68,7 +35,6 @@ export function mergeLinkReportsDocument(existingDoc, incomingReports, { notifie
       url: String(item.url || ""),
       created_at: String(item.created_at || ""),
       updated_at: String(item.updated_at || item.created_at || ""),
-      discord_notified_at: item.discord_notified_at ? String(item.discord_notified_at) : null,
       status: item.status === "resolved" ? "resolved" : "pending",
       resolved_at: item.resolved_at ? String(item.resolved_at) : null,
     };
@@ -95,21 +61,9 @@ export function mergeLinkReportsDocument(existingDoc, incomingReports, { notifie
       url: String(raw.url ?? prev?.url ?? ""),
       created_at: String(raw.created_at ?? prev?.created_at ?? nextUpdatedAt),
       updated_at: nextUpdatedAt,
-      discord_notified_at: raw.discord_notified_at
-        ? String(raw.discord_notified_at)
-        : (prev?.discord_notified_at || null),
       status,
       resolved_at: status === "resolved" ? (prev?.resolved_at || null) : null,
     });
-  }
-
-  const notifiedSet = new Set(notifiedIds.map((id) => String(id)));
-  if (notifiedSet.size > 0 && notifiedAt) {
-    for (const entry of byKey.values()) {
-      if (entry.id !== null && notifiedSet.has(String(entry.id))) {
-        entry.discord_notified_at = notifiedAt;
-      }
-    }
   }
 
   const reports = [...byKey.values()]
@@ -132,13 +86,12 @@ export async function syncCommunitySummary({
   apiBase = process.env.NAPL_COMMUNITY_API_BASE || "https://gsksanvcdbdoevairzpj.supabase.co/functions/v1/community-sync",
   token = process.env.NAPL_DATA_GITHUB_TOKEN || process.env.GITHUB_TOKEN || "",
   dataDir = process.env.NAPL_DATA_DIR || "data",
-  discordWebhookUrl = process.env.DISCORD_WEBHOOK_URL || "",
   fetchImpl = globalThis.fetch,
 } = {}) {
   const cleanBase = String(apiBase || "").trim().replace(/\/+$/, "");
   if (!cleanBase) {
     console.log("NAPL_COMMUNITY_API_BASE is not configured; skipping community summary sync.");
-    return { skipped: true, snapshotChanged: false, linkReportsChanged: false, reportsDispatched: 0 };
+    return { skipped: true, snapshotChanged: false, linkReportsChanged: false };
   }
 
   if (!token) {
@@ -175,7 +128,6 @@ export async function syncCommunitySummary({
       retryAfterSeconds,
       snapshotChanged: false,
       linkReportsChanged: false,
-      reportsDispatched: 0,
     };
   }
   if (!dashboardRes.ok) {
@@ -217,8 +169,7 @@ export async function syncCommunitySummary({
     console.log("Community snapshot unchanged; skipping file write.");
   }
 
-  // 2. Archive queued link reports in private/link-reports.json and optionally dispatch Discord digest
-  let reportsDispatched = 0;
+  // 2. Archive link reports in private/link-reports.json
   let linkReportsChanged = false;
   const linkReportsPath = path.join(dataDir, "private", "link-reports.json");
   let existingReportsDoc = null;
@@ -236,51 +187,7 @@ export async function syncCommunitySummary({
   }
 
   const reports = Array.isArray(dashboard.reports) ? dashboard.reports : [];
-
-  let notifiedIds = [];
-  let notifiedAt = "";
-  const cleanWebhook = String(discordWebhookUrl || "").trim();
-  const pendingReports = reports.filter((report) => !report?.discord_notified_at);
-  if (cleanWebhook && pendingReports.length > 0) {
-    const payload = buildDiscordDigestPayload(pendingReports);
-    const discordRes = await fetchImpl(cleanWebhook, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
-    });
-    if (!discordRes.ok) {
-      throw new Error(`Discord webhook failed (HTTP ${discordRes.status}).`);
-    }
-
-    const ids = pendingReports
-      .slice(0, 15)
-      .map((r) => Number(r?.id))
-      .filter((n) => Number.isInteger(n) && n > 0);
-    if (ids.length > 0) {
-      const ackRes = await fetchImpl(`${cleanBase}/link-reports-pending/ack`, {
-        method: "POST",
-        headers: {
-          ...headers,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({ ids }),
-      });
-      if (!ackRes.ok) {
-        throw new Error(`Link report ACK failed (HTTP ${ackRes.status}).`);
-      }
-      notifiedIds = ids;
-      notifiedAt = new Date().toISOString();
-    }
-    reportsDispatched = ids.length;
-    console.log(`Dispatched ${reportsDispatched} link report(s) to Discord.`);
-  } else if (cleanWebhook) {
-    console.log("No pending link reports for Discord digest.");
-  }
-
-  const nextReportsDoc = mergeLinkReportsDocument(existingReportsDoc, reports, {
-    notifiedIds,
-    notifiedAt,
-  });
+  const nextReportsDoc = mergeLinkReportsDocument(existingReportsDoc, reports);
   const nextReportsComparable = stableComparableReports(nextReportsDoc);
   if (nextReportsComparable !== prevReportsComparable || !prevReportsRaw) {
     fs.mkdirSync(path.dirname(linkReportsPath), { recursive: true });
@@ -295,7 +202,6 @@ export async function syncCommunitySummary({
     skipped: false,
     snapshotChanged,
     linkReportsChanged,
-    reportsDispatched,
     outputPath,
     linkReportsPath,
   };

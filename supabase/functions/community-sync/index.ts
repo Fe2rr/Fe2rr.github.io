@@ -124,30 +124,6 @@ async function handleSnapshot() {
   }, 200, { "Cache-Control": "no-store" });
 }
 
-async function handlePendingReports() {
-  const reports = await dbRequest(
-    "link_reports?select=id,port_id,reason,note,url,created_at,updated_at&discord_notified_at=is.null&order=id.asc&limit=50"
-  );
-  return json({ success: true, reports: Array.isArray(reports) ? reports : [] }, 200, {
-    "Cache-Control": "no-store",
-  });
-}
-
-async function handleAck(request: Request) {
-  const body = await request.json().catch(() => null);
-  const ids = Array.isArray(body?.ids)
-    ? body.ids.map((value: unknown) => Number(value)).filter((value: number) => Number.isSafeInteger(value) && value > 0).slice(0, 100)
-    : [];
-  if (!ids.length) return json({ success: true, acked: 0 });
-
-  await dbRequest(
-    `link_reports?id=in.(${ids.join(",")})`,
-    "PATCH",
-    { discord_notified_at: new Date().toISOString() },
-    { Prefer: "return=minimal" },
-  );
-  return json({ success: true, acked: ids.length });
-}
 
 Deno.serve(async (request: Request) => {
   if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: corsHeaders });
@@ -165,7 +141,7 @@ Deno.serve(async (request: Request) => {
     if (request.method === "GET" && url.pathname.endsWith("/admin-dashboard")) {
       const [snapshotResponse, reports] = await Promise.all([
         handleSnapshot(),
-        dbRequest("link_reports?select=id,port_id,reason,note,url,created_at,updated_at,discord_notified_at&order=updated_at.desc&limit=100"),
+        dbRequest("link_reports?select=id,port_id,reason,note,url,created_at,updated_at&order=updated_at.desc&limit=100"),
       ]);
       if (!snapshotResponse.ok) {
         throw new Error("Could not assemble community dashboard.");
@@ -179,12 +155,6 @@ Deno.serve(async (request: Request) => {
     }
     if (request.method === "GET" && url.pathname.endsWith("/community-snapshot")) {
       return await handleSnapshot();
-    }
-    if (request.method === "GET" && url.pathname.endsWith("/link-reports-pending")) {
-      return await handlePendingReports();
-    }
-    if (request.method === "POST" && url.pathname.endsWith("/link-reports-pending/ack")) {
-      return await handleAck(request);
     }
     return json({ success: false, error: "not_found" }, 404);
   } catch (error) {

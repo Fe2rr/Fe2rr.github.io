@@ -13,10 +13,13 @@ import {
   loginWithGithubPat,
   readAdminCatalogState,
   readCoverManifestSafe,
+  readGithubRepoReadme,
   readPendingLinkReports,
+  readProjectWatchers,
   readRepoBinaryBlobDataUrl,
   runGithubLookup,
   saveAndPublishCatalogState,
+  saveProjectWatchers,
   setupGithubPasswordVault,
   triggerCatalogSync,
   triggerCommunitySummarySync,
@@ -853,7 +856,6 @@ function renderPortReportsHtml(port) {
                     : `<span class="port-report-url-text">${esc(r.url)}</span>`)
                   : ""}
                 <div class="port-report-item-footer">
-                  <span class="port-report-discord">Discord: ${r.discord_notified_at ? "Enviado" : "Pendiente"}</span>
                   <button
                     type="button"
                     class="button small port-report-resolve-btn"
@@ -1240,6 +1242,813 @@ function getAdminPlatformGroup(platform) {
   return "Others";
 }
 
+const WATCHERS_LOCAL_KEY = "napl_admin_project_watchers_v1";
+const DEFAULT_PEANUTS_WATCHER = {
+  id: "peanuts-native",
+  name: "Peanuts Native",
+  sourceUrl: "https://github.com/igawa6/peanuts-native",
+  repoSlug: "igawa6/peanuts-native",
+  defaultPlatform: "Nintendo Switch",
+};
+
+let watchersState = {
+  loaded: false,
+  loading: false,
+  checking: false,
+  saving: false,
+  addFormOpen: false,
+  error: "",
+  watchers: [],
+};
+let watchersSaveTimer = null;
+let watchersSaveChain = Promise.resolve();
+
+function normalizeWatcherNameKey(value, stripRegion = false) {
+  let text = String(value ?? "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[–—]/g, "-")
+    .replace(/&/g, " and ");
+  if (stripRegion) {
+    text = text.replace(/\((?:asian|us|usa|eu|europe|jp|japan|global)\s+release\)/gi, "");
+  }
+  return text.replace(/[^a-z0-9]+/g, " ").trim();
+}
+
+function normalizeWatcherEntry(raw) {
+  const id = String(raw?.id || makeSlug(raw?.name || raw?.repoSlug || "proyecto") || "proyecto").trim();
+  const sourceUrl = String(raw?.sourceUrl || "").trim();
+  const repoSlug = String(raw?.repoSlug || parseGithubRepo(sourceUrl) || "").trim();
+  return {
+    id,
+    name: String(raw?.name || repoSlug || "Proyecto").trim(),
+    sourceUrl: sourceUrl || (repoSlug ? `https://github.com/${repoSlug}` : ""),
+    repoSlug,
+    defaultPlatform: String(raw?.defaultPlatform || "").trim(),
+    lastCheckedAt: String(raw?.lastCheckedAt || ""),
+    lastError: String(raw?.lastError || ""),
+    seenKeys: [...new Set((Array.isArray(raw?.seenKeys) ? raw.seenKeys : []).map((k) => String(k || "").trim()).filter(Boolean))],
+    detectedItems: (Array.isArray(raw?.detectedItems) ? raw.detectedItems : [])
+      .map((item) => ({
+        key: String(item?.key || "").trim(),
+        nameKey: String(item?.nameKey || normalizeWatcherNameKey(item?.name || "", false)).trim(),
+        name: String(item?.name || "").trim(),
+        subtitle: String(item?.subtitle || "").trim(),
+        since: String(item?.since || "").trim(),
+        detectedAt: String(item?.detectedAt || ""),
+      }))
+      .filter((item) => item.key && item.name),
+  };
+}
+
+function readWatchersLocalCache() {
+  try {
+    if (typeof localStorage === "undefined") return [];
+    const raw = localStorage.getItem(WATCHERS_LOCAL_KEY);
+    const parsed = raw ? JSON.parse(raw) : null;
+    return Array.isArray(parsed?.watchers) ? parsed.watchers.map(normalizeWatcherEntry) : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeWatchersLocalCache(watchers) {
+  try {
+    if (typeof localStorage === "undefined") return;
+    localStorage.setItem(WATCHERS_LOCAL_KEY, JSON.stringify({ watchers }));
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+function enqueueWatchersSave(immediate = false) {
+  writeWatchersLocalCache(watchersState.watchers);
+  if (watchersSaveTimer) {
+    clearTimeout(watchersSaveTimer);
+    watchersSaveTimer = null;
+  }
+  const runSave = () => {
+    watchersSaveChain = watchersSaveChain
+      .then(async () => {
+        const token = getStoredGithubPat() || pat;
+        if (!token || busy) return;
+        watchersState.saving = true;
+        try {
+          await saveProjectWatchers(
+            { watchers: watchersState.watchers },
+            { pat: token }
+          );
+        } catch (error) {
+          watchersState.error = error?.message || "No se pudo guardar en GitHub.";
+        } finally {
+          watchersState.saving = false;
+        }
+      })
+      .catch(() => {});
+    return watchersSaveChain;
+  };
+  if (immediate) {
+    return runSave();
+  }
+  watchersSaveTimer = setTimeout(() => {
+    watchersSaveTimer = null;
+    void runSave();
+  }, 450);
+  return watchersSaveChain;
+}
+
+function stripMarkdownText(raw) {
+  let text = String(raw || "");
+  text = text.replace(/<[^>]*>/g, " ");
+  text = text.replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1");
+  text = text.replace(/\[([^\]]+)\]\([^)]*\)/g, "$1");
+  text = text.replace(/[`*_~]/g, "");
+  return text.replace(/\s+/g, " ").trim();
+}
+
+function parseJsonWatcherEntries(doc) {
+  const list = Array.isArray(doc)
+    ? doc
+    : Array.isArray(doc?.games)
+      ? doc.games
+      : Array.isArray(doc?.titles)
+        ? doc.titles
+        : Array.isArray(doc?.items)
+          ? doc.items
+          : Array.isArray(doc?.supported)
+            ? doc.supported
+            : null;
+  if (!list) return null;
+
+  const entries = [];
+  const seen = new Set();
+  for (const item of list) {
+    const rawName = typeof item === "string"
+      ? item
+      : (item?.name || item?.title || item?.game || item?.profile_name || "");
+    const name = String(rawName || "").trim();
+    const nameKey = normalizeWatcherNameKey(name, false);
+    if (!name || !nameKey) continue;
+    const titleId = typeof item === "object" && item ? String(item.title_id || item.titleId || item.id || "").trim() : "";
+    const key = titleId || nameKey;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const updateVal = typeof item === "object" && item ? String(item.readme_update || item.version || "").trim() : "";
+    const sinceVal = typeof item === "object" && item ? String(item.since || "").trim() : "";
+    const subtitle = [
+      updateVal ? `Upd ${updateVal}` : "",
+      typeof item === "object" && item?.companion ? "Companion" : "",
+      titleId || "",
+    ].filter(Boolean).join(" · ");
+    entries.push({ key, nameKey, name, subtitle, since: sinceVal });
+  }
+  return entries;
+}
+
+function parseDelimitedWatcherEntries(text, delimiter) {
+  const lines = String(text || "")
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line && !line.startsWith("#"));
+  if (lines.length < 2) return [];
+  const headers = lines[0].split(delimiter).map((cell) => cell.trim().toLowerCase());
+  let nameCol = headers.findIndex((h) => /^(?:game|title|name|juego|titulo|app)$/.test(h));
+  if (nameCol < 0) nameCol = headers.findIndex((h) => /game|title|name|juego/.test(h));
+  if (nameCol < 0) return [];
+  const entries = [];
+  const seen = new Set();
+  for (const line of lines.slice(1)) {
+    const cols = line.split(delimiter);
+    const name = String(cols[nameCol] || "").trim().replace(/^["']|["']$/g, "");
+    const nameKey = normalizeWatcherNameKey(name, false);
+    if (!name || !nameKey || seen.has(nameKey)) continue;
+    seen.add(nameKey);
+    entries.push({ key: nameKey, nameKey, name, subtitle: "", since: "" });
+  }
+  return entries;
+}
+
+function parseMarkdownWatcherEntries(text) {
+  const entries = [];
+  const seen = new Set();
+  const addEntry = (rawName, subtitle = "") => {
+    const name = stripMarkdownText(rawName);
+    const nameKey = normalizeWatcherNameKey(name, false);
+    if (!name || !nameKey || name.length > 140) return;
+    if (/^(?:game|title|name|n\/a|none|tbd|status|version|notes?|-+)$/i.test(name)) return;
+    if (seen.has(nameKey)) return;
+    seen.add(nameKey);
+    entries.push({ key: nameKey, nameKey, name, subtitle, since: "" });
+  };
+
+  const lines = String(text || "").split(/\r?\n/);
+
+  // 1. Markdown tables with a Game / Title / Name column
+  for (let i = 0; i < lines.length - 1; i++) {
+    const headerLine = lines[i].trim();
+    const sepLine = lines[i + 1].trim();
+    if (!headerLine.startsWith("|") || !/^\|[\s:|-]+\|?$/.test(sepLine)) continue;
+    const headers = headerLine.replace(/^\||\|$/g, "").split("|").map((c) => stripMarkdownText(c).toLowerCase());
+    let nameCol = headers.findIndex((h) => /^(?:game|title|name|juego|titulo|app|port)$/.test(h));
+    if (nameCol < 0) nameCol = headers.findIndex((h) => /\b(?:game|title|juego|titulo)\b/.test(h));
+    if (nameCol < 0) continue;
+
+    let j = i + 2;
+    while (j < lines.length && lines[j].trim().startsWith("|")) {
+      const cells = lines[j].trim().replace(/^\||\|$/g, "").split("|");
+      if (cells[nameCol]) {
+        addEntry(cells[nameCol]);
+      }
+      j++;
+    }
+    i = j - 1;
+  }
+
+  // 2. HTML tables if markdown uses <table>
+  if (entries.length === 0 && /<table[\s>]/i.test(text) && typeof DOMParser !== "undefined") {
+    const doc = new DOMParser().parseFromString(text, "text/html");
+    for (const tableEl of doc.querySelectorAll("table")) {
+      const headerCells = [...tableEl.querySelectorAll("thead th, tr:first-child th")];
+      if (!headerCells.length) continue;
+      const headers = headerCells.map((el) => el.textContent.trim().toLowerCase());
+      let nameCol = headers.findIndex((h) => /^(?:game|title|name|juego|titulo|app|port)$/.test(h));
+      if (nameCol < 0) nameCol = headers.findIndex((h) => /\b(?:game|title|juego|titulo)\b/.test(h));
+      if (nameCol < 0) continue;
+      for (const row of tableEl.querySelectorAll("tbody tr, tr")) {
+        if (row.querySelector("th")) continue;
+        const cells = row.querySelectorAll("td");
+        if (cells[nameCol]) addEntry(cells[nameCol].textContent || "");
+      }
+    }
+  }
+
+  // 3. Bullet lists inside Supported / Compatible Games sections
+  if (entries.length === 0) {
+    let inGamesSection = false;
+    for (const line of lines) {
+      const heading = line.match(/^\s{0,3}#{1,6}\s+(.+)$/);
+      if (heading) {
+        const headingText = stripMarkdownText(heading[1]).toLowerCase();
+        inGamesSection = /\b(?:games?|titles?|supported|compatible|compatibility|working|playable|juegos?|soportados?|compatibles?)\b/i.test(headingText) &&
+          !/\b(?:issues?|bugs?|controls?|license|credits?|contributors?|building|requirements?)\b/i.test(headingText);
+        continue;
+      }
+      if (!inGamesSection) continue;
+      const bullet = line.match(/^\s{0,2}(?:[-*]|\d+\.)\s+(.+)$/);
+      if (!bullet) continue;
+      const cleanBullet = bullet[1].split(/\s+[—–-]\s+/)[0];
+      addEntry(cleanBullet);
+    }
+  }
+
+  return entries;
+}
+
+function resolveRawGithubBlobUrl(rawUrl) {
+  try {
+    const url = new URL(String(rawUrl || "").trim());
+    if (url.hostname === "github.com") {
+      const parts = url.pathname.replace(/^\/+|\/+$/g, "").split("/");
+      if (parts.length >= 5 && parts[2] === "blob") {
+        const [owner, repo, , branch, ...rest] = parts;
+        return `https://raw.githubusercontent.com/${owner}/${repo}/${branch}/${rest.join("/")}`;
+      }
+    }
+  } catch {
+    // Keep original URL
+  }
+  return String(rawUrl || "").trim();
+}
+
+async function fetchWatcherRemoteEntries(watcher) {
+  const sourceUrl = String(watcher?.sourceUrl || "").trim();
+  const repoSlug = String(watcher?.repoSlug || parseGithubRepo(sourceUrl) || "").trim();
+  const rawBlobUrl = resolveRawGithubBlobUrl(sourceUrl);
+  const isRepoRootUrl = Boolean(repoSlug) && (!sourceUrl || /^https?:\/\/(?:www\.)?github\.com\/[^/]+\/[^/]+\/?$/i.test(sourceUrl) || /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(sourceUrl));
+
+  let text = "";
+  let urlHint = rawBlobUrl;
+
+  if (isRepoRootUrl && repoSlug.toLowerCase() === "igawa6/peanuts-native") {
+    urlHint = "https://raw.githubusercontent.com/igawa6/peanuts-native/main/peanuts/games.json";
+    const res = await fetch(urlHint, { cache: "no-store" });
+    if (!res.ok) throw new Error(`HTTP ${res.status} al leer Peanuts Native`);
+    text = await res.text();
+  } else if (isRepoRootUrl) {
+    text = await readGithubRepoReadme(repoSlug, { pat: getStoredGithubPat() || pat });
+    urlHint = "README.md";
+  } else if (rawBlobUrl) {
+    const res = await fetch(rawBlobUrl, { cache: "no-store" });
+    if (!res.ok) throw new Error(`HTTP ${res.status} al leer ${rawBlobUrl}`);
+    text = await res.text();
+  } else {
+    throw new Error("El proyecto no tiene una URL o repositorio válido.");
+  }
+
+  const trimmed = text.trim();
+  if (/\.json(?:$|\?)/i.test(urlHint) || trimmed.startsWith("{") || trimmed.startsWith("[")) {
+    try {
+      const parsed = JSON.parse(trimmed);
+      const jsonEntries = parseJsonWatcherEntries(parsed);
+      if (jsonEntries) return jsonEntries;
+    } catch {
+      // Fall through to text/markdown parsers
+    }
+  }
+  if (/\.tsv(?:$|\?)/i.test(urlHint)) {
+    const tsvEntries = parseDelimitedWatcherEntries(text, "\t");
+    if (tsvEntries.length) return tsvEntries;
+  }
+  if (/\.csv(?:$|\?)/i.test(urlHint)) {
+    const csvEntries = parseDelimitedWatcherEntries(text, ",");
+    if (csvEntries.length) return csvEntries;
+  }
+
+  const mdEntries = parseMarkdownWatcherEntries(text);
+  if (!mdEntries.length) {
+    throw new Error("No se encontró una tabla o lista de juegos reconocible en esa fuente.");
+  }
+  return mdEntries;
+}
+
+function doesPortBelongToWatcher(port, watcher) {
+  const watcherNameKey = normalizeMultiAppKey(watcher?.name);
+  const watcherRepo = String(watcher?.repoSlug || "").trim().toLowerCase();
+  const portProjectKey = normalizeMultiAppKey(port?.project);
+  const portGithub = String(port?.githubRepo || "").trim().toLowerCase();
+  const portSync = String(port?.syncTarget || "").trim().toLowerCase();
+  const portUrl = String(port?.url || "").trim().toLowerCase();
+
+  if (watcherRepo) {
+    if (portGithub === watcherRepo || portSync === watcherRepo || portUrl.includes(`github.com/${watcherRepo}`)) {
+      return true;
+    }
+  }
+  if (watcherNameKey && portProjectKey) {
+    if (portProjectKey === watcherNameKey || portProjectKey.includes(watcherNameKey)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function buildCatalogCoverageForWatcher(watcher) {
+  const games = state?.catalog?.games || [];
+  const exactGamesByName = new Map();
+  const strippedGamesByName = new Map();
+  const coveredExact = new Set();
+  const coveredStripped = new Set();
+
+  for (const game of games) {
+    if (!game || isMultiGameAppsPlatform(game.platform)) continue;
+    const exactKey = normalizeWatcherNameKey(game.name, false);
+    const strippedKey = normalizeWatcherNameKey(game.name, true);
+    if (exactKey && !exactGamesByName.has(exactKey)) exactGamesByName.set(exactKey, game);
+    if (strippedKey && !strippedGamesByName.has(strippedKey)) strippedGamesByName.set(strippedKey, game);
+
+    if ((game.ports || []).some((port) => doesPortBelongToWatcher(port, watcher))) {
+      if (exactKey) coveredExact.add(exactKey);
+      if (strippedKey) coveredStripped.add(strippedKey);
+    }
+  }
+
+  return { exactGamesByName, strippedGamesByName, coveredExact, coveredStripped };
+}
+
+function getVisibleDetectedForWatchers() {
+  const rows = [];
+  for (const watcher of watchersState.watchers) {
+    const cov = buildCatalogCoverageForWatcher(watcher);
+    for (const item of watcher.detectedItems || []) {
+      const exactKey = item.nameKey || normalizeWatcherNameKey(item.name, false);
+      const strippedKey = normalizeWatcherNameKey(item.name, true);
+      const alreadyInCatalog =
+        (exactKey && cov.coveredExact.has(exactKey)) ||
+        (strippedKey && cov.coveredStripped.has(strippedKey));
+      if (alreadyInCatalog) continue;
+      const existingGame =
+        (exactKey && cov.exactGamesByName.get(exactKey)) ||
+        (strippedKey && cov.strippedGamesByName.get(strippedKey)) ||
+        null;
+      rows.push({ watcher, item, existingGame });
+    }
+  }
+  return rows;
+}
+
+function refreshWatchersFilterCount() {
+  const countEl = $("updates-filter-count");
+  const rows = getVisibleDetectedForWatchers();
+  if (countEl) {
+    countEl.textContent = String(rows.length);
+    countEl.hidden = rows.length === 0;
+  }
+  return rows;
+}
+
+async function checkWatcherForNewEntries(watcher, { seedOnly = false } = {}) {
+  const remoteEntries = await fetchWatcherRemoteEntries(watcher);
+  const cov = buildCatalogCoverageForWatcher(watcher);
+  const seenSet = new Set(watcher.seenKeys || []);
+  const nowIso = new Date().toISOString();
+  let addedNewCount = 0;
+
+  if (seedOnly || seenSet.size === 0) {
+    for (const entry of remoteEntries) {
+      seenSet.add(entry.key);
+      if (entry.nameKey) seenSet.add(entry.nameKey);
+    }
+    watcher.seenKeys = [...seenSet];
+    watcher.detectedItems = [];
+    watcher.lastCheckedAt = nowIso;
+    watcher.lastError = "";
+    return { totalRemote: remoteEntries.length, addedNewCount: 0, changed: true };
+  }
+
+  const existingDetectedKeys = new Set((watcher.detectedItems || []).map((d) => d.key));
+  const newlyDetected = [];
+  let seenChanged = false;
+
+  for (const entry of remoteEntries) {
+    const strippedKey = normalizeWatcherNameKey(entry.name, true);
+    const wasSeen =
+      seenSet.has(entry.key) ||
+      seenSet.has(entry.nameKey) ||
+      (strippedKey && seenSet.has(strippedKey));
+    if (wasSeen) continue;
+
+    seenSet.add(entry.key);
+    if (entry.nameKey) seenSet.add(entry.nameKey);
+    seenChanged = true;
+
+    const alreadyInCatalog =
+      cov.coveredExact.has(entry.nameKey) ||
+      (strippedKey && cov.coveredStripped.has(strippedKey));
+    if (alreadyInCatalog || existingDetectedKeys.has(entry.key)) continue;
+
+    existingDetectedKeys.add(entry.key);
+    newlyDetected.push({
+      key: entry.key,
+      nameKey: entry.nameKey,
+      name: entry.name,
+      subtitle: entry.subtitle || "",
+      since: entry.since || "",
+      detectedAt: nowIso,
+    });
+    addedNewCount += 1;
+  }
+
+  // Prune any previously detected item that is now already covered in the catalog
+  const prevLen = (watcher.detectedItems || []).length;
+  const keptDetected = (watcher.detectedItems || []).filter((item) => {
+    const k = item.nameKey || normalizeWatcherNameKey(item.name, false);
+    const sk = normalizeWatcherNameKey(item.name, true);
+    return !(cov.coveredExact.has(k) || (sk && cov.coveredStripped.has(sk)));
+  });
+
+  watcher.seenKeys = [...seenSet];
+  watcher.detectedItems = [...newlyDetected, ...keptDetected];
+  watcher.lastCheckedAt = nowIso;
+  watcher.lastError = "";
+
+  return {
+    totalRemote: remoteEntries.length,
+    addedNewCount,
+    changed: seenChanged || addedNewCount > 0 || keptDetected.length !== prevLen,
+  };
+}
+
+async function checkAllWatchers({ watcherId = "", silent = false } = {}) {
+  if (watchersState.checking) return;
+  const targets = watcherId
+    ? watchersState.watchers.filter((w) => w.id === watcherId)
+    : watchersState.watchers;
+  if (!targets.length) return;
+
+  watchersState.checking = true;
+  watchersState.error = "";
+  if (activeSyncFilter === "updates" && state) renderGameList();
+
+  let totalAdded = 0;
+  let anyChanged = false;
+  let firstError = "";
+
+  for (const watcher of targets) {
+    try {
+      const res = await checkWatcherForNewEntries(watcher, { seedOnly: false });
+      totalAdded += res.addedNewCount;
+      if (res.changed) anyChanged = true;
+    } catch (error) {
+      watcher.lastError = error?.message || "No se pudo revisar este proyecto.";
+      if (!firstError) firstError = watcher.lastError;
+    }
+  }
+
+  watchersState.checking = false;
+  if (anyChanged) {
+    await enqueueWatchersSave(true);
+  } else {
+    writeWatchersLocalCache(watchersState.watchers);
+  }
+  if (state) renderGameList();
+
+  if (!silent) {
+    if (firstError && totalAdded === 0) {
+      notice(firstError, "error");
+    } else if (totalAdded > 0) {
+      notice(`Se ${totalAdded === 1 ? "detectó" : "detectaron"} ${totalAdded} ${totalAdded === 1 ? "juego nuevo" : "juegos nuevos"}.`, "success");
+    } else {
+      notice("Sin novedades: no hay juegos nuevos desde la última revisión.", "success");
+    }
+  }
+}
+
+async function loadAndCheckWatchers() {
+  if (watchersState.loading) return;
+  watchersState.loading = true;
+  watchersState.error = "";
+  const cached = readWatchersLocalCache();
+  if (cached.length && !watchersState.watchers.length) {
+    watchersState.watchers = cached;
+    if (state) renderGameList();
+  }
+
+  try {
+    const res = await readProjectWatchers({ pat: getStoredGithubPat() || pat });
+    if (!res.missing && Array.isArray(res.data?.watchers)) {
+      watchersState.watchers = res.data.watchers.map(normalizeWatcherEntry);
+      watchersState.loaded = true;
+    } else if (cached.length) {
+      watchersState.watchers = cached;
+      watchersState.loaded = true;
+    } else {
+      // Seed Peanuts Native cleanly on first run with its current baseline (0 old items shown)
+      const seeded = normalizeWatcherEntry(DEFAULT_PEANUTS_WATCHER);
+      watchersState.watchers = [seeded];
+      try {
+        await checkWatcherForNewEntries(seeded, { seedOnly: true });
+        await enqueueWatchersSave(true);
+      } catch {
+        // Keep seeded watcher; user can retry check manually
+      }
+      watchersState.loaded = true;
+    }
+  } catch (error) {
+    watchersState.error = error?.message || "No se pudieron cargar los proyectos monitoreados.";
+    if (cached.length) {
+      watchersState.watchers = cached;
+      watchersState.loaded = true;
+    }
+  } finally {
+    watchersState.loading = false;
+  }
+
+  if (state) renderGameList();
+  if (watchersState.watchers.length > 0) {
+    void checkAllWatchers({ silent: true });
+  }
+}
+
+function findWatcherPortTemplate(watcher) {
+  const games = state?.catalog?.games || [];
+  const watcherNameKey = normalizeMultiAppKey(watcher?.name);
+  const multiApp = games.find(
+    (g) => isMultiGameAppsPlatform(g.platform) && (
+      (watcherNameKey && normalizeMultiAppKey(g.name).includes(watcherNameKey)) ||
+      (g.ports || []).some((p) => doesPortBelongToWatcher(p, watcher))
+    )
+  );
+  const sourcePort = multiApp?.ports?.[0] ||
+    games.flatMap((g) => g.ports || []).find((p) => doesPortBelongToWatcher(p, watcher)) ||
+    null;
+
+  if (sourcePort) {
+    const out = {
+      project: String(sourcePort.project || multiApp?.name || watcher.name || "").trim(),
+    };
+    for (const field of MULTI_APP_SHARED_FIELDS) {
+      out[field] = String(sourcePort[field] ?? "");
+    }
+    return out;
+  }
+
+  const repoUrl = watcher.repoSlug
+    ? `https://github.com/${watcher.repoSlug}`
+    : (watcher.sourceUrl || "");
+  const developer = watcher.repoSlug ? watcher.repoSlug.split("/")[0] : "";
+  return {
+    project: watcher.name || "Proyecto",
+    developer,
+    version: "",
+    lastUpdate: "",
+    link: watcher.repoSlug ? "GitHub" : "",
+    url: repoUrl,
+    controller: "",
+    githubRepo: watcher.repoSlug || "",
+    syncProvider: watcher.repoSlug ? "github" : "",
+    syncTarget: watcher.repoSlug || "",
+    githubStatus: "",
+  };
+}
+
+function resolveDefaultPlatformForWatcher(watcher) {
+  const preferred = String(watcher?.defaultPlatform || "").trim();
+  if (preferred) return preferred;
+  const platforms = [
+    ...(state?.catalog?.platformOrder || []),
+    ...(state?.catalog?.games || []).map((g) => g.platform).filter(Boolean),
+  ];
+  if (watcher?.repoSlug?.toLowerCase() === "igawa6/peanuts-native") {
+    const sw = platforms.find((p) => normalizeMultiAppKey(p) === "nintendo switch") ||
+      platforms.find((p) => normalizeMultiAppKey(p).includes("switch"));
+    if (sw) return sw;
+  }
+  return "";
+}
+
+function addDetectedWatcherEntryToCatalog(watcherId, itemKey) {
+  const watcher = watchersState.watchers.find((w) => w.id === watcherId);
+  const item = watcher?.detectedItems?.find((d) => d.key === itemKey);
+  if (!watcher || !item || !state?.catalog?.games) return;
+
+  const cov = buildCatalogCoverageForWatcher(watcher);
+  const strippedKey = normalizeWatcherNameKey(item.name, true);
+  const existingGame =
+    cov.exactGamesByName.get(item.nameKey) ||
+    (strippedKey && cov.strippedGamesByName.get(strippedKey)) ||
+    null;
+
+  syncEditedMultiAppBeforeSwitch();
+  openReportPopoverPortId = "";
+
+  const template = findWatcherPortTemplate(watcher);
+  const today = new Date().toISOString().slice(0, 10);
+
+  // Consume from detectedItems (key already stays in seenKeys)
+  watcher.detectedItems = (watcher.detectedItems || []).filter((d) => d.key !== itemKey);
+  void enqueueWatchersSave();
+
+  if (existingGame) {
+    const newPort = {
+      portId: generateUniquePortId(existingGame),
+      ...template,
+      files: "",
+      dataUrl: "",
+      dateAdded: today,
+      notes: "",
+    };
+    if (!Array.isArray(existingGame.ports)) existingGame.ports = [];
+    existingGame.ports.unshift(newPort);
+    selectedGameRef = existingGame;
+    selectedSlug = existingGame.slug;
+    captureActiveMultiAppBaseline(existingGame);
+    renderAll();
+    updatePublishUi();
+    notice(`Port de ${watcher.name} agregado a «${existingGame.name}».`, "success");
+    return;
+  }
+
+  const platform = resolveDefaultPlatformForWatcher(watcher);
+  const baseSlug = makeSlug(item.name) || "nuevo-juego";
+  let slug = baseSlug;
+  let n = 2;
+  while (state.catalog.games.some((g) => g.slug === slug)) {
+    slug = `${baseSlug}-${n++}`;
+  }
+  const newGame = {
+    name: item.name,
+    slug,
+    platform,
+    platforms: platform ? [platform] : [],
+    year: "",
+    coverUrl: "",
+    genre: "",
+    description: "",
+    ports: [],
+  };
+  newGame.ports.push({
+    portId: generateUniquePortId(newGame),
+    ...template,
+    files: "",
+    dataUrl: "",
+    dateAdded: today,
+    notes: "",
+  });
+  state.catalog.games.unshift(newGame);
+  selectedGameRef = newGame;
+  selectedSlug = slug;
+  captureActiveMultiAppBaseline(newGame);
+  renderAll();
+  updatePublishUi();
+  notice(`Juego «${newGame.name}» creado con port de ${watcher.name}.`, "success");
+}
+
+function renderWatchersSidebarView(q, visibleRows) {
+  const listEl = $("game-list");
+  if (!listEl) return;
+
+  const query = String(q || "").trim().toLowerCase();
+  const filteredRows = visibleRows.filter(({ watcher, item, existingGame }) => {
+    if (!query) return true;
+    return [item.name, item.subtitle, item.since, watcher.name, existingGame?.name, existingGame?.platform]
+      .join(" ")
+      .toLowerCase()
+      .includes(query);
+  });
+
+  const platformOptions = [...new Set([
+    ...(state?.catalog?.platformOrder || []),
+    ...(state?.catalog?.games || []).map((g) => g.platform).filter(Boolean),
+  ].filter((p) => !isMultiGameAppsPlatform(p)))];
+
+  const headerHtml = `
+    <div class="watchers-panel-head">
+      <div class="watchers-panel-meta">
+        <strong>Novedades de proyectos</strong>
+        <small>${visibleRows.length} nuevo(s) · ${watchersState.watchers.length} proyecto(s)</small>
+      </div>
+      <div class="watchers-head-actions">
+        <button type="button" class="button small secondary" data-toggle-add-watcher>${watchersState.addFormOpen ? "Cerrar" : "+ Proyecto"}</button>
+        <button type="button" class="button small secondary" data-check-all-watchers ${watchersState.checking ? "disabled" : ""} title="Buscar juegos nuevos en todos los proyectos">
+          ${watchersState.checking ? "Revisando…" : "↻ Revisar"}
+        </button>
+      </div>
+    </div>
+    ${watchersState.error ? `<p class="watchers-error">${esc(watchersState.error)}</p>` : ""}`;
+
+  const addFormHtml = watchersState.addFormOpen ? `
+    <form id="add-watcher-form" class="watcher-add-form">
+      <label>Nombre del proyecto
+        <input name="name" type="text" required placeholder="Ej: Peanuts Native, Winlator…">
+      </label>
+      <label>Repositorio GitHub o URL de lista
+        <input name="sourceUrl" type="text" required placeholder="https://github.com/usuario/repo o URL .json/.md">
+      </label>
+      <label>Plataforma por defecto (opcional)
+        <input name="defaultPlatform" type="text" list="watcher-platform-options" placeholder="Ej: Nintendo Switch, Android, PC…">
+        <datalist id="watcher-platform-options">${platformOptions.map((p) => `<option value="${esc(p)}">`).join("")}</datalist>
+      </label>
+      <small class="watcher-form-hint">Guarda la lista actual como base y solo te avisará cuando el proyecto sume juegos nuevos que no tengas en el catálogo.</small>
+      <button type="submit" class="button small primary" ${watchersState.checking ? "disabled" : ""}>Agregar y fijar base</button>
+    </form>` : "";
+
+  const detectedSectionHtml = filteredRows.length ? `
+    <div class="watchers-section-head">
+      <span>Nuevos detectados (${filteredRows.length})</span>
+      ${visibleRows.length > 1 ? `<button type="button" class="link-button danger-link" data-clear-all-detected>Eliminar todos</button>` : ""}
+    </div>
+    <div class="watchers-list">
+      ${filteredRows.map(({ watcher, item, existingGame }) => {
+        const statusBadge = existingGame
+          ? `<span class="watcher-badge is-existing" title="Ya existe en ${esc(existingGame.platform || "sin consola")}">Falta port</span>`
+          : `<span class="watcher-badge">Nuevo</span>`;
+        const sinceBadge = item.since ? `<span class="watcher-since-badge">v${esc(item.since)}</span>` : "";
+        const subParts = [
+          watcher.name,
+          existingGame ? `${existingGame.platform || "Sin consola"}` : (watcher.defaultPlatform || ""),
+          item.subtitle || "",
+        ].filter(Boolean);
+        return `
+          <div class="watcher-item-card">
+            <div class="watcher-item-main">
+              <div class="watcher-item-title-row">
+                <strong>${esc(item.name)}</strong>
+                <span class="watcher-item-badges">${sinceBadge}${statusBadge}</span>
+              </div>
+              <small>${esc(subParts.join(" · "))}</small>
+            </div>
+            <div class="watcher-item-actions">
+              <button type="button" class="button small watcher-add-btn" data-add-detected-entry="${esc(watcher.id)}" data-item-key="${esc(item.key)}">${existingGame ? "+ Port" : "+ Juego"}</button>
+              <button type="button" class="watcher-delete-btn" data-dismiss-detected-entry="${esc(watcher.id)}" data-item-key="${esc(item.key)}" title="Eliminar aviso" aria-label="Eliminar ${esc(item.name)}">×</button>
+            </div>
+          </div>`;
+      }).join("")}
+    </div>`
+    : `<p class="muted">${watchersState.loading ? "Cargando proyectos monitoreados…" : (query ? "Sin coincidencias en novedades." : "No hay juegos nuevos detectados. Solo aparecerán aquí cuando un proyecto sume un título nuevo que no esté en tu catálogo.")}</p>`;
+
+  const trackedListHtml = watchersState.watchers.length ? `
+    <details class="watchers-sources-details" ${watchersState.watchers.some((w) => w.lastError) ? "open" : ""}>
+      <summary>Proyectos monitoreados (${watchersState.watchers.length})</summary>
+      <div class="watchers-sources-list">
+        ${watchersState.watchers.map((w) => `
+          <div class="watcher-source-row">
+            <div class="watcher-source-copy">
+              <strong>${esc(w.name)}</strong>
+              <small>${esc(w.repoSlug || w.sourceUrl)} · ${w.seenKeys.length} conocidos${w.lastCheckedAt ? ` · ${esc(formatCommunityTimestamp(w.lastCheckedAt))}` : ""}</small>
+              ${w.lastError ? `<small class="watchers-error">${esc(w.lastError)}</small>` : ""}
+            </div>
+            <div class="watcher-source-actions">
+              <button type="button" class="button small secondary" data-check-single-watcher="${esc(w.id)}" ${watchersState.checking ? "disabled" : ""} title="Revisar ahora">↻</button>
+              <button type="button" class="watcher-delete-btn" data-remove-watcher="${esc(w.id)}" title="Dejar de monitorear ${esc(w.name)}" aria-label="Eliminar proyecto ${esc(w.name)}">×</button>
+            </div>
+          </div>`).join("")}
+      </div>
+    </details>` : "";
+
+  listEl.innerHTML = `<div class="watchers-sidebar-panel">${headerHtml}${addFormHtml}${detectedSectionHtml}${trackedListHtml}</div>`;
+}
+
 function renderGameList() {
   const games = state?.catalog?.games || [];
   const searchEl = $("search");
@@ -1263,6 +2072,14 @@ function renderGameList() {
   if (alertsCountEl) {
     alertsCountEl.textContent = String(alertGamesCount);
     alertsCountEl.hidden = alertGamesCount === 0;
+  }
+
+  const visibleUpdates = refreshWatchersFilterCount();
+
+  if (mode === "updates") {
+    $("catalog-count").textContent = `${visibleUpdates.length} novedad(es) · ${watchersState.watchers.length} proyecto(s)`;
+    renderWatchersSidebarView(q, visibleUpdates);
+    return;
   }
 
   const { dirtySlugs } = computePendingChanges();
@@ -1692,6 +2509,7 @@ async function loadState({ ignoreLocalDraft = false } = {}) {
   captureActiveMultiAppBaseline(selectedGameRef);
   renderAll();
   void refreshPendingLinkReports();
+  void loadAndCheckWatchers();
 }
 async function handleLoginSubmit() {
   if (busy) return;
@@ -2227,7 +3045,6 @@ function renderCommunityDashboard(data) {
       {label:"Motivo",key:"reason"},
       {label:"Nota",key:"note"},
       {label:"URL",key:"url"},
-      {label:"Discord",value:r=>r.discord_notified_at?"Enviado":"Pendiente"},
       {label:"Estado",html:r=>`<span class="report-status-badge ${r.status==="resolved"?"is-resolved":"is-pending"}">${r.status==="resolved"?"Resuelto":"Pendiente"}</span>`},
       {label:"Acción",html:r=>{
         const next = r.status === "resolved" ? "pending" : "resolved";
@@ -2379,6 +3196,19 @@ $("logout-button").addEventListener("click", () => {
   pendingCoversMap.clear();
   recentlyPublishedCoversMap.clear();
   repoCoverPreviewCache.clear();
+  if (watchersSaveTimer) {
+    clearTimeout(watchersSaveTimer);
+    watchersSaveTimer = null;
+  }
+  watchersState = {
+    loaded: false,
+    loading: false,
+    checking: false,
+    saving: false,
+    addFormOpen: false,
+    error: "",
+    watchers: [],
+  };
   loginMode = hasEncryptedGithubVault() ? "unlock" : "setup";
   $("admin-password").value = "";
   showLogin("Sesión bloqueada.");
@@ -2395,6 +3225,9 @@ $("sync-filter").addEventListener("click", (event) => {
   if (!button) return;
   activeSyncFilter = button.dataset.syncFilter;
   $("sync-filter").querySelectorAll("[data-sync-filter]").forEach(item=>item.classList.toggle("active",item===button));
+  if (activeSyncFilter === "updates" && !watchersState.loaded && !watchersState.loading) {
+    void loadAndCheckWatchers();
+  }
   renderGameList();
 });
 $("game-form").elements.namedItem("platform").addEventListener("change", (event) => {
@@ -2447,7 +3280,106 @@ function syncEditedMultiAppBeforeSwitch() {
   }
   return prev;
 }
+$("game-list").addEventListener("submit", async (event) => {
+  const form = event.target.closest("#add-watcher-form");
+  if (!form) return;
+  event.preventDefault();
+  if (watchersState.checking) return;
+  const name = String(form.elements.namedItem("name")?.value || "").trim();
+  const sourceUrl = String(form.elements.namedItem("sourceUrl")?.value || "").trim();
+  const defaultPlatform = String(form.elements.namedItem("defaultPlatform")?.value || "").trim();
+  if (!name || !sourceUrl) return;
+
+  const repoSlug = parseGithubRepo(sourceUrl) || "";
+  const baseId = makeSlug(name || repoSlug || "proyecto") || "proyecto";
+  let id = baseId;
+  let n = 2;
+  while (watchersState.watchers.some((w) => w.id === id)) id = `${baseId}-${n++}`;
+
+  const nextWatcher = normalizeWatcherEntry({
+    id,
+    name,
+    sourceUrl: sourceUrl.includes("://") ? sourceUrl : (repoSlug ? `https://github.com/${repoSlug}` : sourceUrl),
+    repoSlug,
+    defaultPlatform,
+  });
+
+  watchersState.checking = true;
+  watchersState.error = "";
+  renderGameList();
+  try {
+    const res = await checkWatcherForNewEntries(nextWatcher, { seedOnly: true });
+    watchersState.watchers.push(nextWatcher);
+    watchersState.addFormOpen = false;
+    await enqueueWatchersSave(true);
+    notice(
+      `«${nextWatcher.name}» agregado (${res.totalRemote} títulos fijados como base). Solo avisará cuando sume juegos nuevos.`,
+      "success"
+    );
+  } catch (error) {
+    watchersState.error = error?.message || "No se pudo leer la lista de juegos de esa fuente.";
+    notice(watchersState.error, "error");
+  } finally {
+    watchersState.checking = false;
+    renderGameList();
+  }
+});
 $("game-list").addEventListener("click", (event) => {
+  const toggleAddBtn = event.target.closest("[data-toggle-add-watcher]");
+  if (toggleAddBtn) {
+    watchersState.addFormOpen = !watchersState.addFormOpen;
+    watchersState.error = "";
+    renderGameList();
+    return;
+  }
+  const checkAllBtn = event.target.closest("[data-check-all-watchers]");
+  if (checkAllBtn) {
+    void checkAllWatchers({ silent: false });
+    return;
+  }
+  const checkSingleBtn = event.target.closest("[data-check-single-watcher]");
+  if (checkSingleBtn) {
+    void checkAllWatchers({ watcherId: checkSingleBtn.dataset.checkSingleWatcher, silent: false });
+    return;
+  }
+  const addDetectedBtn = event.target.closest("[data-add-detected-entry]");
+  if (addDetectedBtn) {
+    addDetectedWatcherEntryToCatalog(
+      addDetectedBtn.dataset.addDetectedEntry,
+      addDetectedBtn.dataset.itemKey
+    );
+    return;
+  }
+  const dismissBtn = event.target.closest("[data-dismiss-detected-entry]");
+  if (dismissBtn) {
+    const watcher = watchersState.watchers.find((w) => w.id === dismissBtn.dataset.dismissDetectedEntry);
+    const key = dismissBtn.dataset.itemKey;
+    if (!watcher || !key) return;
+    watcher.detectedItems = (watcher.detectedItems || []).filter((d) => d.key !== key);
+    renderGameList();
+    void enqueueWatchersSave();
+    return;
+  }
+  const clearAllBtn = event.target.closest("[data-clear-all-detected]");
+  if (clearAllBtn) {
+    for (const watcher of watchersState.watchers) {
+      watcher.detectedItems = [];
+    }
+    renderGameList();
+    void enqueueWatchersSave(true);
+    return;
+  }
+  const removeWatcherBtn = event.target.closest("[data-remove-watcher]");
+  if (removeWatcherBtn) {
+    const targetId = removeWatcherBtn.dataset.removeWatcher;
+    const watcher = watchersState.watchers.find((w) => w.id === targetId);
+    if (!watcher || !confirm(`¿Dejar de monitorear «${watcher.name}»?`)) return;
+    watchersState.watchers = watchersState.watchers.filter((w) => w.id !== targetId);
+    renderGameList();
+    void enqueueWatchersSave(true);
+    notice(`Proyecto «${watcher.name}» eliminado de Novedades.`, "success");
+    return;
+  }
   const addPortButton = event.target.closest("[data-add-port-platform]");
   if (addPortButton) {
     syncEditedMultiAppBeforeSwitch();

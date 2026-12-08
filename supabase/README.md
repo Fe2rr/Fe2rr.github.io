@@ -3,7 +3,7 @@
 ## Arquitectura de producción
 
 - GitHub Pages + `Fe2rr/NAPL-Data`: sitio, catálogo, dispositivos, portadas y snapshots públicos.
-- GitHub Actions: sincronización del catálogo, snapshots cada seis horas y digest de reportes de enlaces.
+- GitHub Actions: sincronización del catálogo, snapshots comunitarios y archivo de reportes de enlaces.
 - Supabase: operaciones comunitarias que requieren escrituras o datos frescos.
 - Cloudflare: sin recursos NAPL activos.
 - Neon: staging aislado, sin tráfico de producción.
@@ -25,8 +25,7 @@ El endpoint antiguo `admin-dashboard` está retirado del frontend. Su stub remot
 - Las visitas se deduplican localmente por juego/día y en Postgres por IP/juego/ventana.
 - La búsqueda de hardware solo consulta Supabase cuando el usuario la solicita.
 - Las consultas frescas se reservan para acciones explícitas.
-- El snapshot se actualiza cada seis horas y se publica solo cuando cambia.
-- Los reportes de enlaces se envían a Discord en lotes.
+- Los reportes de enlaces se archivan en `private/link-reports.json` para gestionarlos desde el panel administrativo.
 
 ## Seguridad
 

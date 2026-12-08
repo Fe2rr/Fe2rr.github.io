@@ -1577,7 +1577,6 @@ function normalizeLinkReportEntry(item) {
         url: String(item?.url || ""),
         created_at: String(item?.created_at || ""),
         updated_at: String(item?.updated_at || item?.created_at || ""),
-        discord_notified_at: item?.discord_notified_at ? String(item.discord_notified_at) : null,
         status: item?.status === "resolved" ? "resolved" : "pending",
         resolved_at: item?.resolved_at ? String(item.resolved_at) : null,
     };
@@ -1693,6 +1692,76 @@ export async function readPendingLinkReports({ pat, configOverrides = {} } = {})
             return { ...normalized, reportKey: getLinkReportKey(normalized) };
         })
         .filter((item) => item.status !== "resolved");
+}
+
+export async function readProjectWatchers({ pat, configOverrides = {} } = {}) {
+    const token = pat || getStoredGithubPat();
+    if (!token) return { missing: true, data: null };
+    const res = await readRepoJsonFile("private/project-watchers.json", {
+        pat: token,
+        configOverrides,
+        optional: true,
+    });
+    return {
+        missing: Boolean(res?.missing),
+        data: res?.data && typeof res.data === "object" ? res.data : null,
+    };
+}
+
+export async function saveProjectWatchers(
+    doc,
+    { message = "NAPL Admin: update project watchers", pat, configOverrides = {} } = {}
+) {
+    const token = pat || getStoredGithubPat();
+    if (!token) {
+        throw new Error("Sesión GitHub requerida para guardar los proyectos monitoreados.");
+    }
+    const nextDoc = {
+        version: 1,
+        updatedAt: new Date().toISOString(),
+        watchers: Array.isArray(doc?.watchers) ? doc.watchers : [],
+    };
+    const { commitSha } = await commitRepoFiles(
+        [
+            {
+                path: "private/project-watchers.json",
+                content: JSON.stringify(nextDoc, null, 2) + "\n",
+            },
+        ],
+        {
+            message,
+            pat: token,
+            configOverrides,
+        }
+    );
+    return {
+        success: true,
+        commitSha,
+        data: nextDoc,
+    };
+}
+
+export async function readGithubRepoReadme(repoSlug, { pat } = {}) {
+    const clean = String(repoSlug || "").trim().replace(/^\/+|\/+$/g, "");
+    if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(clean)) {
+        throw new Error("Repositorio de GitHub inválido.");
+    }
+    const token = pat || getStoredGithubPat();
+    if (token) {
+        const { text } = await githubApi(`/repos/${clean}/readme`, {
+            pat: token,
+            raw: true,
+        });
+        return text;
+    }
+    const res = await fetch(`https://api.github.com/repos/${clean}/readme`, {
+        headers: { Accept: "application/vnd.github.raw+json" },
+        cache: "no-store",
+    });
+    if (!res.ok) {
+        throw new Error(`GitHub HTTP ${res.status} al leer README de ${clean}`);
+    }
+    return res.text();
 }
 
 export async function fetchCommunityAdminDashboard({ pat, configOverrides = {} } = {}) {

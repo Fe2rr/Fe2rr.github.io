@@ -6,7 +6,7 @@ NAPL funciona con GitHub como plataforma principal. La versión activa se public
 
 1. **GitHub Pages:** sitio público, panel administrativo, catálogo, dispositivos, portadas WebP y snapshots comunitarios.
 2. **Fe2rr/NAPL-Data:** estado privado del catálogo y datos públicos generados.
-3. **GitHub Actions:** sincronización del catálogo, optimización estática de portadas, consultas de metadatos, snapshots comunitarios, digest de Discord y publicación.
+3. **GitHub Actions:** sincronización del catálogo, optimización estática de portadas, consultas de metadatos, snapshots comunitarios, archivo de reportes de enlaces y publicación.
 4. **Supabase:** operaciones comunitarias transaccionales y endpoint autenticado que consume GitHub Actions y el panel admin.
 5. **Cloudflare:** sin Workers, D1, Queues ni Pages activos para NAPL. No se debe recrear infraestructura para tareas que ya resuelven GitHub o Supabase.
 6. **Neon:** entorno de staging aislado; no recibe tráfico de producción.
@@ -29,7 +29,7 @@ Permisos del PAT:
 - Las lecturas públicas de ratings, popularidad, compatibilidad y dispositivos deben salir de JSON estático de GitHub.
 - Supabase queda limitado a escrituras, consultas de hardware solicitadas por el usuario, lecturas frescas posteriores a envíos y snapshots programados.
 - Las visitas se deduplican en el navegador y en Postgres.
-- GitHub Actions actualiza el snapshot cada seis horas y envía reportes de enlaces en lotes.
+- GitHub Actions actualiza el snapshot y archiva los reportes de enlaces para el panel administrativo.
 - No usar Cloudflare como proxy o backend de reserva.
 
 ## Funciones comunitarias Supabase
@@ -38,7 +38,7 @@ Permisos del PAT:
 - `popularity`: registro de visitas. Los rankings públicos se sirven desde el snapshot.
 - `compatibility`: envíos, consultas frescas y búsqueda de hardware.
 - `report-link`: recepción y limitación de reportes de enlaces.
-- `community-sync`: snapshot, digest de reportes y dashboard administrativo consolidado.
+- `community-sync`: snapshot, cola de reportes y dashboard administrativo consolidado.
 - `admin-dashboard`: endpoint antiguo retirado; el stub remoto responde HTTP 410 y no se utiliza desde el frontend.
 
 ## Regla de mantenimiento

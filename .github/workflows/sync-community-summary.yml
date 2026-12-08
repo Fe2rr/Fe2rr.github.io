@@ -1,4 +1,4 @@
-name: NAPL community summary & Discord digest
+name: NAPL community summary
 
 on:
   push:
@@ -52,12 +52,11 @@ jobs:
         with:
           node-version: 22
 
-      - name: Sync community snapshot & dispatch Discord link digest
+      - name: Sync community snapshot & link reports
         if: steps.check_env.outputs.ready == 'true'
         env:
           NAPL_DATA_GITHUB_TOKEN: ${{ secrets.NAPL_DATA_GITHUB_TOKEN }}
           NAPL_COMMUNITY_API_BASE: https://gsksanvcdbdoevairzpj.supabase.co/functions/v1/community-sync
-          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
           NAPL_DATA_DIR: data
         run: node scripts/sync-community-summary.mjs
 

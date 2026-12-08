@@ -192,7 +192,6 @@ Deno.serve(async (request: Request) => {
         note,
         url: normalizedUrl,
         updated_at: new Date().toISOString(),
-        discord_notified_at: null,
       },
       { Prefer: "resolution=merge-duplicates,return=minimal" },
     );
@@ -202,7 +201,6 @@ Deno.serve(async (request: Request) => {
       portId,
       reason: displayReason,
       note,
-      queued_for_digest: true,
     }, 200, { "Cache-Control": "no-store" });
   } catch (error) {
     console.error("Report-link function error:", error);
