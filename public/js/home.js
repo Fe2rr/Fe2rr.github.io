@@ -18,6 +18,22 @@ import { initAdSeparators } from "./ui/ads.js";
 initThemeToggle();
 
 const DEFAULT_TITLE = "NAPL — Native Android Port List";
+// Load AdSense after the initial route has rendered meaningful content.
+// Game deep links hydrate asynchronously, so loading it in <head> scans an empty view.
+let adSenseLoadPromise = null;
+function loadAdSense() {
+    if (adSenseLoadPromise) return adSenseLoadPromise;
+    adSenseLoadPromise = new Promise((resolve) => {
+        const script = document.createElement("script");
+        script.async = true;
+        script.crossOrigin = "anonymous";
+        script.src = "https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-6826586907052847";
+        script.addEventListener("load", resolve, { once: true });
+        script.addEventListener("error", resolve, { once: true });
+        document.head.appendChild(script);
+    });
+    return adSenseLoadPromise;
+}
 
 const state = {
     catalog: null,
@@ -384,7 +400,8 @@ function showGameRoute(slug) {
             setActiveSection("game");
             window.scrollTo({ top: 0, behavior: "auto" });
             if (state.catalog) {
-                gameViewController.openGame(slug, state.catalog);
+                Promise.resolve(gameViewController.openGame(slug, state.catalog))
+                    .finally(loadAdSense);
             }
         },
         { animate: shouldAnimate }
@@ -400,6 +417,7 @@ function showCompatRoute(params = new URLSearchParams()) {
             setActiveSection("compatibility");
             window.scrollTo({ top: 0, behavior: "auto" });
             compatViewController.open(state.catalog, params);
+            requestAnimationFrame(loadAdSense);
         },
         { animate: shouldAnimate }
     );
@@ -637,6 +655,10 @@ async function initHomePage() {
 
             spotlightController.setGames(state.games);
             syncSpotlightVisibility();
+
+            if (state.activePage === "home") {
+                requestAnimationFrame(loadAdSense);
+            }
 
             if (typeof window.requestAnimationFrame === "function") {
                 window.requestAnimationFrame(() => {
