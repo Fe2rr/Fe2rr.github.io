@@ -744,23 +744,48 @@ export function createCompatibilityActions() {
                 payload.note = cleanNote;
             }
 
-            const response = await fetch(REPORT_LINK_API_URL, {
-                method: "POST",
-                headers: {
-                    "Content-Type": "application/json",
-                },
-                body: JSON.stringify(payload),
-                cache: "no-store",
-            });
+            const submitPayload = async (bodyPayload) => {
+                const response = await fetch(REPORT_LINK_API_URL, {
+                    method: "POST",
+                    headers: {
+                        "Content-Type": "application/json",
+                    },
+                    body: JSON.stringify(bodyPayload),
+                    cache: "no-store",
+                });
 
-            const raw = await response.text();
-            let data = {};
-            try {
-                data = raw ? JSON.parse(raw) : {};
-            } catch {
-                throw new Error(
-                    "The report server returned an invalid response."
-                );
+                const raw = await response.text();
+                let data = {};
+                try {
+                    data = raw ? JSON.parse(raw) : {};
+                } catch {
+                    throw new Error(
+                        "The report server returned an invalid response."
+                    );
+                }
+
+                return { response, data };
+            };
+
+            let { response, data } = await submitPayload(payload);
+
+            if (
+                response.status === 400 &&
+                baseReason &&
+                data?.error === "Invalid report details."
+            ) {
+                const fallbackNote = cleanNote
+                    ? `[${baseReason}] ${cleanNote}`
+                    : baseReason;
+                if (fallbackNote.length >= 3) {
+                    ({ response, data } = await submitPayload({
+                        client_id: clientId,
+                        port_id: portId,
+                        reason: "",
+                        note: fallbackNote.slice(0, 500),
+                        url,
+                    }));
+                }
             }
 
             if (!response.ok || !data.success) {

@@ -1901,10 +1901,10 @@ function displayPortCard(
         rDesc.textContent = "Select the issue with this link";
 
         const reasons = [
-            "Dead / 404 link",
-            "Wrong game or version",
-            "Requires account / paywall",
-            "Suspicious / broken file",
+            "Dead/404 Link",
+            "Wrong Game",
+            "New Version Available",
+            "Other",
         ];
 
         const MAX_REPORT_NOTE_LENGTH = 80;
@@ -2010,7 +2010,14 @@ function displayPortCard(
                         Boolean(selectedReason) && b.textContent === selectedReason
                     )
                 );
+                noteInput.placeholder =
+                    selectedReason === "Other"
+                        ? "Describe the issue briefly"
+                        : "Brief detail, e.g. leads to v1.0 APK";
                 updateReportFormState();
+                if (selectedReason === "Other" && !noteInput.value.trim()) {
+                    noteInput.focus();
+                }
             });
             reasonButtons.push(opt);
             reportPopover.appendChild(opt);

@@ -8,10 +8,10 @@ const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 const ALLOWED_REASONS = [
-  "Dead / 404 link",
-  "Wrong game or version",
-  "Requires account / paywall",
-  "Suspicious / broken file",
+  "Dead/404 Link",
+  "Wrong Game",
+  "New Version Available",
+  "Other",
 ];
 
 function json(data: unknown, status = 200, headers: Record<string, string> = {}) {
