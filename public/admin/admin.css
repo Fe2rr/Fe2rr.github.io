@@ -1423,10 +1423,14 @@ button {
 .port-fields input,.port-fields textarea { background:#162d28; border-color:rgba(167,243,208,.24); font-size:11px; padding:8px 10px; }
 .port-fields label:has(textarea), .port-fields label.wide { grid-column:1/-1; }
 .port-card-footer { margin-top:auto; display:flex; align-items:center; justify-content:flex-start; flex-wrap:wrap; gap:10px; padding:12px 17px 14px; border-top:1px solid rgba(167,243,208,.18); }
-.port-open-link { display:inline-flex; align-items:center; gap:5px; text-decoration:none; }
+.port-open-link, .port-mirror-open-link { display:inline-flex; align-items:center; gap:5px; text-decoration:none; }
 .port-open-link.is-repo-down { background:#b91c1c; border-color:#ef4444; color:#fff; }
 .port-open-link.is-repo-down:hover { background:#991b1b; border-color:#f87171; color:#fff; }
-.port-open-link.is-disabled { opacity:.45; pointer-events:none; cursor:not-allowed; }
+.port-open-link.is-disabled, .port-mirror-open-link.is-disabled { opacity:.45; pointer-events:none; cursor:not-allowed; }
+.port-down-toggle { display:inline-flex; align-items:center; gap:6px; padding:6px 10px; border:1px solid var(--line); border-radius:7px; background:#162d28; color:var(--muted); font-size:11px; font-weight:700; letter-spacing:.03em; text-transform:none; cursor:pointer; user-select:none; transition:background .15s,border-color .15s,color .15s; }
+.port-down-toggle:hover { border-color:rgba(248,113,113,.55); color:#fecaca; }
+.port-down-toggle.is-checked { background:rgba(185,28,28,.28); border-color:rgba(248,113,113,.7); color:#fecaca; }
+.port-down-toggle input[type="checkbox"] { width:14px; height:14px; margin:0; accent-color:#ef4444; cursor:pointer; }
 .save-row { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:20px 0 32px; border-top:1px solid rgba(167,243,208,.24); }
 .save-row span { color:var(--muted); font-size:11px; }
 #community-dialog { width:min(1100px,calc(100vw - 24px)); max-height:88vh; border:1px solid var(--line); border-radius:12px; padding:22px; background:#1d3631; color:var(--text); box-shadow:var(--shadow); }
@@ -1471,13 +1475,18 @@ button {
 @media(max-width:680px){.game-cover-editor{gap:12px}.game-cover-preview-col{flex:0 0 96px;width:96px}.game-cover-preview-col img{width:96px}.game-cover-placeholder{min-height:128px}}
 
 .port-source-row{display:flex;align-items:end;gap:10px;padding:12px 17px;border-bottom:1px solid var(--line)}
-.port-source-row label{flex:1;min-width:0}.port-data-details{margin:0 17px 12px;padding:10px 0 2px;border-top:1px solid rgba(167,243,208,.18)}
+.port-source-row label{flex:1;min-width:0}
+.port-mirror-row{display:flex;align-items:end;gap:10px;padding:10px 17px 12px;border-bottom:1px solid rgba(248,113,113,.32);background:rgba(185,28,28,.12)}
+.port-mirror-row label{flex:1;min-width:0;color:#fca5a5}
+.port-mirror-row input{background:#162d28;border-color:rgba(248,113,113,.42);font-size:11px;padding:8px 10px}
+.port-mirror-row input:focus{border-color:#f87171;box-shadow:0 0 0 3px rgba(248,113,113,.16)}
+.port-data-details{margin:0 17px 12px;padding:10px 0 2px;border-top:1px solid rgba(167,243,208,.18)}
 .port-data-details summary{cursor:pointer;color:#b2dfca;font-size:12px;font-weight:700;list-style:none;display:flex;align-items:center;justify-content:space-between}
 .port-data-details summary::-webkit-details-marker{display:none}
 .port-data-details summary:after{content:"＋";color:var(--accent);font:700 14px "JetBrains Mono",monospace}
 .port-data-details[open] summary:after{content:"−"}
 .port-data-details .port-fields{padding:10px 0 4px}
-@media(max-width:640px){.port-source-row{align-items:stretch;flex-direction:column}}
+@media(max-width:640px){.port-source-row,.port-mirror-row{align-items:stretch;flex-direction:column}}
 
 /* Autocomplete suggestions for link / developer / files */
 .field-suggest-wrap{position:relative}

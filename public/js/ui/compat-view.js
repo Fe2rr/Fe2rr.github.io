@@ -593,18 +593,27 @@ export function createCompatViewController() {
                 const portRight = document.createElement("div");
                 portRight.className = "compat-port-right";
 
-                const portUrl = String(port.url || "").trim();
-                if (/^https?:\/\/\S+$/i.test(portUrl)) {
+                const rawPortUrl = String(port.url || "").trim();
+                const validPortUrl = /^https?:\/\/\S+$/i.test(rawPortUrl) ? rawPortUrl : "";
+                const rawMirrorUrl = String(port.mirrorUrl || "").trim();
+                const validMirrorUrl = /^https?:\/\/\S+$/i.test(rawMirrorUrl) ? rawMirrorUrl : "";
+                const isPortDown = Boolean(port.down);
+                const targetUrl = isPortDown && validMirrorUrl ? validMirrorUrl : validPortUrl;
+                if (targetUrl) {
                     const linkLabel = String(port.link || "").trim();
-                    const isRepoDown = /\b(?:repo|app)\s*down\b/i.test(linkLabel);
+                    const isRepoDownLabel = /\b(?:repo|app)\s*down\b/i.test(linkLabel);
+                    const useRedButton = isRepoDownLabel || (isPortDown && !validMirrorUrl);
                     const downloadLink = document.createElement("a");
-                    downloadLink.className = isRepoDown
+                    downloadLink.className = useRedButton
                         ? "compat-port-download is-repo-down"
                         : "compat-port-download";
-                    downloadLink.href = portUrl;
+                    downloadLink.href = targetUrl;
                     downloadLink.target = "_blank";
                     downloadLink.rel = "noopener noreferrer";
-                    downloadLink.textContent = linkLabel || "Download";
+                    downloadLink.textContent =
+                        isPortDown && validMirrorUrl
+                            ? (linkLabel && !isRepoDownLabel ? linkLabel : "Mirror")
+                            : (linkLabel || "Download");
 
                     const arrow = document.createElement("span");
                     arrow.setAttribute("aria-hidden", "true");

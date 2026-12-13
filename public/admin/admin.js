@@ -663,6 +663,8 @@ function canonicalizeGame(game) {
           files: String(p?.files || ""),
           link: String(p?.link || ""),
           url: String(p?.url || ""),
+          down: Boolean(p?.down),
+          mirrorUrl: String(p?.mirrorUrl || ""),
           dataUrl: String(p?.dataUrl || ""),
           githubRepo: String(p?.githubRepo || ""),
           syncProvider: String(p?.syncProvider || ""),
@@ -938,9 +940,19 @@ function getGameAlerts(game, ctx = buildAlertContext()) {
   ports.forEach((port, idx) => {
     const label = port.project || port.portId || `Port ${idx + 1}`;
     const ghStatus = String(port.githubStatus || "").trim().toLowerCase();
-    const isDown = ghStatus === "down" || /^(repo|app)\s*down$/i.test(String(port.link || "").trim());
+    const hasMirror = Boolean(String(port.mirrorUrl || "").trim());
+    const isMarkedDown = Boolean(port.down);
+    const isDown =
+      (isMarkedDown && !hasMirror) ||
+      (!isMarkedDown && (ghStatus === "down" || /^(repo|app)\s*down$/i.test(String(port.link || "").trim())));
     if (isDown) {
-      alerts.push({ level: "danger", short: "Caído", detail: `${label}: repositorio o app caída.` });
+      alerts.push({
+        level: "danger",
+        short: "Caído",
+        detail: isMarkedDown
+          ? `${label}: marcado como caído sin enlace mirror.`
+          : `${label}: repositorio o app caída.`,
+      });
     } else if (ghStatus === "moved") {
       alerts.push({ level: "warn", short: "Movido", detail: `${label}: repositorio movido (revisar enlace).` });
     }
@@ -963,7 +975,7 @@ function getGameAlerts(game, ctx = buildAlertContext()) {
       });
     }
 
-    if (!String(port.url || "").trim() && !String(port.dataUrl || "").trim()) {
+    if (!String(port.url || "").trim() && !hasMirror && !String(port.dataUrl || "").trim()) {
       alerts.push({ level: "warn", short: "Sin enlace", detail: `${label}: falta URL del port.` });
     }
   });
@@ -1009,6 +1021,8 @@ const MULTI_APP_SHARED_FIELDS = [
   "lastUpdate",
   "link",
   "url",
+  "down",
+  "mirrorUrl",
   "controller",
   "githubRepo",
   "syncProvider",
@@ -1038,7 +1052,10 @@ function getMultiAppSharedSignature(game) {
     (game.ports || []).map((port) => ({
       project: String(port?.project || game.name || ""),
       ...Object.fromEntries(
-        MULTI_APP_SHARED_FIELDS.map((field) => [field, String(port?.[field] || "")])
+        MULTI_APP_SHARED_FIELDS.map((field) => [
+          field,
+          field === "down" ? Boolean(port?.[field]) : String(port?.[field] || ""),
+        ])
       ),
     }))
   );
@@ -1154,10 +1171,18 @@ function propagateMultiGameAppUpdates(appGame, extraKeys = getBaselineKeysForApp
       changed = true;
     }
     for (const field of MULTI_APP_SHARED_FIELDS) {
-      const nextVal = String(sourcePort[field] ?? "");
-      if (String(targetPort[field] ?? "") !== nextVal) {
-        targetPort[field] = nextVal;
-        changed = true;
+      if (field === "down") {
+        const nextBool = Boolean(sourcePort[field]);
+        if (Boolean(targetPort[field]) !== nextBool) {
+          targetPort[field] = nextBool;
+          changed = true;
+        }
+      } else {
+        const nextVal = String(sourcePort[field] ?? "");
+        if (String(targetPort[field] ?? "") !== nextVal) {
+          targetPort[field] = nextVal;
+          changed = true;
+        }
       }
     }
     if (changed && sourcePort.lastCheckedAt) {
@@ -1828,7 +1853,7 @@ function findWatcherPortTemplate(watcher) {
       project: String(sourcePort.project || multiApp?.name || watcher.name || "").trim(),
     };
     for (const field of MULTI_APP_SHARED_FIELDS) {
-      out[field] = String(sourcePort[field] ?? "");
+      out[field] = field === "down" ? Boolean(sourcePort[field]) : String(sourcePort[field] ?? "");
     }
     return out;
   }
@@ -2147,6 +2172,11 @@ function detectMetadataSource(rawUrl) {
   throw new Error("No reconozco el sitio. Usá un enlace de Steam, LaunchBox o itch.io.");
 }
 function getPortRepoStatusMeta(port) {
+  if (port?.down) {
+    return String(port?.mirrorUrl || "").trim()
+      ? { cls: "down", label: "Down · Mirror" }
+      : { cls: "down", label: "Down" };
+  }
   const rawStatus = String(port?.githubStatus || "").trim().toLowerCase();
   if (rawStatus === "down") {
     return { cls: "down", label: "Caído" };
@@ -2199,7 +2229,9 @@ function renderEditor() {
   $("ports-list").innerHTML = (game.ports || []).map((port, i) => {
     const repoStatus = getPortRepoStatusMeta(port);
     const openUrl = resolvePortOpenUrl(port);
-    const isRepoDown = isRepoDownPortLabel(port.link);
+    const isDownChecked = Boolean(port.down);
+    const mirrorOpenUrl = resolveHttpUrl(port.mirrorUrl);
+    const isRepoDown = isDownChecked || isRepoDownPortLabel(port.link);
     return `
     <article class="port-card" data-port-card="${i}">
       <div class="port-head">
@@ -2210,6 +2242,10 @@ function renderEditor() {
         </div>
       </div>
       <div class="port-source-row">${portField(i,"url","Enlace del port",port.url,"url")}<button type="button" class="button secondary" data-inspect-port="${i}">Obtener datos del enlace</button></div>
+      <div class="port-mirror-row" data-port-mirror-row ${isDownChecked ? "" : "hidden"}>
+        <label>Enlace del mirror<input type="url" data-port-index="${i}" data-port-field="mirrorUrl" value="${esc(port.mirrorUrl || "")}" placeholder="https://... (mirror de respaldo)"></label>
+        <a class="button secondary port-mirror-open-link${mirrorOpenUrl ? "" : " is-disabled"}" data-open-mirror="${i}"${mirrorOpenUrl ? ` href="${esc(mirrorOpenUrl)}" target="_blank" rel="noopener noreferrer"` : ' aria-disabled="true" tabindex="-1"'} title="${esc(mirrorOpenUrl || "Agregá un enlace de mirror para abrirlo")}">Abrir mirror ↗</a>
+      </div>
       <div class="port-fields">
         ${portField(i,"project","Proyecto",port.project)}
         ${portField(i,"link","Etiqueta de URL",port.link)}
@@ -2229,23 +2265,32 @@ function renderEditor() {
         <button type="button" class="button small danger-button" data-remove-port="${i}">Eliminar port</button>
         <a class="button small secondary port-open-link${isRepoDown ? " is-repo-down" : ""}${openUrl ? "" : " is-disabled"}" data-open-port="${i}"${openUrl ? ` href="${esc(openUrl)}" target="_blank" rel="noopener noreferrer"` : ' aria-disabled="true" tabindex="-1"'} title="${esc(openUrl || "Agregá un enlace del port para abrirlo")}">Abrir port ↗</a>
         <button type="button" class="button small secondary" data-sync-game="${i}" title="Sincronizar este juego desde sus fuentes (GitHub, GitLab o Play Store)">Sync</button>
+        <label class="port-down-toggle${isDownChecked ? " is-checked" : ""}" title="Marcar este proyecto como caído y habilitar un enlace mirror">
+          <input type="checkbox" data-port-index="${i}" data-port-field="down" ${isDownChecked ? "checked" : ""}>
+          <span>Down</span>
+        </label>
       </div>
     </article>`;
   }).join("") || '<p class="muted">Esta ficha todavía no tiene ports.</p>';
 }
 
-function resolvePortOpenUrl(port) {
-  const rawUrl = String(port?.url || "").trim();
-  if (rawUrl) {
-    try {
-      const parsed = new URL(rawUrl);
-      if (parsed.protocol === "http:" || parsed.protocol === "https:") {
-        return parsed.href;
-      }
-    } catch {
-      return "";
+function resolveHttpUrl(rawValue) {
+  const rawUrl = String(rawValue || "").trim();
+  if (!rawUrl) return "";
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol === "http:" || parsed.protocol === "https:") {
+      return parsed.href;
     }
+  } catch {
+    return "";
   }
+  return "";
+}
+
+function resolvePortOpenUrl(port) {
+  const direct = resolveHttpUrl(port?.url);
+  if (direct) return direct;
   const repo = String(port?.githubRepo || "").trim();
   if (/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repo)) {
     return `https://github.com/${repo}`;
@@ -2259,34 +2304,73 @@ function isRepoDownPortLabel(value) {
 
 function syncPortOpenLink(card) {
   if (!card) return;
-  const linkEl = card.querySelector("[data-open-port]");
-  if (!linkEl) return;
   const index = Number(card.dataset.portCard);
   const urlInput = card.querySelector('[data-port-field="url"]');
   const linkLabelInput = card.querySelector('[data-port-field="link"]');
+  const downInput = card.querySelector('[data-port-field="down"]');
+  const mirrorInput = card.querySelector('[data-port-field="mirrorUrl"]');
   const port = currentGame()?.ports?.[index] || {};
-  const openUrl = resolvePortOpenUrl({
-    ...port,
-    url: urlInput ? urlInput.value : port.url,
-  });
-  const isRepoDown = isRepoDownPortLabel(linkLabelInput ? linkLabelInput.value : port.link);
-  linkEl.classList.toggle("is-repo-down", isRepoDown);
-  if (openUrl) {
-    linkEl.href = openUrl;
-    linkEl.target = "_blank";
-    linkEl.rel = "noopener noreferrer";
-    linkEl.classList.remove("is-disabled");
-    linkEl.removeAttribute("aria-disabled");
-    linkEl.removeAttribute("tabindex");
-    linkEl.title = openUrl;
-  } else {
-    linkEl.removeAttribute("href");
-    linkEl.removeAttribute("target");
-    linkEl.removeAttribute("rel");
-    linkEl.classList.add("is-disabled");
-    linkEl.setAttribute("aria-disabled", "true");
-    linkEl.setAttribute("tabindex", "-1");
-    linkEl.title = "Agregá un enlace del port para abrirlo";
+  const isDownChecked = downInput ? Boolean(downInput.checked) : Boolean(port.down);
+  const mirrorVal = mirrorInput ? mirrorInput.value : port.mirrorUrl;
+
+  const linkEl = card.querySelector("[data-open-port]");
+  if (linkEl) {
+    const openUrl = resolvePortOpenUrl({
+      ...port,
+      url: urlInput ? urlInput.value : port.url,
+    });
+    const isRepoDown = isDownChecked || isRepoDownPortLabel(linkLabelInput ? linkLabelInput.value : port.link);
+    linkEl.classList.toggle("is-repo-down", isRepoDown);
+    if (openUrl) {
+      linkEl.href = openUrl;
+      linkEl.target = "_blank";
+      linkEl.rel = "noopener noreferrer";
+      linkEl.classList.remove("is-disabled");
+      linkEl.removeAttribute("aria-disabled");
+      linkEl.removeAttribute("tabindex");
+      linkEl.title = openUrl;
+    } else {
+      linkEl.removeAttribute("href");
+      linkEl.removeAttribute("target");
+      linkEl.removeAttribute("rel");
+      linkEl.classList.add("is-disabled");
+      linkEl.setAttribute("aria-disabled", "true");
+      linkEl.setAttribute("tabindex", "-1");
+      linkEl.title = "Agregá un enlace del port para abrirlo";
+    }
+  }
+
+  const mirrorLinkEl = card.querySelector("[data-open-mirror]");
+  if (mirrorLinkEl) {
+    const mirrorOpenUrl = resolveHttpUrl(mirrorVal);
+    if (mirrorOpenUrl) {
+      mirrorLinkEl.href = mirrorOpenUrl;
+      mirrorLinkEl.target = "_blank";
+      mirrorLinkEl.rel = "noopener noreferrer";
+      mirrorLinkEl.classList.remove("is-disabled");
+      mirrorLinkEl.removeAttribute("aria-disabled");
+      mirrorLinkEl.removeAttribute("tabindex");
+      mirrorLinkEl.title = mirrorOpenUrl;
+    } else {
+      mirrorLinkEl.removeAttribute("href");
+      mirrorLinkEl.removeAttribute("target");
+      mirrorLinkEl.removeAttribute("rel");
+      mirrorLinkEl.classList.add("is-disabled");
+      mirrorLinkEl.setAttribute("aria-disabled", "true");
+      mirrorLinkEl.setAttribute("tabindex", "-1");
+      mirrorLinkEl.title = "Agregá un enlace de mirror para abrirlo";
+    }
+  }
+
+  const badgeEl = card.querySelector(".port-head .gh-badge");
+  if (badgeEl) {
+    const meta = getPortRepoStatusMeta({
+      ...port,
+      down: isDownChecked,
+      mirrorUrl: mirrorVal,
+    });
+    badgeEl.className = `gh-badge ${meta.cls}`.trim();
+    badgeEl.textContent = meta.label;
   }
 }
 
@@ -2447,7 +2531,11 @@ function readDraft() {
     const existing = game.ports[index] || {};
     const next = { ...existing };
     card.querySelectorAll("[data-port-field]").forEach((field) => {
-      next[field.dataset.portField] = field.value.trim();
+      if (field.type === "checkbox") {
+        next[field.dataset.portField] = Boolean(field.checked);
+      } else {
+        next[field.dataset.portField] = field.value.trim();
+      }
     });
     delete next.year;
     delete next.works;
@@ -3459,11 +3547,36 @@ $("ports-list").addEventListener("focusin", (event) => {
 $("ports-list").addEventListener("input", (event) => {
   const input = event.target.closest("[data-port-field]");
   if (!input) return;
-  if (input.dataset.portField === "url" || input.dataset.portField === "link") {
+  if (
+    input.dataset.portField === "url" ||
+    input.dataset.portField === "link" ||
+    input.dataset.portField === "mirrorUrl"
+  ) {
     syncPortOpenLink(input.closest("[data-port-card]"));
   }
   if (!SUGGEST_FIELDS.has(input.dataset.portField)) return;
   renderSuggestMenuForInput(input);
+});
+$("ports-list").addEventListener("change", (event) => {
+  const checkbox = event.target.closest('input[type="checkbox"][data-port-field="down"]');
+  if (!checkbox) return;
+  const card = checkbox.closest("[data-port-card]");
+  const mirrorRow = card?.querySelector("[data-port-mirror-row]");
+  const toggleLabel = checkbox.closest(".port-down-toggle");
+  const isChecked = Boolean(checkbox.checked);
+  if (mirrorRow) mirrorRow.hidden = !isChecked;
+  if (toggleLabel) toggleLabel.classList.toggle("is-checked", isChecked);
+  syncPortOpenLink(card);
+  readDraft();
+  renderEditorAlerts();
+  renderGameList();
+  updatePublishUi();
+  if (isChecked) {
+    const mirrorInput = card?.querySelector('[data-port-field="mirrorUrl"]');
+    if (mirrorInput && !mirrorInput.value.trim()) {
+      mirrorInput.focus();
+    }
+  }
 });
 $("ports-list").addEventListener("focusout", (event) => {
   const wrap = event.target.closest(".field-suggest-wrap");
@@ -3522,7 +3635,7 @@ $("ports-list").addEventListener("keydown", (event) => {
   }
 });
 $("ports-list").addEventListener("click", async (event) => {
-  const disabledOpenLink = event.target.closest("[data-open-port].is-disabled");
+  const disabledOpenLink = event.target.closest("[data-open-port].is-disabled, [data-open-mirror].is-disabled");
   if (disabledOpenLink) {
     event.preventDefault();
     return;

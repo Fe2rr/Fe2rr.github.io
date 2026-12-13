@@ -545,6 +545,8 @@ export function buildPublicCatalogProjection(catalog) {
                     notes: port.notes || "",
                 };
                 if (port.githubRepo) publicPort.githubRepo = port.githubRepo;
+                if (port.down) publicPort.down = true;
+                if (port.mirrorUrl) publicPort.mirrorUrl = String(port.mirrorUrl);
                 return publicPort;
             }),
         })),

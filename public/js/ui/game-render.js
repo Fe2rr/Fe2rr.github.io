@@ -1857,27 +1857,64 @@ function displayPortCard(
         card.appendChild(compatSection);
     }
 
-    const portUrl = String(port.url || "").trim();
-    if (/^https?:\/\/\S+$/i.test(portUrl)) {
-        const linkRow = document.createElement("div");
-        linkRow.className = "port-link-row";
+    const rawPortUrl = String(port.url || "").trim();
+    const validPortUrl = /^https?:\/\/\S+$/i.test(rawPortUrl) ? rawPortUrl : "";
+    const rawMirrorUrl = String(port.mirrorUrl || "").trim();
+    const validMirrorUrl = /^https?:\/\/\S+$/i.test(rawMirrorUrl) ? rawMirrorUrl : "";
+    const isPortDown = Boolean(port.down);
+    const activeButtonUrl =
+        isPortDown && validMirrorUrl ? validMirrorUrl : validPortUrl;
 
-        const linkLabel = String(port.link || "").trim();
-        const isRepoDown = /\b(?:repo|app)\s*down\b/i.test(linkLabel);
+    if (isPortDown || activeButtonUrl) {
+        const linkSection = document.createElement("div");
+        linkSection.className = "port-link-section";
 
-        const link = document.createElement("a");
-        link.className = isRepoDown ? "port-link is-repo-down" : "port-link";
-        link.href = portUrl;
-        link.target = "_blank";
-        link.rel = "noopener noreferrer";
-        link.textContent = linkLabel || "Download / View Port";
+        if (isPortDown) {
+            const downNotice = document.createElement("p");
+            downNotice.className = "port-down-notice";
+            downNotice.append("This ");
+            if (validPortUrl) {
+                const origLink = document.createElement("a");
+                origLink.className = "port-down-original-link";
+                origLink.href = validPortUrl;
+                origLink.target = "_blank";
+                origLink.rel = "noopener noreferrer";
+                origLink.textContent = "project";
+                downNotice.append(origLink);
+            } else {
+                downNotice.append("project");
+            }
+            downNotice.append(" is down.");
+            linkSection.appendChild(downNotice);
+        }
 
-        const arrow = document.createElement("span");
-        arrow.setAttribute("aria-hidden", "true");
-        arrow.textContent = "↗";
-        link.appendChild(arrow);
+        if (activeButtonUrl) {
+            const linkRow = document.createElement("div");
+            linkRow.className = "port-link-row";
 
-        linkRow.appendChild(link);
+            const linkLabel = String(port.link || "").trim();
+            const isRepoDownLabel = /\b(?:repo|app)\s*down\b/i.test(linkLabel);
+            const useRedButton =
+                isRepoDownLabel || (isPortDown && !validMirrorUrl);
+
+            const link = document.createElement("a");
+            link.className = useRedButton
+                ? "port-link is-repo-down"
+                : "port-link";
+            link.href = activeButtonUrl;
+            link.target = "_blank";
+            link.rel = "noopener noreferrer";
+            link.textContent =
+                isPortDown && validMirrorUrl
+                    ? (linkLabel && !isRepoDownLabel ? linkLabel : "Download Mirror")
+                    : (linkLabel || "Download / View Port");
+
+            const arrow = document.createElement("span");
+            arrow.setAttribute("aria-hidden", "true");
+            arrow.textContent = "↗";
+            link.appendChild(arrow);
+
+            linkRow.appendChild(link);
 
         const reportTrigger = document.createElement("div");
         reportTrigger.className = "port-report-link-trigger";
@@ -2066,7 +2103,7 @@ function displayPortCard(
                     portId: port.portId || port.project || port.game,
                     reason: selectedReason,
                     note: noteText,
-                    url: portUrl,
+                    url: activeButtonUrl,
                 });
                 reportFeedback.className = "port-rating-feedback success";
                 reportFeedback.textContent = "Link reported, thanks!";
@@ -2101,7 +2138,10 @@ function displayPortCard(
 
         reportTrigger.append(reportBtn, reportPopover);
         linkRow.appendChild(reportTrigger);
-        card.appendChild(linkRow);
+        linkSection.appendChild(linkRow);
+        }
+
+        card.appendChild(linkSection);
     }
 
     const gamesList = !isNonUniqueProjectName(port.project)
