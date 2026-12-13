@@ -941,10 +941,14 @@ function getGameAlerts(game, ctx = buildAlertContext()) {
     const label = port.project || port.portId || `Port ${idx + 1}`;
     const ghStatus = String(port.githubStatus || "").trim().toLowerCase();
     const hasMirror = Boolean(String(port.mirrorUrl || "").trim());
+    const primaryUrl = String(port.url || "").trim();
+    const hasExternalPrimaryLink =
+      /^https?:\/\//i.test(primaryUrl) && !/\/\/(?:www\.)?github\.com\//i.test(primaryUrl);
+    const hasAlternateLink = hasMirror || hasExternalPrimaryLink;
     const isMarkedDown = Boolean(port.down);
     const isDown =
       (isMarkedDown && !hasMirror) ||
-      (!isMarkedDown && (ghStatus === "down" || /^(repo|app)\s*down$/i.test(String(port.link || "").trim())));
+      (!isMarkedDown && !hasAlternateLink && (ghStatus === "down" || /^(repo|app)\s*down$/i.test(String(port.link || "").trim())));
     if (isDown) {
       alerts.push({
         level: "danger",
@@ -957,7 +961,7 @@ function getGameAlerts(game, ctx = buildAlertContext()) {
       alerts.push({ level: "warn", short: "Movido", detail: `${label}: repositorio movido (revisar enlace).` });
     }
 
-    if (port.portId && ctx.syncErrorsByPortId.has(port.portId)) {
+    if (!hasAlternateLink && port.portId && ctx.syncErrorsByPortId.has(port.portId)) {
       matchedPortSyncError = true;
       alerts.push({
         level: "danger",
