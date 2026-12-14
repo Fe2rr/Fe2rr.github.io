@@ -15,6 +15,7 @@ import {
     normalizeYearValue,
     extractGameGenres,
     getDeveloperGameCounts,
+    parseLastUpdate as parseCatalogLastUpdate,
 } from "../lib/helpers.js";
 import { loadOptimizedCoverImage } from "../lib/cover-fallback.js";
 import { createFavoriteButton } from "../lib/favorites.js";
@@ -40,6 +41,8 @@ import {
 
 let ratingPopoverEventsInitialized = false;
 
+const RECENT_UPDATE_WINDOW_MS = 5 * 24 * 60 * 60 * 1000;
+
 function parseLastUpdate(value) {
     const raw = String(value || "").trim();
     if (!raw) return 0;
@@ -52,8 +55,29 @@ function parseLastUpdate(value) {
         return Number.isFinite(timestamp) ? timestamp : 0;
     }
 
+    const parsedDate = parseCatalogLastUpdate(raw);
+    if (parsedDate) {
+        return parsedDate.getTime();
+    }
+
     const timestamp = Date.parse(raw);
     return Number.isFinite(timestamp) ? timestamp : 0;
+}
+
+function isPortRecentlyUpdated(port, now = Date.now()) {
+    const timestamp = parseLastUpdate(port?.lastUpdate);
+    if (!timestamp) return false;
+    const ageMs = now - timestamp;
+    return ageMs >= -24 * 60 * 60 * 1000 && ageMs <= RECENT_UPDATE_WINDOW_MS;
+}
+
+function formatRecentUpdateAge(port, now = Date.now()) {
+    const timestamp = parseLastUpdate(port?.lastUpdate);
+    if (!timestamp) return "";
+    const diffDays = Math.max(0, Math.floor((now - timestamp) / (24 * 60 * 60 * 1000)));
+    if (diffDays <= 0) return "Today";
+    if (diffDays === 1) return "Yesterday";
+    return `${diffDays}d ago`;
 }
 
 const POPOVER_GROUPS = [
@@ -1757,6 +1781,8 @@ function displayPortCard(
     const {
         isSpotlight = false,
         spotlightLabel = "",
+        isRecentlyUpdated = false,
+        recentUpdateAge = "",
         onRatingUpdated = null,
         onCompatibilityUpdated = null,
         developerCounts = null,
@@ -1765,21 +1791,59 @@ function displayPortCard(
 
     const card = document.createElement("article");
     card.className = "port port-card";
+    const isTopRated = Boolean(spotlightLabel && spotlightLabel.includes("Top Rated"));
     if (isSpotlight) {
         card.classList.add("is-spotlight");
+    }
+    if (isTopRated) {
+        card.classList.add("is-top-rated");
+    }
+    if (isRecentlyUpdated) {
+        card.classList.add("is-recently-updated");
     }
 
     const top = document.createElement("div");
     top.className = "port-top";
 
-    if (spotlightLabel) {
-        const kicker = document.createElement("div");
-        kicker.className = "port-spotlight-kicker";
-        if (spotlightLabel.startsWith("Top Rated")) {
-            kicker.classList.add("is-gold");
+    const showSpotlightKicker = Boolean(
+        spotlightLabel && !(isRecentlyUpdated && spotlightLabel === "Latest Port")
+    );
+    if (showSpotlightKicker || isRecentlyUpdated) {
+        const kickers = document.createElement("div");
+        kickers.className = "port-kickers";
+
+        if (showSpotlightKicker) {
+            if (isTopRated) {
+                const topRatedBanner = document.createElement("span");
+                topRatedBanner.className = "port-top-rated-banner";
+                topRatedBanner.innerHTML =
+                    '<svg class="port-banner-icon" width="12" height="12" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>';
+                const labelSpan = document.createElement("span");
+                labelSpan.textContent = "Top Rated Port";
+                topRatedBanner.appendChild(labelSpan);
+                kickers.appendChild(topRatedBanner);
+            } else {
+                const kicker = document.createElement("span");
+                kicker.className = "port-spotlight-kicker";
+                kicker.textContent = spotlightLabel;
+                kickers.appendChild(kicker);
+            }
         }
-        kicker.textContent = spotlightLabel;
-        top.appendChild(kicker);
+
+        if (isRecentlyUpdated) {
+            const recentBanner = document.createElement("span");
+            recentBanner.className = "port-recent-banner";
+            recentBanner.innerHTML =
+                '<svg class="port-banner-icon port-recent-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>';
+            const textSpan = document.createElement("span");
+            textSpan.textContent = recentUpdateAge
+                ? `Recently Updated · ${recentUpdateAge}`
+                : "Recently Updated";
+            recentBanner.appendChild(textSpan);
+            kickers.appendChild(recentBanner);
+        }
+
+        top.appendChild(kickers);
     }
 
     const topRow = document.createElement("div");
@@ -1833,7 +1897,12 @@ function displayPortCard(
 
     for (const [label, value, url, linkOptions] of fields) {
         const detail = createPortDetail(label, value, url, linkOptions);
-        if (detail) details.appendChild(detail);
+        if (detail) {
+            if (isRecentlyUpdated && label === "Last update") {
+                detail.classList.add("is-recent");
+            }
+            details.appendChild(detail);
+        }
     }
 
     if (details.childElementCount > 0) {
@@ -2278,9 +2347,15 @@ export function displayGame(
 
         const developerCounts = getDeveloperGameCounts(allRows);
 
+        const nowMs = Date.now();
+
         sortedPorts.forEach(({ port, rating }, index) => {
             const isTopPort = index === 0 && sortedPorts.length > 1;
             const hasRating = (Number(rating?.votes) || 0) > 0;
+            const isRecentlyUpdated = isPortRecentlyUpdated(port, nowMs);
+            const recentUpdateAge = isRecentlyUpdated
+                ? formatRecentUpdateAge(port, nowMs)
+                : "";
             const spotlightLabel = isTopPort
                 ? hasRating
                     ? "★ Top Rated Port"
@@ -2298,6 +2373,8 @@ export function displayGame(
                 {
                     isSpotlight: isTopPort,
                     spotlightLabel,
+                    isRecentlyUpdated,
+                    recentUpdateAge,
                     developerCounts,
                     currentGameName: game.name,
                 }
