@@ -24,7 +24,7 @@ export function hydrateCatalog(doc) {
         const gameCover = String(rawGame.coverUrl || "");
         const gameGenre = String(rawGame.genre || "");
         const gameDescription = String(rawGame.description || "");
-        const slug = String(rawGame.slug || createSlug(gameName));
+        const slug = createSlug(String(rawGame.slug || gameName));
         const popularityKey = createSlug(
             String(rawGame.popularityKey ?? "").trim() || gameName
         );
