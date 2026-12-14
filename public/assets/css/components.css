@@ -157,7 +157,7 @@
   padding-left: 20px;
 }
 
-/* Game Card — Detailed List */
+/* Game Card — Detailed List & Grid */
 .home-game {
   position: relative;
   overflow: hidden;
@@ -166,9 +166,7 @@
   min-width: 0;
   max-width: 100%;
   box-sizing: border-box;
-  align-items: center;
-  gap: 14px;
-  padding: 12px 14px;
+  align-items: stretch;
   background: var(--surface-1);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-md);
@@ -179,6 +177,25 @@
     background-color var(--duration-fast) var(--ease-out),
     border-color var(--duration-fast) var(--ease-out),
     box-shadow var(--duration-fast) var(--ease-out);
+}
+
+.home-game-link {
+  position: relative;
+  z-index: 2;
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 6px 50px 6px 6px;
+  color: inherit;
+  text-decoration: none;
+  border-radius: inherit;
+}
+
+.home-game-link:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
 }
 
 @supports ((-webkit-mask-composite: xor) or (mask-composite: exclude)) {
@@ -231,7 +248,7 @@
 }
 
 .home-game:hover,
-.home-game:focus-visible {
+.home-game:focus-within {
   transform: translateY(-2px);
   background: var(--surface-2);
   border-color: var(--border-medium);
@@ -239,7 +256,7 @@
 }
 
 html[data-theme="light"] .home-game:hover,
-html[data-theme="light"] .home-game:focus-visible {
+html[data-theme="light"] .home-game:focus-within {
   border-color: var(--border-medium);
   box-shadow: var(--shadow-card-hover);
 }
@@ -251,30 +268,31 @@ html[data-theme="light"] .home-game:focus-visible {
 .home-game-cover-container {
   position: relative;
   z-index: 2;
-  flex: 0 0 68px;
-  width: 68px;
+  flex: 0 0 86px;
+  width: 86px;
+  aspect-ratio: 130 / 183;
   align-self: center;
-  border-radius: var(--radius-sm);
+  border-radius: calc(var(--radius-md) - 4px);
   overflow: hidden;
   display: flex;
   align-items: center;
   justify-content: center;
-}
-
-.home-game-cover-container:not(.is-loaded) {
-  aspect-ratio: 3 / 4;
-  background: var(--surface-2);
+  background: #0d1b15;
   border: 1px solid var(--border-subtle);
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2);
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.22);
+  transition:
+    border-color var(--duration-fast) var(--ease-out),
+    box-shadow var(--duration-fast) var(--ease-out);
 }
 
 .home-game-cover-container.is-loaded {
-  overflow: visible;
+  overflow: hidden;
 }
 
-html[data-theme="light"] .home-game-cover-container:not(.is-loaded) {
+html[data-theme="light"] .home-game-cover-container {
+  background: #ebf2f0;
   border-color: rgba(15, 92, 82, 0.16);
-  box-shadow: 0 3px 9px rgba(11, 31, 28, 0.08);
+  box-shadow: 0 2px 8px rgba(11, 31, 28, 0.08);
 }
 
 .home-game-cover-container.cover-unavailable::after {
@@ -289,34 +307,29 @@ html[data-theme="light"] .home-game-cover-container:not(.is-loaded) {
 .home-game-cover {
   display: block;
   width: 100%;
-  height: auto;
-  object-fit: contain;
-  border-radius: var(--radius-sm);
-  background: var(--surface-2);
-  border: 1px solid var(--border-subtle);
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2);
+  height: 100%;
+  object-fit: cover;
+  object-position: center;
+  border-radius: 0;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
   transform-origin: center center;
-  transition:
-    transform 220ms var(--ease-out),
-    border-color var(--duration-fast) var(--ease-out),
-    box-shadow var(--duration-fast) var(--ease-out);
+  transition: transform 220ms var(--ease-out);
 }
 
-html[data-theme="light"] .home-game-cover {
-  border-color: rgba(15, 92, 82, 0.16);
-  box-shadow: 0 3px 9px rgba(11, 31, 28, 0.08);
+.home-game-cover-container.is-cover-contain .home-game-cover {
+  object-fit: contain;
+}
+
+.home-game:hover .home-game-cover-container,
+.home-game:focus-within .home-game-cover-container {
+  border-color: var(--border-strong);
 }
 
 .home-game:hover .home-game-cover,
-.home-game:focus-visible .home-game-cover {
+.home-game:focus-within .home-game-cover {
   transform: scale(1.035);
-  border-color: var(--border-strong);
-  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.26);
-}
-
-html[data-theme="light"] .home-game:hover .home-game-cover,
-html[data-theme="light"] .home-game:focus-visible .home-game-cover {
-  box-shadow: 0 6px 14px rgba(11, 31, 28, 0.12);
 }
 
 @keyframes napl-card-enter {
@@ -379,6 +392,7 @@ html[data-theme="light"] .home-game:focus-visible .home-game-cover {
   display: flex;
   flex-direction: column;
   gap: 5px;
+  padding: 5px 0;
 }
 
 .home-game-rank {
@@ -462,6 +476,16 @@ html[data-theme="light"] .home-game:focus-visible .home-game-platform-emblem {
   text-overflow: ellipsis;
 }
 
+.home-game-platform-short {
+  display: none;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.2;
+  color: var(--text-main);
+  white-space: nowrap;
+}
+
 .home-game-meta-sep {
   flex: 0 0 auto;
   font-family: var(--font-mono);
@@ -488,6 +512,16 @@ html[data-theme="light"] .home-game:focus-visible .home-game-platform-emblem {
   text-overflow: ellipsis;
 }
 
+.home-game-genre {
+  font-size: 11.5px;
+  font-weight: 500;
+  line-height: 1.25;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .home-game-port {
   font-size: 12px;
   font-weight: 600;
@@ -495,6 +529,309 @@ html[data-theme="light"] .home-game:focus-visible .home-game-platform-emblem {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+/* Favorite Heart Toggle Button */
+.favorite-heart-icon {
+  display: block;
+  transition:
+    transform 200ms var(--ease-out),
+    fill 180ms var(--ease-out),
+    stroke 180ms var(--ease-out);
+}
+
+.favorite-heart-button.is-favorited .favorite-heart-icon {
+  fill: currentColor;
+}
+
+.favorite-heart-button.is-popping .favorite-heart-icon {
+  animation: napl-heart-pop 340ms cubic-bezier(0.22, 1.45, 0.36, 1);
+}
+
+@keyframes napl-heart-pop {
+  0% {
+    transform: scale(0.8);
+  }
+  45% {
+    transform: scale(1.28);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+.favorite-heart-button--card {
+  position: absolute;
+  top: 50%;
+  right: 10px;
+  transform: translateY(-50%);
+  z-index: 4;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 999px;
+  border: 1px solid var(--border-subtle);
+  background: var(--surface-2);
+  color: var(--text-muted);
+  cursor: pointer;
+  transition:
+    background-color var(--duration-fast) var(--ease-out),
+    border-color var(--duration-fast) var(--ease-out),
+    color var(--duration-fast) var(--ease-out),
+    transform var(--duration-fast) var(--ease-out);
+}
+
+.favorite-heart-button--card:hover {
+  background: var(--surface-3);
+  border-color: rgba(244, 63, 94, 0.45);
+  color: #f43f5e;
+}
+
+.favorite-heart-button--card:active {
+  transform: translateY(-50%) scale(0.92);
+}
+
+.favorite-heart-button--card.is-favorited {
+  background: rgba(244, 63, 94, 0.16);
+  border-color: rgba(244, 63, 94, 0.48);
+  color: #f43f5e;
+}
+
+html[data-theme="light"] .favorite-heart-button--card {
+  background: var(--surface-2);
+  border-color: var(--border-subtle);
+  color: var(--text-muted);
+}
+
+html[data-theme="light"] .favorite-heart-button--card:hover {
+  border-color: rgba(225, 29, 72, 0.4);
+  color: #e11d48;
+}
+
+html[data-theme="light"] .favorite-heart-button--card.is-favorited {
+  background: rgba(225, 29, 72, 0.1);
+  border-color: rgba(225, 29, 72, 0.4);
+  color: #e11d48;
+}
+
+/* Game Card — Grid Collage (Masonry) Mode */
+#game-list.is-grid-layout .home-game,
+html[data-home-layout="grid"] #game-list:not(.is-apps-mode) .home-game {
+  width: 100%;
+  height: auto;
+  align-self: stretch;
+}
+
+#game-list.is-grid-layout .home-game-link,
+html[data-home-layout="grid"] #game-list:not(.is-apps-mode) .home-game-link {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0;
+  padding: 0;
+  height: auto;
+}
+
+#game-list.is-grid-layout .home-game-cover-container,
+html[data-home-layout="grid"] #game-list:not(.is-apps-mode) .home-game-cover-container {
+  flex: 0 0 auto;
+  width: 100%;
+  border-radius: 0;
+  overflow: hidden;
+  border: 0;
+  border-bottom: 1px solid var(--border-subtle);
+  background: #0d1b15;
+  box-shadow: none;
+}
+
+#game-list.is-grid-layout .home-game-cover-container:not(.is-loaded),
+html[data-home-layout="grid"] #game-list:not(.is-apps-mode) .home-game-cover-container:not(.is-loaded) {
+  aspect-ratio: 130 / 183;
+}
+
+html[data-theme="light"] #game-list.is-grid-layout .home-game-cover-container,
+html[data-theme="light"][data-home-layout="grid"] #game-list:not(.is-apps-mode) .home-game-cover-container {
+  background: #ebf2f0;
+}
+
+#game-list.is-grid-layout .home-game-cover-container.is-loaded,
+html[data-home-layout="grid"] #game-list:not(.is-apps-mode) .home-game-cover-container.is-loaded {
+  aspect-ratio: auto;
+  overflow: hidden;
+}
+
+#game-list.is-grid-layout .home-game-cover,
+html[data-home-layout="grid"] #game-list:not(.is-apps-mode) .home-game-cover {
+  position: relative;
+  z-index: 2;
+  width: 100%;
+  height: auto;
+  object-fit: contain;
+  background: transparent;
+  border-radius: 0;
+  border: 0;
+  box-shadow: none;
+}
+
+#game-list.is-grid-layout .home-game:hover .home-game-cover,
+#game-list.is-grid-layout .home-game:focus-within .home-game-cover,
+html[data-home-layout="grid"] #game-list:not(.is-apps-mode) .home-game:hover .home-game-cover,
+html[data-home-layout="grid"] #game-list:not(.is-apps-mode) .home-game:focus-within .home-game-cover {
+  transform: scale(1.035);
+  box-shadow: none;
+}
+
+#game-list.is-grid-layout .home-game-content,
+html[data-home-layout="grid"] #game-list:not(.is-apps-mode) .home-game-content {
+  padding: 8px 9px 10px;
+  gap: 5px;
+}
+
+#game-list.is-grid-layout .home-game-name,
+html[data-home-layout="grid"] #game-list:not(.is-apps-mode) .home-game-name {
+  font-size: 13.5px;
+  line-height: 1.22;
+}
+
+#game-list.is-grid-layout .home-game-meta-row,
+html[data-home-layout="grid"] #game-list:not(.is-apps-mode) .home-game-meta-row {
+  gap: 5px;
+}
+
+#game-list.is-grid-layout .home-game-platform,
+html[data-home-layout="grid"] #game-list:not(.is-apps-mode) .home-game-platform {
+  gap: 4px;
+}
+
+#game-list.is-grid-layout .home-game-platform-emblem,
+html[data-home-layout="grid"] #game-list:not(.is-apps-mode) .home-game-platform-emblem {
+  width: 17px;
+  height: 17px;
+}
+
+#game-list.is-grid-layout .home-game-platform-emblem .game-summary-platform-icon,
+html[data-home-layout="grid"] #game-list:not(.is-apps-mode) .home-game-platform-emblem .game-summary-platform-icon {
+  width: 11px;
+  height: 11px;
+}
+
+#game-list.is-grid-layout .home-game-platform-name,
+#game-list.is-grid-layout .home-game-genre,
+#game-list.is-grid-layout .home-game-port,
+html[data-home-layout="grid"] #game-list:not(.is-apps-mode) .home-game-platform-name,
+html[data-home-layout="grid"] #game-list:not(.is-apps-mode) .home-game-genre,
+html[data-home-layout="grid"] #game-list:not(.is-apps-mode) .home-game-port {
+  display: none;
+}
+
+#game-list.is-grid-layout .home-game-platform-short,
+html[data-home-layout="grid"] #game-list:not(.is-apps-mode) .home-game-platform-short {
+  display: inline;
+  font-size: 11px;
+}
+
+#game-list.is-grid-layout .home-game-year,
+html[data-home-layout="grid"] #game-list:not(.is-apps-mode) .home-game-year {
+  font-size: 11px;
+}
+
+#game-list.is-grid-layout .favorite-heart-button--card,
+html[data-home-layout="grid"] #game-list:not(.is-apps-mode) .favorite-heart-button--card {
+  top: 6px;
+  right: 6px;
+  transform: none;
+  width: 30px;
+  height: 30px;
+  background: rgba(12, 24, 19, 0.72);
+  border-color: rgba(255, 255, 255, 0.22);
+  color: rgba(255, 255, 255, 0.9);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
+}
+
+#game-list.is-grid-layout .favorite-heart-button--card .favorite-heart-icon,
+html[data-home-layout="grid"] #game-list:not(.is-apps-mode) .favorite-heart-button--card .favorite-heart-icon {
+  width: 15px;
+  height: 15px;
+}
+
+@media (max-width: 560px) {
+  #game-list.is-grid-layout .home-game-content,
+  html[data-home-layout="grid"] #game-list:not(.is-apps-mode) .home-game-content {
+    padding: 7px 7px 9px;
+    gap: 4px;
+  }
+
+  #game-list.is-grid-layout .home-game-name,
+  html[data-home-layout="grid"] #game-list:not(.is-apps-mode) .home-game-name {
+    font-size: 12px;
+    line-height: 1.2;
+  }
+
+  #game-list.is-grid-layout .home-game-meta-row,
+  html[data-home-layout="grid"] #game-list:not(.is-apps-mode) .home-game-meta-row {
+    gap: 4px;
+  }
+
+  #game-list.is-grid-layout .home-game-platform-emblem,
+  html[data-home-layout="grid"] #game-list:not(.is-apps-mode) .home-game-platform-emblem {
+    width: 15px;
+    height: 15px;
+  }
+
+  #game-list.is-grid-layout .home-game-platform-emblem .game-summary-platform-icon,
+  html[data-home-layout="grid"] #game-list:not(.is-apps-mode) .home-game-platform-emblem .game-summary-platform-icon {
+    width: 10px;
+    height: 10px;
+  }
+
+  #game-list.is-grid-layout .home-game-platform-short,
+  #game-list.is-grid-layout .home-game-year,
+  html[data-home-layout="grid"] #game-list:not(.is-apps-mode) .home-game-platform-short,
+  html[data-home-layout="grid"] #game-list:not(.is-apps-mode) .home-game-year {
+    font-size: 10px;
+  }
+
+  #game-list.is-grid-layout .favorite-heart-button--card,
+  html[data-home-layout="grid"] #game-list:not(.is-apps-mode) .favorite-heart-button--card {
+    top: 5px;
+    right: 5px;
+    width: 27px;
+    height: 27px;
+  }
+
+  #game-list.is-grid-layout .favorite-heart-button--card .favorite-heart-icon,
+  html[data-home-layout="grid"] #game-list:not(.is-apps-mode) .favorite-heart-button--card .favorite-heart-icon {
+    width: 13.5px;
+    height: 13.5px;
+  }
+}
+
+#game-list.is-grid-layout .favorite-heart-button--card:hover,
+html[data-home-layout="grid"] #game-list:not(.is-apps-mode) .favorite-heart-button--card:hover {
+  background: rgba(12, 24, 19, 0.88);
+  border-color: rgba(244, 63, 94, 0.65);
+  color: #fb7185;
+}
+
+#game-list.is-grid-layout .favorite-heart-button--card:active,
+html[data-home-layout="grid"] #game-list:not(.is-apps-mode) .favorite-heart-button--card:active {
+  transform: scale(0.92);
+}
+
+#game-list.is-grid-layout .favorite-heart-button--card.is-favorited,
+html[data-home-layout="grid"] #game-list:not(.is-apps-mode) .favorite-heart-button--card.is-favorited {
+  background: rgba(244, 63, 94, 0.9);
+  border-color: rgba(255, 255, 255, 0.35);
+  color: #ffffff;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .favorite-heart-button.is-popping .favorite-heart-icon {
+    animation: none;
+  }
 }
 
 /* Multi-Game Apps */

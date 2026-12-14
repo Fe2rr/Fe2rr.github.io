@@ -10,6 +10,7 @@ import {
     isMultiGameAppsPlatform,
 } from "../lib/helpers.js";
 import { SIDE_MENU_LINKS } from "../lib/config.js";
+import { getFavoriteCount, subscribeFavorites } from "../lib/favorites.js";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 
@@ -247,10 +248,39 @@ export function initNavigation(options = {}) {
     const platformList = document.getElementById("platform-list");
     const sideMenuLinks = document.getElementById("side-menu-links");
     const allGamesButton = document.getElementById("all-games-button");
+    const favoritesMenuButton = document.getElementById("favorites-menu-button");
+    const favoritesMenuCount = document.getElementById("favorites-menu-count");
     const checkCompatibilityLink = document.getElementById("check-compatibility-link");
     const homeButton = document.getElementById("home-button");
 
     let openGroups = new Set();
+    let knownCatalogGames = null;
+
+    function syncFavoritesMenuCount() {
+        if (!favoritesMenuCount) return;
+        const count = getFavoriteCount(knownCatalogGames);
+        favoritesMenuCount.textContent = count.toLocaleString("en-US");
+        favoritesMenuCount.classList.toggle("has-favorites", count > 0);
+        favoritesMenuCount.setAttribute(
+            "aria-label",
+            `${count} ${count === 1 ? "favorite game" : "favorite games"}`
+        );
+    }
+
+    function setActiveCategory(category) {
+        if (favoritesMenuButton) {
+            const isFav = category === "favorites";
+            favoritesMenuButton.classList.toggle("is-active", isFav);
+            if (isFav) {
+                favoritesMenuButton.setAttribute("aria-current", "page");
+            } else {
+                favoritesMenuButton.removeAttribute("aria-current");
+            }
+        }
+    }
+
+    syncFavoritesMenuCount();
+    subscribeFavorites(syncFavoritesMenuCount);
 
     function renderCommunityLinks() {
         if (!sideMenuLinks) return;
@@ -399,6 +429,8 @@ export function initNavigation(options = {}) {
     }
 
     function renderPlatforms(platformOrder, loadedGames) {
+        knownCatalogGames = Array.isArray(loadedGames) ? loadedGames : null;
+        syncFavoritesMenuCount();
         if (!platformList) return;
 
         platformList.replaceChildren();
@@ -569,5 +601,6 @@ export function initNavigation(options = {}) {
     return {
         renderPlatforms,
         closeMenu,
+        setActiveCategory,
     };
 }

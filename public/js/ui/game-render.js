@@ -17,6 +17,7 @@ import {
     getDeveloperGameCounts,
 } from "../lib/helpers.js";
 import { loadOptimizedCoverImage } from "../lib/cover-fallback.js";
+import { createFavoriteButton } from "../lib/favorites.js";
 import { createPlatformIcon } from "./platform-icons.js";
 import {
     isMultiGameApp,
@@ -1604,7 +1605,19 @@ function displayGameSummary(game, parentElement) {
     title.className = "game-summary-title";
     title.textContent = game.name;
 
-    headerTop.append(title, createGameShareControl(game));
+    const headActions = document.createElement("div");
+    headActions.className = "game-summary-actions";
+    if (game?.slug) {
+        headActions.appendChild(
+            createFavoriteButton(game, {
+                variant: "detail",
+                iconSize: 18,
+            })
+        );
+    }
+    headActions.appendChild(createGameShareControl(game));
+
+    headerTop.append(title, headActions);
     headerInfo.appendChild(headerTop);
 
     const gamePlatforms = collectGamePlatforms(game);

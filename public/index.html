@@ -66,6 +66,15 @@
                 root.setAttribute("data-theme", "dark");
             }
             try {
+                var savedLayout = localStorage.getItem("napl_home_layout_v1");
+                root.setAttribute(
+                    "data-home-layout",
+                    savedLayout === "grid" ? "grid" : "list"
+                );
+            } catch (e) {
+                root.setAttribute("data-home-layout", "list");
+            }
+            try {
                 var compatDismissed =
                     localStorage.getItem("napl_compat_banner_dismissed_v2") === "1";
                 var rateDismissed =
@@ -114,13 +123,13 @@
     <link rel="modulepreload" href="js/lib/catalog-schema.js">
     <link rel="modulepreload" href="js/lib/data.js">
 
-    <link rel="stylesheet" href="assets/css/main.css?v=16">
-    <link rel="stylesheet" href="assets/css/components.css?v=23">
+    <link rel="stylesheet" href="assets/css/main.css?v=17">
+    <link rel="stylesheet" href="assets/css/components.css?v=33">
     <link rel="stylesheet" href="assets/css/loading.css?v=7">
-    <link rel="stylesheet" href="assets/css/home.css?v=39">
-    <link rel="stylesheet" href="assets/css/game.css?v=36">
+    <link rel="stylesheet" href="assets/css/home.css?v=44">
+    <link rel="stylesheet" href="assets/css/game.css?v=37">
     <link rel="stylesheet" href="assets/css/compatibility.css?v=10">
-    <link rel="stylesheet" href="assets/css/skeleton.css?v=13">
+    <link rel="stylesheet" href="assets/css/skeleton.css?v=18">
     <!-- Google Tag Manager -->
     <script>
         (function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':
@@ -207,6 +216,23 @@
     </div>
 
     <div class="side-menu-body">
+        <button
+            id="favorites-menu-button"
+            type="button"
+            class="platform-button platform-button-favorites"
+            data-category="favorites"
+        >
+            <span class="platform-button-favorites-main">
+                <span class="platform-button-favorites-icon" aria-hidden="true">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/>
+                    </svg>
+                </span>
+                <span>Favorites</span>
+            </span>
+            <span id="favorites-menu-count" class="platform-sub-count">0</span>
+        </button>
+
         <a
             id="check-compatibility-link"
             href="./?page=compatibility"
@@ -707,7 +733,61 @@
         </div>
     </div>
 
-    <div id="status" role="status" aria-live="polite"></div>
+    <div id="favorites-view-banner" class="favorites-view-banner" hidden>
+        <div class="favorites-view-banner-main">
+            <span class="favorites-view-banner-icon" aria-hidden="true">
+                <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/>
+                </svg>
+            </span>
+            <span class="favorites-view-banner-title">Favorites</span>
+        </div>
+        <a href="./" class="favorites-view-banner-back">All Games</a>
+    </div>
+
+    <div class="home-list-bar">
+        <div id="status" role="status" aria-live="polite"></div>
+
+        <div
+            id="home-layout-toggle"
+            class="home-layout-toggle"
+            role="group"
+            aria-label="Catalog view layout"
+        >
+            <button
+                type="button"
+                class="home-layout-option active"
+                data-layout="list"
+                aria-pressed="true"
+                aria-label="List view"
+                title="List view"
+            >
+                <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <line x1="8" y1="6" x2="21" y2="6"/>
+                    <line x1="8" y1="12" x2="21" y2="12"/>
+                    <line x1="8" y1="18" x2="21" y2="18"/>
+                    <line x1="3" y1="6" x2="3.01" y2="6"/>
+                    <line x1="3" y1="12" x2="3.01" y2="12"/>
+                    <line x1="3" y1="18" x2="3.01" y2="18"/>
+                </svg>
+            </button>
+            <button
+                type="button"
+                class="home-layout-option"
+                data-layout="grid"
+                aria-pressed="false"
+                aria-label="Grid view"
+                title="Grid view"
+            >
+                <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <rect x="3" y="3" width="7" height="7" rx="1"/>
+                    <rect x="14" y="3" width="7" height="7" rx="1"/>
+                    <rect x="3" y="14" width="7" height="7" rx="1"/>
+                    <rect x="14" y="14" width="7" height="7" rx="1"/>
+                </svg>
+            </button>
+        </div>
+    </div>
     <div id="game-list" class="game-list">
         <div class="skeleton-card" aria-hidden="true">
             <div class="skeleton skeleton-cover"></div>
@@ -963,7 +1043,7 @@
     </svg>
 </button>
 
-<script type="module" src="js/home.js?v=6"></script>
+<script type="module" src="js/home.js?v=15"></script>
 
 
 </body>

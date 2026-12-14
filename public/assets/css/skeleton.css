@@ -76,7 +76,7 @@
   display: flex;
   align-items: center;
   gap: 14px;
-  padding: 12px 14px;
+  padding: 6px 14px 6px 6px;
   background: var(--surface-1);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-md);
@@ -86,10 +86,10 @@
 }
 
 .skeleton-cover {
-  flex: 0 0 68px;
-  width: 68px;
-  aspect-ratio: 3 / 4;
-  border-radius: var(--radius-sm);
+  flex: 0 0 86px;
+  width: 86px;
+  aspect-ratio: 130 / 183;
+  border-radius: calc(var(--radius-md) - 4px);
   border: 1px solid var(--border-subtle);
 }
 
@@ -99,6 +99,28 @@
   display: flex;
   flex-direction: column;
   gap: 8px;
+}
+
+html[data-home-layout="grid"] #game-list:not(.is-apps-mode) .skeleton-card {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0;
+  padding: 0;
+  overflow: hidden;
+}
+
+html[data-home-layout="grid"] #game-list:not(.is-apps-mode) .skeleton-cover {
+  flex: 0 0 auto;
+  width: 100%;
+  aspect-ratio: 130 / 183;
+  border-radius: 0;
+  border: 0;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+html[data-home-layout="grid"] #game-list:not(.is-apps-mode) .skeleton-content {
+  padding: 11px 12px 13px;
+  gap: 7px;
 }
 
 /* Game Detail Summary & Port Card Placeholders */
@@ -219,7 +241,10 @@
   opacity: 0;
 }
 
-.home-game-cover-container:not(.is-loaded):not(.cover-unavailable),
+.home-game-cover-container:not(.is-loaded):not(.cover-unavailable) {
+  aspect-ratio: 130 / 183;
+}
+
 .spotlight-cover-frame:not(.is-loaded):not(.cover-unavailable),
 .compat-game-cover-wrap:not(.is-loaded):not(.cover-unavailable) {
   aspect-ratio: 3 / 4;

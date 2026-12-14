@@ -5,10 +5,12 @@
 import { loadOptimizedCoverImage } from "../lib/cover-fallback.js";
 import {
     clearHeroViewTransitions,
+    extractGameGenres,
     isRenderableCoverUrl,
     normalizePlatformLabel,
     normalizeYearValue,
 } from "../lib/helpers.js";
+import { createFavoriteButton } from "../lib/favorites.js";
 import { createPlatformIcon } from "./platform-icons.js";
 
 export function getRepresentativePort(game) {
@@ -70,15 +72,154 @@ export function getGamePlatformLabel(game, port) {
     return `${platforms[0]} · ${platforms[1]} +${platforms.length - 2}`;
 }
 
+export function getShortPlatformLabel(platform) {
+    const raw = normalizePlatformLabel(platform);
+    if (!raw) return "";
+
+    const key = raw.toLowerCase();
+
+    if (/\bps5\b/.test(key) || key.includes("playstation 5")) return "PS5";
+    if (/\bps4\b/.test(key) || key.includes("playstation 4")) return "PS4";
+    if (/\bps3\b/.test(key) || key.includes("playstation 3")) return "PS3";
+    if (/\bps2\b/.test(key) || key.includes("playstation 2")) return "PS2";
+    if (key.includes("vita")) return "Vita";
+    if (key.includes("portable") || /\bpsp\b/.test(key)) return "PSP";
+    if (
+        /\bps1\b/.test(key) ||
+        /\bpsx\b/.test(key) ||
+        key.includes("playstation 1") ||
+        key === "playstation" ||
+        key === "sony playstation"
+    ) {
+        return "PS1";
+    }
+
+    if (key.includes("switch 2")) return "SW2";
+    if (key.includes("switch")) return "NSW";
+    if (key.includes("wii u") || key === "wiiu") return "Wii U";
+    if (/\bwii\b/.test(key)) return "Wii";
+    if (key.includes("gamecube") || key === "gc" || key === "gcn") return "GCN";
+    if (key.includes("nintendo 64") || /\bn64\b/.test(key)) return "N64";
+    if (
+        key.includes("super nintendo") ||
+        key.includes("super nes") ||
+        key.includes("super famicom") ||
+        /\bsnes\b/.test(key)
+    ) {
+        return "SNES";
+    }
+    if (
+        key.includes("nintendo entertainment system") ||
+        key === "famicom" ||
+        /\bnes\b/.test(key)
+    ) {
+        return "NES";
+    }
+    if (key.includes("3ds")) return "3DS";
+    if (key.includes("nintendo ds") || /\bnds\b/.test(key) || key === "ds") {
+        return "NDS";
+    }
+    if (
+        key.includes("game boy advance") ||
+        key.includes("gameboy advance") ||
+        /\bgba\b/.test(key)
+    ) {
+        return "GBA";
+    }
+    if (
+        key.includes("game boy color") ||
+        key.includes("gameboy color") ||
+        /\bgbc\b/.test(key)
+    ) {
+        return "GBC";
+    }
+    if (
+        key.includes("game boy") ||
+        key.includes("gameboy") ||
+        /\bgb\b/.test(key)
+    ) {
+        return "GB";
+    }
+    if (key.includes("virtual boy")) return "VB";
+
+    if (key.includes("dreamcast")) return "DC";
+    if (key.includes("saturn")) return "SAT";
+    if (key.includes("genesis")) return "GEN";
+    if (key.includes("mega drive") || key.includes("megadrive")) return "MD";
+    if (key.includes("master system")) return "SMS";
+    if (key.includes("game gear")) return "GG";
+    if (key.includes("sega cd") || key.includes("mega-cd") || key.includes("mega cd")) {
+        return "SCD";
+    }
+    if (key.includes("32x")) return "32X";
+
+    if (key.includes("series x") || key.includes("series s")) return "XSX";
+    if (key.includes("xbox one")) return "XONE";
+    if (key.includes("xbox 360") || key.includes("360")) return "X360";
+    if (key.includes("xbox")) return "Xbox";
+
+    if (key === "ms-dos" || key === "msdos" || key === "dos" || key.includes("ms-dos")) {
+        return "DOS";
+    }
+    if (
+        key === "pc" ||
+        key.startsWith("pc ") ||
+        key.startsWith("pc(") ||
+        key.includes("windows")
+    ) {
+        return "PC";
+    }
+    if (key.includes("linux")) return "Linux";
+    if (key.includes("macos") || key === "mac" || key.startsWith("mac ")) {
+        return "Mac";
+    }
+
+    if (key.includes("android")) return "AND";
+    if (key === "ios" || key.startsWith("ios ") || key.includes("iphone") || key.includes("ipad")) {
+        return "iOS";
+    }
+    if (key.includes("shield") || key.includes("nvidia")) return "Shield";
+    if (key.includes("j2me") || key === "java" || key.startsWith("java ")) {
+        return "J2ME";
+    }
+
+    if (key.includes("arcade")) return "ARC";
+    if (key.includes("neo geo") || key.includes("neogeo")) return "NG";
+    if (key.includes("turbografx") || key.includes("pc engine")) return "PCE";
+    if (key.includes("commodore 64") || key === "c64") return "C64";
+    if (key.includes("amiga")) return "Amiga";
+    if (key.includes("zx spectrum")) return "ZX";
+    if (key.includes("atari 2600")) return "2600";
+    if (key.includes("atari 7800")) return "7800";
+    if (key.includes("jaguar")) return "JAG";
+    if (key.includes("lynx")) return "Lynx";
+    if (key.includes("atari st")) return "ST";
+    if (key.includes("3do")) return "3DO";
+    if (key.includes("cd-i") || key === "cdi") return "CD-i";
+    if (key.includes("msx")) return "MSX";
+    if (key.includes("pico-8") || key === "pico8") return "PICO-8";
+    if (key.includes("flash")) return "Flash";
+    if (key.includes("browser") || key === "web") return "Web";
+
+    const clean = raw.replace(/\s*\([^)]*\)\s*/g, " ").trim();
+    return clean.length <= 6 ? clean : clean.slice(0, 6);
+}
+
 export function createHomeGameCard(game, port, options = {}) {
-    const element = document.createElement("a");
+    const element = document.createElement("article");
     element.className = "home-game";
+    if (game?.slug) {
+        element.dataset.gameSlug = game.slug;
+    }
+
+    const link = document.createElement("a");
+    link.className = "home-game-link";
     const gameUrl = new URL("./", window.location.href);
     gameUrl.searchParams.set("game", game.slug);
     if (options.returnUrl && options.returnUrl !== "./") {
         gameUrl.searchParams.set("return", options.returnUrl);
     }
-    element.href = gameUrl.href;
+    link.href = gameUrl.href;
 
     const coverContainer = document.createElement("div");
     coverContainer.className = "home-game-cover-container";
@@ -93,7 +234,16 @@ export function createHomeGameCard(game, port, options = {}) {
         cover.fetchPriority = options.loading === "eager" ? "high" : "low";
         cover.decoding = "async";
         cover.referrerPolicy = "no-referrer";
+        const GRID_COVER_TARGET_RATIO = 130 / 183;
         const markLoaded = () => {
+            const imgRatio =
+                cover.naturalWidth > 0 && cover.naturalHeight > 0
+                    ? cover.naturalWidth / cover.naturalHeight
+                    : 0;
+            const isWiderThanFrame = imgRatio > GRID_COVER_TARGET_RATIO * 1.02;
+
+            coverContainer.classList.toggle("is-cover-contain", isWiderThanFrame);
+            coverContainer.classList.toggle("is-cover-crop", !isWiderThanFrame);
             coverContainer.classList.add("is-loaded");
         };
         cover.addEventListener("load", markLoaded, { once: true });
@@ -102,9 +252,13 @@ export function createHomeGameCard(game, port, options = {}) {
 
         loadOptimizedCoverImage(cover, coverUrl, () => {
             cover.remove();
-            coverContainer.classList.remove("is-loaded");
+            coverContainer.classList.remove(
+                "is-loaded",
+                "is-cover-contain",
+                "is-cover-crop"
+            );
             coverContainer.classList.add("cover-unavailable");
-        }, 180);
+        }, 320);
 
         if (cover.complete && cover.naturalWidth > 0) {
             markLoaded();
@@ -149,6 +303,7 @@ export function createHomeGameCard(game, port, options = {}) {
 
             const emblem = document.createElement("span");
             emblem.className = "home-game-platform-emblem";
+            emblem.title = platformLabel;
             emblem.setAttribute("aria-hidden", "true");
             emblem.appendChild(
                 createPlatformIcon(primaryPlatform || platformLabel)
@@ -158,7 +313,13 @@ export function createHomeGameCard(game, port, options = {}) {
             platformText.className = "home-game-platform-name";
             platformText.textContent = platformLabel;
 
-            platformBadge.append(emblem, platformText);
+            const platformShort = document.createElement("span");
+            platformShort.className = "home-game-platform-short";
+            platformShort.textContent =
+                getShortPlatformLabel(primaryPlatform || platformLabel) ||
+                platformLabel;
+
+            platformBadge.append(emblem, platformText, platformShort);
             metaRow.appendChild(platformBadge);
         }
 
@@ -180,6 +341,18 @@ export function createHomeGameCard(game, port, options = {}) {
         content.appendChild(metaRow);
     }
 
+    const genres = extractGameGenres(game?.genre);
+    const genreLabel =
+        genres.length > 0
+            ? genres.slice(0, 3).join(", ")
+            : String(game?.genre || "").trim();
+    if (genreLabel) {
+        const genreEl = document.createElement("span");
+        genreEl.className = "home-game-genre";
+        genreEl.textContent = genreLabel;
+        content.appendChild(genreEl);
+    }
+
     if (options.showPort !== false) {
         const portName = document.createElement("span");
         portName.className = "home-game-port";
@@ -187,7 +360,16 @@ export function createHomeGameCard(game, port, options = {}) {
         content.appendChild(portName);
     }
 
-    element.append(coverContainer, content);
+    link.append(coverContainer, content);
+    element.appendChild(link);
+
+    if (options.showFavorite !== false && game?.slug) {
+        const favoriteButton = createFavoriteButton(game, {
+            variant: "card",
+            iconSize: 17,
+        });
+        element.appendChild(favoriteButton);
+    }
 
     const reducedMotionQuery = window.matchMedia?.(
         "(prefers-reduced-motion: reduce)"
@@ -208,7 +390,7 @@ export function createHomeGameCard(game, port, options = {}) {
         element.style.removeProperty("--spot-y");
     });
 
-    element.addEventListener("click", (event) => {
+    link.addEventListener("click", (event) => {
         if (
             event.button !== 0 ||
             event.metaKey ||

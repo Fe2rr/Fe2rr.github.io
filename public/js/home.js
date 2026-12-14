@@ -221,6 +221,11 @@ const categoryController = createCategoryController(state, {
             updateHistoryUrl("./?category=dual-screen");
             return;
         }
+        if (state.selectedCategory === "favorites") {
+            openCategory("favorites");
+            updateHistoryUrl("./?category=favorites");
+            return;
+        }
         openCategory("all-games");
         updateHistoryUrl("./");
     },
@@ -253,6 +258,7 @@ function openCategory(category, defaultSort = "added") {
     categoryController.showCategoryView();
     if (gameList) gameList.hidden = false;
     categoryController.displayFilteredGames();
+    navController.setActiveCategory?.(category);
     state.homeInitializedOnce = true;
 }
 
@@ -267,6 +273,7 @@ function openPlatform(platform) {
     categoryController.showCategoryView();
     if (gameList) gameList.hidden = false;
     categoryController.displayFilteredGames();
+    navController.setActiveCategory?.("all-games");
     state.homeInitializedOnce = true;
 }
 
@@ -359,7 +366,9 @@ function showHomeRoute(params = new URLSearchParams(), { restoreScroll = false }
 
                 state.currentView = "category";
                 state.selectedCategory =
-                    category === "dual-screen" ? "dual-screen" : "all-games";
+                    category === "dual-screen" || category === "favorites"
+                        ? category
+                        : "all-games";
                 state.selectedPlatform = platform.trim();
                 state.selectedGenre = genre.trim();
                 state.selectedYear = year.trim();
@@ -376,6 +385,7 @@ function showHomeRoute(params = new URLSearchParams(), { restoreScroll = false }
                 categoryController.showCategoryView();
                 if (gameList) gameList.hidden = false;
                 categoryController.displayFilteredGames();
+                navController.setActiveCategory?.(state.selectedCategory);
                 state.homeInitializedOnce = true;
             }
         }

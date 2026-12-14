@@ -32,6 +32,33 @@ import {
     sortMultiGameApps,
     createGamesUsingAppSection,
 } from "./multi-game-apps.js";
+import {
+    isFavoriteGame,
+    subscribeFavorites,
+} from "../lib/favorites.js";
+
+const HOME_LAYOUT_STORAGE_KEY = "napl_home_layout_v1";
+
+function readStoredHomeLayout() {
+    try {
+        return localStorage.getItem(HOME_LAYOUT_STORAGE_KEY) === "grid"
+            ? "grid"
+            : "list";
+    } catch {
+        return "list";
+    }
+}
+
+function writeStoredHomeLayout(layout) {
+    try {
+        localStorage.setItem(
+            HOME_LAYOUT_STORAGE_KEY,
+            layout === "grid" ? "grid" : "list"
+        );
+    } catch {
+        // Ignore storage write errors
+    }
+}
 
 export function createCategoryController(state, options = {}) {
     const {
@@ -81,16 +108,138 @@ export function createCategoryController(state, options = {}) {
     const categorySearchInput = document.getElementById("category-search");
     const categorySortOptions = document.querySelectorAll(".category-sort-option");
     const categorySortDirection = document.getElementById("category-sort-direction");
+    const homeLayoutToggle = document.getElementById("home-layout-toggle");
+    const homeLayoutOptions = document.querySelectorAll(".home-layout-option[data-layout]");
+    const favoritesViewBanner = document.getElementById("favorites-view-banner");
     const popularPeriodRow = document.getElementById("popular-period-row");
     const popularTabs = document.querySelectorAll(".popular-tab");
     const showMoreContainer = document.getElementById("show-more-container");
     const showMoreButton = document.getElementById("show-more-button");
 
-    const PAGE_SIZE = 10;
-    let visibleLimit = PAGE_SIZE;
+    const LIST_PAGE_SIZE = 10;
+    const GRID_PAGE_SIZE = 18;
+    let homeLayout = readStoredHomeLayout();
+    let visibleLimit = homeLayout === "grid" ? GRID_PAGE_SIZE : LIST_PAGE_SIZE;
     let currentList = [];
     let currentMode = "games";
     let renderedCount = 0;
+    let renderedCards = [];
+    let activeMasonryColumnCount = 0;
+
+    function getMasonryColumnCount() {
+        return (window.innerWidth || 1200) >= 900 ? 6 : 3;
+    }
+
+    function pickShortestMasonryColumn(columns) {
+        let shortest = columns[0];
+        let minHeight = shortest ? shortest.offsetHeight : Infinity;
+        for (let i = 1; i < columns.length; i++) {
+            const h = columns[i].offsetHeight;
+            if (h < minHeight) {
+                minHeight = h;
+                shortest = columns[i];
+            }
+        }
+        return shortest;
+    }
+
+    function syncMasonryGrid(enable, { forceRebuild = false } = {}) {
+        if (!gameList) return;
+        const shouldUseMasonry = Boolean(enable && renderedCards.length > 0);
+
+        if (!shouldUseMasonry) {
+            const wasMasonry = gameList.classList.contains("is-masonry-grid");
+            gameList.classList.remove("is-masonry-grid");
+            activeMasonryColumnCount = 0;
+            if (wasMasonry && renderedCards.length > 0) {
+                const fragment = document.createDocumentFragment();
+                for (const card of renderedCards) {
+                    fragment.appendChild(card);
+                }
+                gameList.replaceChildren(fragment);
+            }
+            return;
+        }
+
+        const colCount = getMasonryColumnCount();
+        const alreadyBuilt =
+            gameList.classList.contains("is-masonry-grid") &&
+            activeMasonryColumnCount === colCount &&
+            gameList.children.length === colCount &&
+            !forceRebuild;
+
+        if (alreadyBuilt) return;
+
+        gameList.classList.add("is-masonry-grid");
+        activeMasonryColumnCount = colCount;
+
+        const columns = [];
+        const fragment = document.createDocumentFragment();
+        for (let i = 0; i < colCount; i++) {
+            const col = document.createElement("div");
+            col.className = "masonry-column";
+            columns.push(col);
+            fragment.appendChild(col);
+        }
+        gameList.replaceChildren(fragment);
+
+        for (let i = 0; i < renderedCards.length; i++) {
+            const targetCol =
+                i < colCount
+                    ? columns[i]
+                    : pickShortestMasonryColumn(columns);
+            targetCol.appendChild(renderedCards[i]);
+        }
+    }
+
+    function getPageSize() {
+        return currentMode === "games" && homeLayout === "grid"
+            ? GRID_PAGE_SIZE
+            : LIST_PAGE_SIZE;
+    }
+
+    function syncHomeLayoutUI(isAppsMode = currentMode === "apps") {
+        const useGrid = homeLayout === "grid" && !isAppsMode;
+        document.documentElement.setAttribute("data-home-layout", homeLayout);
+
+        if (gameList) {
+            gameList.classList.toggle("is-grid-layout", useGrid);
+            gameList.classList.toggle("is-apps-mode", Boolean(isAppsMode));
+        }
+
+        if (homeLayoutToggle) {
+            homeLayoutToggle.hidden = Boolean(isAppsMode);
+        }
+
+        homeLayoutOptions.forEach((button) => {
+            const isSelected = button.dataset.layout === homeLayout;
+            button.classList.toggle("active", isSelected);
+            button.setAttribute("aria-pressed", String(isSelected));
+        });
+
+        syncMasonryGrid(useGrid && currentMode === "games");
+    }
+
+    function setHomeLayout(nextLayout, { persist = true } = {}) {
+        const normalized = nextLayout === "grid" ? "grid" : "list";
+        if (homeLayout === normalized) {
+            syncHomeLayoutUI();
+            return;
+        }
+        homeLayout = normalized;
+        if (persist) {
+            writeStoredHomeLayout(homeLayout);
+        }
+        syncHomeLayoutUI();
+
+        if (currentMode === "games" && currentList.length > 0) {
+            const minBatch = getPageSize();
+            if (visibleLimit < minBatch) {
+                visibleLimit = minBatch;
+                appendNextBatch();
+            }
+        }
+    }
     let catalogPlatformOrder = [];
     let catalogGames = [];
     let multiGameDevKeys = new Set();
@@ -178,6 +327,10 @@ export function createCategoryController(state, options = {}) {
         } = {}
     ) {
         if (category === "dual-screen" && !isDualScreen(game)) {
+            return false;
+        }
+
+        if (category === "favorites" && !isFavoriteGame(game)) {
             return false;
         }
 
@@ -703,6 +856,12 @@ export function createCategoryController(state, options = {}) {
 
         const isMultiGameAppsView =
             state.selectedCategory === "multi-game-apps" && !hasAnyFilter;
+        const isFavoritesView = state.selectedCategory === "favorites";
+
+        if (favoritesViewBanner) {
+            favoritesViewBanner.hidden = !isFavoritesView;
+        }
+        syncHomeLayoutUI(isMultiGameAppsView);
 
         if (categoryFiltersAccordion) {
             categoryFiltersAccordion.hidden = isMultiGameAppsView;
@@ -979,7 +1138,14 @@ export function createCategoryController(state, options = {}) {
         if (!statusElement) return;
         const total = currentList.length;
         const shown = Math.min(renderedCount, total);
-        const noun = currentMode === "apps" ? "Multi-game App" : "game";
+        const isFavoritesView =
+            currentMode === "games" && state.selectedCategory === "favorites";
+        const noun =
+            currentMode === "apps"
+                ? "Multi-game App"
+                : isFavoritesView
+                ? "favorite"
+                : "game";
         const plural = total !== 1 ? "s" : "";
 
         if (total === 0) {
@@ -1009,8 +1175,9 @@ export function createCategoryController(state, options = {}) {
             return;
         }
 
-        const fragment = document.createDocumentFragment();
         const returnUrl = currentMode === "games" ? buildActiveReturnUrl() : "";
+        const useMasonry = currentMode === "games" && homeLayout === "grid";
+        const newCards = [];
 
         for (let i = renderedCount; i < targetCount; i++) {
             const item = currentList[i];
@@ -1026,10 +1193,40 @@ export function createCategoryController(state, options = {}) {
                 () => card.classList.remove("is-entering"),
                 { once: true }
             );
-            fragment.appendChild(card);
+            newCards.push(card);
+            if (currentMode === "games") {
+                renderedCards.push(card);
+            }
         }
 
-        gameList.appendChild(fragment);
+        if (useMasonry) {
+            const colCount = getMasonryColumnCount();
+            const needsInitialColumns =
+                !gameList.classList.contains("is-masonry-grid") ||
+                activeMasonryColumnCount !== colCount ||
+                gameList.children.length !== colCount;
+
+            if (needsInitialColumns) {
+                syncMasonryGrid(true, { forceRebuild: true });
+            } else {
+                const columns = Array.from(gameList.children);
+                for (let i = 0; i < newCards.length; i++) {
+                    const globalIdx = renderedCount + i;
+                    const targetCol =
+                        globalIdx < colCount
+                            ? columns[globalIdx]
+                            : pickShortestMasonryColumn(columns);
+                    targetCol.appendChild(newCards[i]);
+                }
+            }
+        } else {
+            const fragment = document.createDocumentFragment();
+            for (const card of newCards) {
+                fragment.appendChild(card);
+            }
+            gameList.appendChild(fragment);
+        }
+
         renderedCount = targetCount;
         updatePaginationUI();
     }
@@ -1037,16 +1234,49 @@ export function createCategoryController(state, options = {}) {
     function displayGames(list) {
         if (!gameList || !statusElement) return;
         gameList.hidden = false;
+        gameList.classList.remove("is-masonry-grid");
         gameList.replaceChildren();
 
         currentMode = "games";
+        renderedCards = [];
+        activeMasonryColumnCount = 0;
+        syncHomeLayoutUI(false);
         currentList = Array.isArray(list) ? list : [];
         renderedCount = 0;
 
         if (currentList.length === 0) {
             const message = document.createElement("div");
             message.className = "no-results";
-            message.textContent = "No games found.";
+            const hasActiveSearchOrFilter = Boolean(
+                String(categorySearchInput?.value || "").trim() ||
+                    state.selectedPlatform ||
+                    state.selectedGenre ||
+                    state.selectedYear ||
+                    state.selectedDeveloper
+            );
+
+            if (
+                state.selectedCategory === "favorites" &&
+                !hasActiveSearchOrFilter
+            ) {
+                const text = document.createElement("p");
+                text.className = "no-results-text";
+                text.textContent =
+                    "No favorite games yet. Tap the heart on any game to save it here.";
+
+                const browseLink = document.createElement("a");
+                browseLink.className = "no-results-action";
+                browseLink.href = "./";
+                browseLink.textContent = "Browse all games";
+
+                message.append(text, browseLink);
+            } else {
+                message.textContent =
+                    state.selectedCategory === "favorites"
+                        ? "No favorite games match your filters."
+                        : "No games found.";
+            }
+
             gameList.appendChild(message);
             updatePaginationUI();
             return;
@@ -1058,9 +1288,13 @@ export function createCategoryController(state, options = {}) {
     function displayMultiGameApps(list) {
         if (!gameList || !statusElement) return;
         gameList.hidden = false;
+        gameList.classList.remove("is-masonry-grid");
         gameList.replaceChildren();
 
         currentMode = "apps";
+        renderedCards = [];
+        activeMasonryColumnCount = 0;
+        syncHomeLayoutUI(true);
         currentList = Array.isArray(list) ? list : [];
         renderedCount = 0;
 
@@ -1085,7 +1319,11 @@ export function createCategoryController(state, options = {}) {
     }
 
     function displayFilteredGames() {
-        visibleLimit = PAGE_SIZE;
+        visibleLimit =
+            homeLayout === "grid" &&
+            state.selectedCategory !== "multi-game-apps"
+                ? GRID_PAGE_SIZE
+                : LIST_PAGE_SIZE;
         syncFilterControls();
         onViewStateChange?.();
         const rawQuery = String(categorySearchInput?.value || "").trim();
@@ -1263,13 +1501,46 @@ export function createCategoryController(state, options = {}) {
         displayFilteredGames();
     });
 
+    homeLayoutOptions.forEach((button) => {
+        button.addEventListener("click", () => {
+            setHomeLayout(button.dataset.layout);
+        });
+    });
+
+    window.addEventListener("storage", (event) => {
+        if (event.key !== HOME_LAYOUT_STORAGE_KEY) return;
+        setHomeLayout(readStoredHomeLayout(), { persist: false });
+    });
+
+    window.addEventListener(
+        "resize",
+        () => {
+            if (currentMode === "games" && homeLayout === "grid") {
+                syncMasonryGrid(true);
+            }
+        },
+        { passive: true }
+    );
+
+    subscribeFavorites(() => {
+        if (state.selectedCategory === "favorites" && state.activePage === "home") {
+            const previousLimit = visibleLimit;
+            displayFilteredGames();
+            if (previousLimit > visibleLimit && currentList.length > visibleLimit) {
+                visibleLimit = Math.min(previousLimit, currentList.length);
+                appendNextBatch();
+            }
+        }
+    });
+
     showMoreButton?.addEventListener("click", () => {
-        visibleLimit += PAGE_SIZE;
+        visibleLimit += getPageSize();
         appendNextBatch();
     });
 
     updateCategorySortDirection();
     syncSortControls();
+    syncHomeLayoutUI();
 
     return {
         populateFilterOptions,
@@ -1277,5 +1548,6 @@ export function createCategoryController(state, options = {}) {
         resetCategoryControls,
         displayFilteredGames,
         setFiltersOpen,
+        setHomeLayout,
     };
 }
