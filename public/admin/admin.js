@@ -909,10 +909,26 @@ function syncPortsPendingReportsUi() {
   });
 }
 
+const SYNC_ALERT_EXEMPT_PORT_IDS = new Set([
+  "metroid-prime-github-repo-down-1",
+  "metroid-prime-2-echoes-github-repo-down-1",
+  "the-dishwasher-dead-samurai-free-github-1",
+  "sonic-1-forever-free-github-1",
+]);
+const SYNC_ALERT_EXEMPT_GAME_SLUGS = new Set([
+  "metroid-prime-gamecube-1",
+  "metroid-prime-2-echoes-gamecube-1",
+  "the-dishwasher-dead-samurai-xbox-360-1",
+  "sonic-1-forever-others-1",
+]);
+
 function buildAlertContext() {
   const syncErrorsByPortId = new Map();
   const syncErrorsBySlug = new Map();
   for (const entry of state?.lastSync?.ports || []) {
+    const exemptPort = entry?.portId && SYNC_ALERT_EXEMPT_PORT_IDS.has(entry.portId);
+    const exemptGame = entry?.gameSlug && SYNC_ALERT_EXEMPT_GAME_SLUGS.has(entry.gameSlug);
+    if (exemptPort || exemptGame) continue;
     if (entry?.status === "error" || entry?.status === "down") {
       if (entry.portId) syncErrorsByPortId.set(entry.portId, entry.message || "Error en la última sincronización");
       if (entry.gameSlug) syncErrorsBySlug.set(entry.gameSlug, entry.message || "Error en la última sincronización");
