@@ -26,6 +26,7 @@ import {
     createHomeGameCard,
     getRepresentativePort,
 } from "./game-card.js";
+import { createPlatformIcon } from "./platform-icons.js";
 import {
     isDualScreen,
     getMultiGameApps,
@@ -733,7 +734,22 @@ export function createCategoryController(state, options = {}) {
 
             const valueEl = filterValueElements[key];
             if (valueEl) {
-                valueEl.textContent = displayValue || config.defaultLabel;
+                if (key === "platform" && displayValue) {
+                    const iconWrap = document.createElement("span");
+                    iconWrap.className = "category-filter-value-icon";
+                    iconWrap.setAttribute("aria-hidden", "true");
+                    iconWrap.appendChild(createPlatformIcon(displayValue));
+
+                    const textSpan = document.createElement("span");
+                    textSpan.className = "category-filter-value-text";
+                    textSpan.textContent = displayValue;
+
+                    valueEl.classList.add("has-icon");
+                    valueEl.replaceChildren(iconWrap, textSpan);
+                } else {
+                    valueEl.classList.remove("has-icon");
+                    valueEl.textContent = displayValue || config.defaultLabel;
+                }
             }
         }
 
@@ -832,7 +848,20 @@ export function createCategoryController(state, options = {}) {
             countSpan.className = "filter-grid-option-count";
             countSpan.textContent = String(opt.count);
 
-            btn.append(labelSpan, countSpan);
+            if (activePickerKey === "platform") {
+                const mainSpan = document.createElement("span");
+                mainSpan.className = "filter-grid-option-main";
+
+                const iconSpan = document.createElement("span");
+                iconSpan.className = "filter-grid-option-icon";
+                iconSpan.setAttribute("aria-hidden", "true");
+                iconSpan.appendChild(createPlatformIcon(opt.label));
+
+                mainSpan.append(iconSpan, labelSpan);
+                btn.append(mainSpan, countSpan);
+            } else {
+                btn.append(labelSpan, countSpan);
+            }
             btn.addEventListener("click", () => {
                 applyFilterSelection(
                     activePickerKey,

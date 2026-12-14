@@ -74,6 +74,35 @@ export function resolvePlatformIconKey(platform) {
     }
     if (key.includes("xbox")) return "xbox";
     if (key.includes("shield") || key.includes("nvidia")) return "shield";
+    if (
+        key === "dos" ||
+        key === "msdos" ||
+        key === "ms-dos" ||
+        key.includes("ms-dos")
+    ) {
+        return "dos";
+    }
+    if (
+        key === "pc" ||
+        key === "desktop" ||
+        key.startsWith("pc ") ||
+        key.startsWith("pc (") ||
+        key.includes("windows") ||
+        key.includes("linux") ||
+        key === "mac" ||
+        key.startsWith("mac ") ||
+        key.includes("macos")
+    ) {
+        return "pc";
+    }
+    if (
+        key === "java" ||
+        key === "mobile" ||
+        key.startsWith("java ") ||
+        key.includes("j2me")
+    ) {
+        return "java";
+    }
 
     return "generic";
 }
@@ -346,6 +375,75 @@ function appendIconShapes(svg, iconKey) {
                     "fill-rule": "evenodd",
                     fill: "currentColor",
                     d: "M6.75 7.45a.85.85 0 0 1 1.16.32l1.05 1.83a7.2 7.2 0 0 1 6.08 0l1.05-1.83a.85.85 0 1 1 1.48.84l-.97 1.7A6.95 6.95 0 0 1 19 15.6v.65a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1v-.65a6.95 6.95 0 0 1 2.4-5.29l-.97-1.7a.85.85 0 0 1 .32-1.16ZM9.35 12.6a1.05 1.05 0 1 0 0 2.1 1.05 1.05 0 0 0 0-2.1Zm5.3 0a1.05 1.05 0 1 0 0 2.1 1.05 1.05 0 0 0 0-2.1Z",
+                })
+            );
+            break;
+        }
+        case "pc": {
+            // Crisp desktop monitor silhouette for PC / Desktop
+            svg.append(
+                createSvgNode("rect", {
+                    x: "2.5",
+                    y: "3.5",
+                    width: "19",
+                    height: "13",
+                    rx: "2",
+                    fill: "none",
+                    stroke: "currentColor",
+                    "stroke-width": "2.1",
+                }),
+                createSvgNode("path", {
+                    fill: "none",
+                    stroke: "currentColor",
+                    "stroke-width": "2.1",
+                    "stroke-linecap": "round",
+                    d: "M8.5 20.5h7M12 16.5v4",
+                })
+            );
+            break;
+        }
+        case "dos": {
+            // Crisp retro command prompt window for MS-DOS
+            svg.append(
+                createSvgNode("rect", {
+                    x: "3",
+                    y: "4",
+                    width: "18",
+                    height: "16",
+                    rx: "2",
+                    fill: "none",
+                    stroke: "currentColor",
+                    "stroke-width": "2.1",
+                }),
+                createSvgNode("path", {
+                    fill: "none",
+                    stroke: "currentColor",
+                    "stroke-width": "2.1",
+                    "stroke-linecap": "round",
+                    "stroke-linejoin": "round",
+                    d: "m7.5 9.5 3 2.8-3 2.8M13 15.1h3.8",
+                })
+            );
+            break;
+        }
+        case "java": {
+            // Clean handheld phone silhouette for Java / J2ME / Mobile
+            svg.append(
+                createSvgNode("rect", {
+                    x: "5.5",
+                    y: "2.5",
+                    width: "13",
+                    height: "19",
+                    rx: "2.4",
+                    fill: "none",
+                    stroke: "currentColor",
+                    "stroke-width": "2.1",
+                }),
+                createSvgNode("circle", {
+                    cx: "12",
+                    cy: "17.7",
+                    r: "1.1",
+                    fill: "currentColor",
                 })
             );
             break;

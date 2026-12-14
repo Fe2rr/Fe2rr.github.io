@@ -11,8 +11,20 @@ import {
 } from "../lib/helpers.js";
 import { SIDE_MENU_LINKS } from "../lib/config.js";
 import { getFavoriteCount, subscribeFavorites } from "../lib/favorites.js";
+import { createPlatformIcon } from "./platform-icons.js";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
+
+function createPlatformGroupIcon(group) {
+    const key = normalizeText(group);
+    if (key === "desktop") return createPlatformIcon("desktop");
+    if (key === "mobile") return createPlatformIcon("mobile");
+    if (key === "nintendo") return createPlatformIcon("switch");
+    if (key === "sega") return createPlatformIcon("dreamcast");
+    if (key === "sony") return createPlatformIcon("playstation");
+    if (key === "xbox") return createPlatformIcon("xbox");
+    return createPlatformIcon("generic");
+}
 
 function createCommunityIcon(iconKey) {
     const svg = document.createElementNS(SVG_NS, "svg");
@@ -255,6 +267,11 @@ export function initNavigation(options = {}) {
 
     let openGroups = new Set();
     let knownCatalogGames = null;
+    let activeNavState = {
+        category: "all-games",
+        platform: "",
+        page: "home",
+    };
 
     function syncFavoritesMenuCount() {
         if (!favoritesMenuCount) return;
@@ -267,16 +284,59 @@ export function initNavigation(options = {}) {
         );
     }
 
-    function setActiveCategory(category) {
-        if (favoritesMenuButton) {
-            const isFav = category === "favorites";
-            favoritesMenuButton.classList.toggle("is-active", isFav);
-            if (isFav) {
-                favoritesMenuButton.setAttribute("aria-current", "page");
+    function applyActiveNavState() {
+        const { category, platform, page } = activeNavState;
+        const activePlatformKey = normalizeText(platform);
+        const isHome = page === "home";
+
+        const toggleActive = (el, isActive) => {
+            if (!el) return;
+            el.classList.toggle("is-active", isActive);
+            if (isActive) {
+                el.setAttribute("aria-current", "page");
             } else {
-                favoritesMenuButton.removeAttribute("aria-current");
+                el.removeAttribute("aria-current");
             }
+        };
+
+        toggleActive(favoritesMenuButton, isHome && category === "favorites");
+        toggleActive(checkCompatibilityLink, page === "compatibility");
+        toggleActive(
+            allGamesButton,
+            isHome && category === "all-games" && !activePlatformKey
+        );
+
+        document
+            .querySelectorAll("#side-menu [data-category]:not(#favorites-menu-button)")
+            .forEach((btn) => {
+                const btnCategory = btn.dataset.category || "";
+                toggleActive(
+                    btn,
+                    isHome && btnCategory === category && !activePlatformKey
+                );
+            });
+
+        if (platformList) {
+            platformList
+                .querySelectorAll(".platform-sub-button[data-platform-key]")
+                .forEach((btn) => {
+                    toggleActive(
+                        btn,
+                        isHome &&
+                            Boolean(activePlatformKey) &&
+                            btn.dataset.platformKey === activePlatformKey
+                    );
+                });
         }
+    }
+
+    function setActiveCategory(category, { platform = "", page = "home" } = {}) {
+        activeNavState = {
+            category: category || "all-games",
+            platform: platform || "",
+            page: page || "home",
+        };
+        applyActiveNavState();
     }
 
     syncFavoritesMenuCount();
@@ -294,6 +354,7 @@ export function initNavigation(options = {}) {
         sideMenuLinks.hidden = false;
 
         const heading = document.createElement("h2");
+        heading.className = "side-menu-section-title";
         heading.textContent = "Community & Links";
 
         const list = document.createElement("div");
@@ -402,12 +463,22 @@ export function initNavigation(options = {}) {
         const button = document.createElement("button");
         button.type = "button";
         button.className = "platform-button platform-sub-button";
+        button.dataset.platformKey = normalizeText(label);
+
+        const mainSpan = document.createElement("span");
+        mainSpan.className = "platform-sub-main";
+
+        const iconSpan = document.createElement("span");
+        iconSpan.className = "platform-sub-icon";
+        iconSpan.setAttribute("aria-hidden", "true");
+        iconSpan.appendChild(createPlatformIcon(label));
 
         const labelSpan = document.createElement("span");
         labelSpan.className = "platform-sub-label";
         labelSpan.textContent = label;
 
-        button.appendChild(labelSpan);
+        mainSpan.append(iconSpan, labelSpan);
+        button.appendChild(mainSpan);
 
         if (typeof portCount === "number" && portCount >= 0) {
             const countSpan = document.createElement("span");
@@ -502,9 +573,34 @@ export function initNavigation(options = {}) {
             toggle.setAttribute("aria-expanded", String(isOpen));
             toggle.setAttribute("aria-controls", panelId);
 
+            const groupPortTotal = entries.reduce(
+                (sum, platform) => sum + (portCounts.get(normalizeText(platform)) ?? 0),
+                0
+            );
+
+            const groupMainSpan = document.createElement("span");
+            groupMainSpan.className = "platform-group-main";
+
+            const groupIconSpan = document.createElement("span");
+            groupIconSpan.className = "side-menu-item-icon platform-group-icon";
+            groupIconSpan.setAttribute("aria-hidden", "true");
+            groupIconSpan.appendChild(createPlatformGroupIcon(group));
+
             const labelSpan = document.createElement("span");
             labelSpan.className = "platform-group-label";
             labelSpan.textContent = group;
+
+            groupMainSpan.append(groupIconSpan, labelSpan);
+
+            const metaSpan = document.createElement("span");
+            metaSpan.className = "platform-group-meta";
+
+            if (groupPortTotal > 0) {
+                const totalSpan = document.createElement("span");
+                totalSpan.className = "platform-group-count";
+                totalSpan.textContent = groupPortTotal.toLocaleString("en-US");
+                metaSpan.appendChild(totalSpan);
+            }
 
             const arrowSpan = document.createElement("span");
             arrowSpan.className = "platform-group-arrow";
@@ -512,7 +608,8 @@ export function initNavigation(options = {}) {
             arrowSpan.innerHTML =
                 '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>';
 
-            toggle.append(labelSpan, arrowSpan);
+            metaSpan.appendChild(arrowSpan);
+            toggle.append(groupMainSpan, metaSpan);
 
             const panel = document.createElement("div");
             panel.id = panelId;
@@ -545,6 +642,7 @@ export function initNavigation(options = {}) {
         }
 
         platformList.appendChild(fragment);
+        applyActiveNavState();
     }
 
     menuButton?.addEventListener("click", () => {

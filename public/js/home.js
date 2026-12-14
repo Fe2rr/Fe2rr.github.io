@@ -9,12 +9,12 @@ import {
     syncFavoriteNotificationsWithCatalog,
 } from "./lib/favorite-notifications.js";
 import { clearHeroViewTransitions } from "./lib/helpers.js";
-import { initNavigation } from "./ui/navigation.js?v=3";
+import { initNavigation } from "./ui/navigation.js?v=6";
 import { initNotifications } from "./ui/notifications.js";
 import { initSearch } from "./ui/search.js?v=3";
 import { initThemeToggle } from "./ui/theme.js?v=2";
 import { renderErrorBox, renderListSkeletons } from "./ui/loading.js";
-import { createCategoryController } from "./ui/categories.js?v=4";
+import { createCategoryController } from "./ui/categories.js?v=5";
 import { createSpotlightController } from "./ui/spotlight.js";
 import { createGameViewController } from "./ui/game-view.js";
 import { createCompatViewController } from "./ui/compat-view.js";
@@ -263,7 +263,7 @@ function openCategory(category, defaultSort = "added") {
     categoryController.showCategoryView();
     if (gameList) gameList.hidden = false;
     categoryController.displayFilteredGames();
-    navController.setActiveCategory?.(category);
+    navController.setActiveCategory?.(category, { platform: "", page: "home" });
     state.homeInitializedOnce = true;
 }
 
@@ -278,7 +278,7 @@ function openPlatform(platform) {
     categoryController.showCategoryView();
     if (gameList) gameList.hidden = false;
     categoryController.displayFilteredGames();
-    navController.setActiveCategory?.("all-games");
+    navController.setActiveCategory?.("all-games", { platform, page: "home" });
     state.homeInitializedOnce = true;
 }
 
@@ -325,6 +325,10 @@ function showHomeRoute(params = new URLSearchParams(), { restoreScroll = false }
                 goHome();
             } else {
                 syncSpotlightVisibility();
+                navController.setActiveCategory?.(state.selectedCategory, {
+                    platform: state.selectedPlatform,
+                    page: "home",
+                });
             }
 
             if (
@@ -390,7 +394,10 @@ function showHomeRoute(params = new URLSearchParams(), { restoreScroll = false }
                 categoryController.showCategoryView();
                 if (gameList) gameList.hidden = false;
                 categoryController.displayFilteredGames();
-                navController.setActiveCategory?.(state.selectedCategory);
+                navController.setActiveCategory?.(state.selectedCategory, {
+                    platform: state.selectedPlatform,
+                    page: "home",
+                });
                 state.homeInitializedOnce = true;
             }
         }
@@ -414,6 +421,7 @@ function showGameRoute(slug) {
     runWithViewTransition(
         () => {
             setActiveSection("game");
+            navController.setActiveCategory?.("", { page: "game" });
             window.scrollTo({ top: 0, behavior: "auto" });
             if (state.catalog) {
                 Promise.resolve(gameViewController.openGame(slug, state.catalog))
@@ -431,6 +439,7 @@ function showCompatRoute(params = new URLSearchParams()) {
     runWithViewTransition(
         () => {
             setActiveSection("compatibility");
+            navController.setActiveCategory?.("", { page: "compatibility" });
             window.scrollTo({ top: 0, behavior: "auto" });
             compatViewController.open(state.catalog, params);
             requestAnimationFrame(loadAdSense);

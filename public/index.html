@@ -123,10 +123,10 @@
     <link rel="modulepreload" href="js/lib/catalog-schema.js">
     <link rel="modulepreload" href="js/lib/data.js">
 
-    <link rel="stylesheet" href="assets/css/main.css?v=20">
+    <link rel="stylesheet" href="assets/css/main.css?v=22">
     <link rel="stylesheet" href="assets/css/components.css?v=34">
     <link rel="stylesheet" href="assets/css/loading.css?v=7">
-    <link rel="stylesheet" href="assets/css/home.css?v=46">
+    <link rel="stylesheet" href="assets/css/home.css?v=47">
     <link rel="stylesheet" href="assets/css/game.css?v=37">
     <link rel="stylesheet" href="assets/css/compatibility.css?v=10">
     <link rel="stylesheet" href="assets/css/skeleton.css?v=18">
@@ -265,56 +265,99 @@
     </div>
 
     <div class="side-menu-body">
-        <button
-            id="favorites-menu-button"
-            type="button"
-            class="platform-button platform-button-favorites"
-            data-category="favorites"
-        >
-            <span class="platform-button-favorites-main">
-                <span class="platform-button-favorites-icon" aria-hidden="true">
-                    <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                        <path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/>
-                    </svg>
+        <div class="side-menu-quick">
+            <button
+                id="favorites-menu-button"
+                type="button"
+                class="platform-button platform-button-favorites"
+                data-category="favorites"
+            >
+                <span class="side-menu-item-main">
+                    <span class="side-menu-item-icon platform-button-favorites-icon" aria-hidden="true">
+                        <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/>
+                        </svg>
+                    </span>
+                    <span class="side-menu-item-label">Favorites</span>
                 </span>
-                <span>Favorites</span>
-            </span>
-            <span class="platform-button-favorites-badges">
-                <span id="favorites-menu-updates" class="favorites-menu-updates" hidden></span>
-                <span id="favorites-menu-count" class="platform-sub-count">0</span>
-            </span>
-        </button>
+                <span class="platform-button-favorites-badges">
+                    <span id="favorites-menu-updates" class="favorites-menu-updates" hidden></span>
+                    <span id="favorites-menu-count" class="platform-sub-count">0</span>
+                </span>
+            </button>
 
-        <a
-            id="check-compatibility-link"
-            href="./?page=compatibility"
-            class="platform-button"
-        >
-            Check Compatibility
-        </a>
+            <a
+                id="check-compatibility-link"
+                href="./?page=compatibility"
+                class="platform-button side-menu-compat-link"
+            >
+                <span class="side-menu-item-main">
+                    <span class="side-menu-item-icon" aria-hidden="true">
+                        <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <rect x="4" y="4" width="16" height="16" rx="2"/>
+                            <rect x="9" y="9" width="6" height="6"/>
+                            <path d="M15 2v2"/><path d="M15 20v2"/><path d="M2 15h2"/><path d="M2 9h2"/><path d="M20 15h2"/><path d="M20 9h2"/><path d="M9 2v2"/><path d="M9 20v2"/>
+                        </svg>
+                    </span>
+                    <span class="side-menu-item-label">Check Compatibility</span>
+                </span>
+                <svg class="side-menu-item-chevron" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="m9 18 6-6-6-6"/>
+                </svg>
+            </a>
+        </div>
 
-        <h2>Categories</h2>
-        <button id="all-games-button" type="button" class="platform-button platform-button-primary">
-            All Games
-        </button>
-        <button
-            type="button"
-            class="platform-button"
-            data-category="multi-game-apps"
-        >
-            Multi-Game Apps
-        </button>
-    <button
-        type="button"
-        class="platform-button"
-        data-category="dual-screen"
-    >
-        Dual Screen
-    </button>
+        <h2 class="side-menu-section-title">Categories</h2>
+        <div class="side-menu-group">
+            <button id="all-games-button" type="button" class="platform-button" data-nav-category="all-games">
+                <span class="side-menu-item-main">
+                    <span class="side-menu-item-icon" aria-hidden="true">
+                        <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <rect x="3" y="3" width="7" height="7" rx="1"/>
+                            <rect x="14" y="3" width="7" height="7" rx="1"/>
+                            <rect x="3" y="14" width="7" height="7" rx="1"/>
+                            <rect x="14" y="14" width="7" height="7" rx="1"/>
+                        </svg>
+                    </span>
+                    <span class="side-menu-item-label">All Games</span>
+                </span>
+            </button>
+            <button
+                type="button"
+                class="platform-button"
+                data-category="multi-game-apps"
+            >
+                <span class="side-menu-item-main">
+                    <span class="side-menu-item-icon" aria-hidden="true">
+                        <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="m12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z"/>
+                            <path d="m22 17.65-9.17 4.16a2 2 0 0 1-1.66 0L2 17.65"/>
+                            <path d="m22 12.65-9.17 4.16a2 2 0 0 1-1.66 0L2 12.65"/>
+                        </svg>
+                    </span>
+                    <span class="side-menu-item-label">Multi-Game Apps</span>
+                </span>
+            </button>
+            <button
+                type="button"
+                class="platform-button"
+                data-category="dual-screen"
+            >
+                <span class="side-menu-item-main">
+                    <span class="side-menu-item-icon" aria-hidden="true">
+                        <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <rect x="3" y="3" width="18" height="8" rx="1.5"/>
+                            <rect x="3" y="13" width="18" height="8" rx="1.5"/>
+                        </svg>
+                    </span>
+                    <span class="side-menu-item-label">Dual Screen</span>
+                </span>
+            </button>
+        </div>
 
-    <h2>Platforms</h2>
-    <div id="platform-list"></div>
-    <div id="side-menu-links" class="side-menu-community"></div>
+        <h2 class="side-menu-section-title">Platforms</h2>
+        <div id="platform-list"></div>
+        <div id="side-menu-links" class="side-menu-community"></div>
     </div>
 </nav>
 
@@ -1140,7 +1183,7 @@
     </svg>
 </button>
 
-<script type="module" src="js/home.js?v=18"></script>
+<script type="module" src="js/home.js?v=21"></script>
 
 
 </body>
