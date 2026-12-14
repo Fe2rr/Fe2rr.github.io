@@ -106,8 +106,18 @@ export function createCategoryController(state, options = {}) {
     const filterTrayGrid = document.getElementById("category-filter-tray-grid");
     const activeFilterClear = document.getElementById("active-filter-clear");
     const categorySearchInput = document.getElementById("category-search");
+    const categorySortDropdown = document.getElementById("category-sort-dropdown");
+    const categorySortTrigger = document.getElementById("category-sort-trigger");
+    const categorySortValue = document.getElementById("category-sort-value");
+    const categorySortMenu = document.getElementById("category-sort-menu");
     const categorySortOptions = document.querySelectorAll(".category-sort-option");
     const categorySortDirection = document.getElementById("category-sort-direction");
+    const SORT_LABELS = {
+        added: "Added",
+        updated: "Updated",
+        popular: "Popular",
+        name: "A–Z",
+    };
     const homeLayoutToggle = document.getElementById("home-layout-toggle");
     const homeLayoutOptions = document.querySelectorAll(".home-layout-option[data-layout]");
     const favoritesViewBanner = document.getElementById("favorites-view-banner");
@@ -299,6 +309,7 @@ export function createCategoryController(state, options = {}) {
     function setFiltersOpen(isOpen) {
         const nextOpen = Boolean(isOpen);
         categoryFiltersAccordion?.classList.toggle("is-open", nextOpen);
+        categoryFiltersToggle?.classList.toggle("is-open", nextOpen);
         categoryFiltersToggle?.setAttribute("aria-expanded", String(nextOpen));
         if (categoryFiltersPanel) {
             categoryFiltersPanel.hidden = !nextOpen;
@@ -650,12 +661,26 @@ export function createCategoryController(state, options = {}) {
         syncFilterControls();
     }
 
+    function setSortMenuOpen(isOpen, { restoreFocus = false } = {}) {
+        if (!categorySortDropdown || !categorySortTrigger || !categorySortMenu) return;
+        const nextOpen = Boolean(isOpen);
+        categorySortDropdown.classList.toggle("is-open", nextOpen);
+        categorySortMenu.hidden = !nextOpen;
+        categorySortTrigger.setAttribute("aria-expanded", String(nextOpen));
+        if (!nextOpen && restoreFocus) {
+            categorySortTrigger.focus();
+        }
+    }
+
     function syncSortControls() {
+        if (categorySortValue) {
+            categorySortValue.textContent =
+                SORT_LABELS[state.selectedCategorySort] || "Added";
+        }
         categorySortOptions.forEach((option) => {
-            option.classList.toggle(
-                "active",
-                option.dataset.sort === state.selectedCategorySort
-            );
+            const active = option.dataset.sort === state.selectedCategorySort;
+            option.classList.toggle("active", active);
+            option.setAttribute("aria-selected", String(active));
         });
 
         popularTabs.forEach((tab) => {
@@ -866,6 +891,10 @@ export function createCategoryController(state, options = {}) {
         if (categoryFiltersAccordion) {
             categoryFiltersAccordion.hidden = isMultiGameAppsView;
         }
+        if (categoryFiltersToggle) {
+            categoryFiltersToggle.hidden = isMultiGameAppsView;
+            categoryFiltersToggle.classList.toggle("has-active", hasAnyFilter);
+        }
         if (categoryFiltersContainer) {
             categoryFiltersContainer.hidden = isMultiGameAppsView;
             categoryFiltersContainer.classList.toggle("has-clear", hasAnyFilter);
@@ -874,8 +903,16 @@ export function createCategoryController(state, options = {}) {
         if (categoryFiltersActiveSummary) {
             categoryFiltersActiveSummary.hidden = !hasAnyFilter;
             categoryFiltersActiveSummary.textContent = hasAnyFilter
-                ? `${activeFilterCount} active`
+                ? String(activeFilterCount)
                 : "";
+            categoryFiltersActiveSummary.setAttribute(
+                "aria-label",
+                hasAnyFilter
+                    ? `${activeFilterCount} active ${
+                          activeFilterCount === 1 ? "filter" : "filters"
+                      }`
+                    : ""
+            );
         }
 
         const filtersVisible =
@@ -1471,10 +1508,48 @@ export function createCategoryController(state, options = {}) {
         displayFilteredGames();
     });
 
+    categorySortTrigger?.addEventListener("click", (event) => {
+        event.stopPropagation();
+        const isOpen = categorySortDropdown?.classList.contains("is-open");
+        setSortMenuOpen(!isOpen);
+    });
+
+    categorySortTrigger?.addEventListener("keydown", (event) => {
+        if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+            event.preventDefault();
+            setSortMenuOpen(true);
+            const activeOption =
+                Array.from(categorySortOptions).find((opt) =>
+                    opt.classList.contains("active")
+                ) || categorySortOptions[0];
+            activeOption?.focus();
+        }
+    });
+
+    categorySortMenu?.addEventListener("keydown", (event) => {
+        const options = Array.from(categorySortOptions);
+        if (!options.length) return;
+        const currentIndex = options.indexOf(document.activeElement);
+
+        if (event.key === "ArrowDown") {
+            event.preventDefault();
+            const next = options[(currentIndex + 1 + options.length) % options.length];
+            next?.focus();
+        } else if (event.key === "ArrowUp") {
+            event.preventDefault();
+            const prev = options[(currentIndex - 1 + options.length) % options.length];
+            prev?.focus();
+        } else if (event.key === "Escape") {
+            event.preventDefault();
+            setSortMenuOpen(false, { restoreFocus: true });
+        }
+    });
+
     categorySortOptions.forEach((option) => {
         option.addEventListener("click", () => {
             const newSort = option.dataset.sort;
-            if (state.selectedCategorySort === newSort) return;
+            setSortMenuOpen(false);
+            if (!newSort || state.selectedCategorySort === newSort) return;
 
             state.selectedCategorySort = newSort;
             state.categorySortDescending = false;
@@ -1483,6 +1558,18 @@ export function createCategoryController(state, options = {}) {
             updateCategorySortDirection();
             displayFilteredGames();
         });
+    });
+
+    document.addEventListener("click", (event) => {
+        if (!categorySortDropdown?.classList.contains("is-open")) return;
+        if (categorySortDropdown.contains(event.target)) return;
+        setSortMenuOpen(false);
+    });
+
+    document.addEventListener("keydown", (event) => {
+        if (event.key === "Escape" && categorySortDropdown?.classList.contains("is-open")) {
+            setSortMenuOpen(false, { restoreFocus: true });
+        }
     });
 
     popularTabs.forEach((tab) => {
@@ -1496,6 +1583,7 @@ export function createCategoryController(state, options = {}) {
     });
 
     categorySortDirection?.addEventListener("click", () => {
+        setSortMenuOpen(false);
         state.categorySortDescending = !state.categorySortDescending;
         updateCategorySortDirection();
         displayFilteredGames();

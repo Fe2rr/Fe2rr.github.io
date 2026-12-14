@@ -49,7 +49,7 @@ function setTheme(theme, button, animate = false) {
 
     if (button) {
         const isLight = mode === "light";
-        button.innerHTML = `${isLight ? MOON_SVG : SUN_SVG}<span class="theme-toggle-label">${isLight ? "Dark" : "Light"}</span>`;
+        button.innerHTML = `<span class="side-menu-theme-main">${isLight ? SUN_SVG : MOON_SVG}<span class="theme-toggle-label">Theme</span></span><span class="side-menu-theme-value">${isLight ? "Light" : "Dark"}</span>`;
         button.setAttribute(
             "aria-label",
             isLight ? "Switch to dark mode" : "Switch to light mode"

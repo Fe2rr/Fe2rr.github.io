@@ -2,14 +2,19 @@
  * NAPL — SINGLE-PAGE APPLICATION CONTROLLER (ALL GAMES + GAME DETAIL + COMPATIBILITY)
  */
 
-import { loadCatalog } from "./lib/data.js";
+import { checkForCatalogUpdates, loadCatalog } from "./lib/data.js";
 import { preloadCoverManifest } from "./lib/cover-fallback.js";
+import {
+    markGameNotificationsRead,
+    syncFavoriteNotificationsWithCatalog,
+} from "./lib/favorite-notifications.js";
 import { clearHeroViewTransitions } from "./lib/helpers.js";
 import { initNavigation } from "./ui/navigation.js?v=3";
+import { initNotifications } from "./ui/notifications.js";
 import { initSearch } from "./ui/search.js?v=3";
-import { initThemeToggle } from "./ui/theme.js";
+import { initThemeToggle } from "./ui/theme.js?v=2";
 import { renderErrorBox, renderListSkeletons } from "./ui/loading.js";
-import { createCategoryController } from "./ui/categories.js?v=2";
+import { createCategoryController } from "./ui/categories.js?v=4";
 import { createSpotlightController } from "./ui/spotlight.js";
 import { createGameViewController } from "./ui/game-view.js";
 import { createCompatViewController } from "./ui/compat-view.js";
@@ -403,6 +408,7 @@ function showHomeRoute(params = new URLSearchParams(), { restoreScroll = false }
 }
 
 function showGameRoute(slug) {
+    markGameNotificationsRead(slug);
     const shouldAnimate = state.hasHydratedRoute && state.activePage !== "game";
     state.hasHydratedRoute = true;
     runWithViewTransition(
@@ -575,8 +581,22 @@ const navController = initNavigation({
     onOpenCompatibility: () => {
         navigateToRelativeUrl("./?page=compatibility", { push: true });
     },
-    onBeforeOpenMenu: () => searchController.closeSearch(false),
+    onBeforeOpenMenu: () => {
+        searchController.closeSearch(false);
+        notificationsController.close(false);
+    },
     onActionResetSearch: () => searchController.resetSearchBar(),
+});
+
+const notificationsController = initNotifications({
+    onBeforeOpen: () => {
+        searchController.closeSearch(false);
+        navController.closeMenu();
+    },
+});
+
+document.getElementById("search-button")?.addEventListener("click", () => {
+    notificationsController.close(false);
 });
 
 // Intercept all same-origin SPA links (game cards, search results, spotlight, metadata filters, compatibility links)
@@ -616,6 +636,7 @@ document.addEventListener("click", (event) => {
 
     event.preventDefault();
     searchController.closeSearch(false);
+    notificationsController.close(false);
     navigateToRelativeUrl("./" + targetUrl.search + targetUrl.hash, {
         push: true,
     });
@@ -648,6 +669,9 @@ async function initHomePage() {
             state.catalog = catalog;
             state.games = catalog.games;
             state.platformOrder = catalog.platformOrder;
+
+            notificationsController.setCatalogGames(state.games);
+            syncFavoriteNotificationsWithCatalog(state.games);
 
             renderHeroStats(catalog);
             searchController.setGames(state.games);
@@ -687,6 +711,29 @@ async function initHomePage() {
             preloadCoverManifest(),
         ]);
         applyCatalog(catalog);
+
+        const CATALOG_RECHECK_MS = 10 * 60 * 1000;
+        let lastCatalogCheckAt = Date.now();
+        let catalogCheckInFlight = false;
+
+        document.addEventListener("visibilitychange", async () => {
+            if (document.visibilityState !== "visible") return;
+            if (catalogCheckInFlight) return;
+            if (Date.now() - lastCatalogCheckAt < CATALOG_RECHECK_MS) return;
+
+            catalogCheckInFlight = true;
+            lastCatalogCheckAt = Date.now();
+            try {
+                const updatedCatalog = await checkForCatalogUpdates();
+                if (updatedCatalog) {
+                    applyCatalog(updatedCatalog, { isBackgroundUpdate: true });
+                }
+            } catch {
+                // Ignore background refresh errors
+            } finally {
+                catalogCheckInFlight = false;
+            }
+        });
     } catch (error) {
         console.error("NAPL: could not load games.", error);
         document.documentElement.removeAttribute("data-initial-view");

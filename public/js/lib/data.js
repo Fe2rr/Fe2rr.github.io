@@ -10,6 +10,7 @@ import { hydrateCatalog } from "./catalog-schema.js";
 import { resolveCatalogApiBase } from "./config.js";
 
 let catalogPromise = null;
+let lastLoadedVersion = "";
 
 function isLocalPreviewHost() {
     if (typeof window === "undefined") return false;
@@ -33,7 +34,7 @@ function getCatalogUrls() {
     return [staticCatalogUrl];
 }
 
-async function fetchCatalogVersion(staticCatalogUrl) {
+async function fetchCatalogVersion() {
     const metadataUrl = new URL(
         "../../assets/data/catalog-meta.json",
         import.meta.url
@@ -70,10 +71,12 @@ async function fetchStaticJsonCatalog() {
             const isStaticCatalog = originalUrl.includes("/assets/data/catalog.json");
             let url = originalUrl;
             let cache = "no-store";
+            let fetchedVersion = "";
 
             if (isStaticCatalog) {
-                const version = await fetchCatalogVersion(originalUrl);
+                const version = await fetchCatalogVersion();
                 if (version) {
+                    fetchedVersion = version;
                     const versionedUrl = new URL(originalUrl);
                     versionedUrl.searchParams.set("v", version);
                     url = versionedUrl.toString();
@@ -96,6 +99,9 @@ async function fetchStaticJsonCatalog() {
                 throw new Error("Catalog JSON is invalid.");
             }
 
+            lastLoadedVersion =
+                fetchedVersion || String(doc.updatedAt || "").trim();
+
             return doc;
         } catch (error) {
             lastError = error;
@@ -116,4 +122,16 @@ export async function loadCatalog() {
         });
 
     return catalogPromise;
+}
+
+export async function checkForCatalogUpdates() {
+    const latestVersion = await fetchCatalogVersion();
+    if (latestVersion && lastLoadedVersion && latestVersion === lastLoadedVersion) {
+        return null;
+    }
+
+    const doc = await fetchStaticJsonCatalog();
+    const hydrated = hydrateCatalog(doc);
+    catalogPromise = Promise.resolve(hydrated);
+    return hydrated;
 }

@@ -11,6 +11,8 @@ import {
     normalizeYearValue,
 } from "../lib/helpers.js";
 import { createFavoriteButton } from "../lib/favorites.js";
+import { getUnreadNotificationForGame } from "../lib/favorite-notifications.js";
+import { createCardUpdateBadge } from "./notifications.js";
 import { createPlatformIcon } from "./platform-icons.js";
 
 export function getRepresentativePort(game) {
@@ -265,6 +267,14 @@ export function createHomeGameCard(game, port, options = {}) {
         }
     } else {
         coverContainer.classList.add("cover-unavailable");
+    }
+
+    const unreadNotification = getUnreadNotificationForGame(game?.slug);
+    if (unreadNotification) {
+        const updateBadge = createCardUpdateBadge(unreadNotification);
+        if (updateBadge) {
+            coverContainer.appendChild(updateBadge);
+        }
     }
 
     const content = document.createElement("div");

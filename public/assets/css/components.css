@@ -332,6 +332,47 @@ html[data-theme="light"] .home-game-cover-container {
   transform: scale(1.035);
 }
 
+.home-game-update-badge {
+  position: absolute;
+  top: 5px;
+  left: 5px;
+  z-index: 3;
+  max-width: calc(100% - 10px);
+  padding: 2px 5px;
+  border-radius: 4px;
+  font-family: var(--font-mono);
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  line-height: 1.2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.36);
+}
+
+.home-game-update-badge.is-new-port {
+  background: rgba(20, 83, 45, 0.92);
+  border: 1px solid rgba(110, 231, 160, 0.65);
+  color: #d1fae5;
+}
+
+.home-game-update-badge.is-port-update {
+  background: rgba(120, 53, 15, 0.92);
+  border: 1px solid rgba(245, 196, 81, 0.65);
+  color: #fef3c7;
+}
+
+#game-list.is-grid-layout .home-game-update-badge,
+html[data-home-layout="grid"] #game-list:not(.is-apps-mode) .home-game-update-badge {
+  top: 6px;
+  left: 6px;
+  max-width: calc(100% - 44px);
+  padding: 2.5px 6px;
+  font-size: 9.5px;
+}
+
 @keyframes napl-card-enter {
   from {
     opacity: 0;
