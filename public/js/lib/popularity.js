@@ -191,6 +191,7 @@ export function registerGameVisit(popularityKey) {
     if (now - lastSent < VISIT_CLIENT_RETRY_MS) return () => {};
 
     let cancelled = false;
+    let requestStarted = false;
     let timerId = null;
 
     const cleanup = () => {
@@ -199,7 +200,7 @@ export function registerGameVisit(popularityKey) {
             clearTimeout(timerId);
             timerId = null;
         }
-        releasePendingVisit(game);
+        if (!requestStarted) releasePendingVisit(game);
         if (typeof window !== "undefined") {
             window.removeEventListener("pagehide", cleanup);
         }
@@ -229,6 +230,7 @@ export function registerGameVisit(popularityKey) {
             return;
         }
         recentVisitSentAt.set(game, sendAt);
+        requestStarted = true;
 
         fetch(POPULARITY_API_BASE, {
             method: "POST",
