@@ -40,6 +40,22 @@ function loadAdSense() {
     return adSenseLoadPromise;
 }
 
+function requestAdUnit(containerId) {
+    const container = document.getElementById(containerId);
+    const ad = container?.querySelector("ins.adsbygoogle");
+    if (!ad || ad.dataset.naplRequested === "true") return;
+
+    ad.dataset.naplRequested = "true";
+    loadAdSense().then(() => {
+        try {
+            (window.adsbygoogle = window.adsbygoogle || []).push({});
+        } catch (error) {
+            ad.dataset.naplRequested = "false";
+            console.warn("NAPL: could not request AdSense unit.", error);
+        }
+    });
+}
+
 const state = {
     catalog: null,
     games: [],
@@ -425,7 +441,7 @@ function showGameRoute(slug) {
             window.scrollTo({ top: 0, behavior: "auto" });
             if (state.catalog) {
                 Promise.resolve(gameViewController.openGame(slug, state.catalog))
-                    .finally(loadAdSense);
+                    .finally(() => requestAdUnit("game-ad"));
             }
         },
         { animate: shouldAnimate }
@@ -442,7 +458,7 @@ function showCompatRoute(params = new URLSearchParams()) {
             navController.setActiveCategory?.("", { page: "compatibility" });
             window.scrollTo({ top: 0, behavior: "auto" });
             compatViewController.open(state.catalog, params);
-            requestAnimationFrame(loadAdSense);
+            requestAnimationFrame(() => requestAdUnit("compatibility-ad"));
         },
         { animate: shouldAnimate }
     );
@@ -700,7 +716,7 @@ async function initHomePage() {
             syncSpotlightVisibility();
 
             if (state.activePage === "home") {
-                requestAnimationFrame(loadAdSense);
+                requestAnimationFrame(() => requestAdUnit("index-ad"));
             }
 
             if (typeof window.requestAnimationFrame === "function") {
