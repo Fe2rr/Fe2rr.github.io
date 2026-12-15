@@ -1,6 +1,6 @@
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Methods": "POST, OPTIONS",
+  "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
   "Access-Control-Allow-Headers": "Content-Type, apikey, Authorization",
 };
 
@@ -75,10 +75,7 @@ async function rpc(name: string, args: Record<string, unknown>) {
 
 async function issueToken(request: Request): Promise<{ token: string }> {
   const forwarded = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim();
-  const ip = request.headers.get("cf-connecting-ip")
-    || request.headers.get("x-real-ip")
-    || forwarded
-    || "unknown";
+  const ip = forwarded || request.headers.get("x-real-ip") || "unknown";
   const day = new Date().toISOString().slice(0, 10);
   const digest = await crypto.subtle.digest(
     "SHA-256",
