@@ -3807,7 +3807,7 @@ async function syncCurrentGameSources() {
           // Preserve intentional labels such as "Mirror" or "Free (Dev Site)".
           // Only use a down label when no label exists or a previous down label is stale.
           const nextLink =
-            !currentLink || /^(repo|app)\\s*down$/i.test(currentLink)
+            !currentLink || /^(repo|app)\s*down$/i.test(currentLink)
               ? downLabel
               : currentLink;
           const changed =
