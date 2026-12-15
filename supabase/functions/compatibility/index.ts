@@ -114,7 +114,7 @@ Deno.serve(async (request: Request) => {
         return json(
           { success: true, reports: Array.isArray(reports) ? reports : [] },
           200,
-          { "Cache-Control": "public, max-age=20, s-maxage=40" },
+          { "Cache-Control": "public, max-age=120, s-maxage=900" },
         );
       }
 
@@ -135,7 +135,7 @@ Deno.serve(async (request: Request) => {
       });
       const cacheControl = url.searchParams.get("fresh") === "1"
         ? "no-store"
-        : "public, max-age=30, s-maxage=60";
+        : "public, max-age=60, s-maxage=300";
       return json(
         { success: true, compatibility: result || {} },
         200,

@@ -925,8 +925,8 @@ function createInputSvg(kind) {
     const svgNS = "http://www.w3.org/2000/svg";
     const svg = document.createElementNS(svgNS, "svg");
     svg.setAttribute("viewBox", "0 0 24 24");
-    svg.setAttribute("width", "18");
-    svg.setAttribute("height", "18");
+    svg.setAttribute("width", "16");
+    svg.setAttribute("height", "16");
     svg.setAttribute("fill", "none");
     svg.setAttribute("stroke", "currentColor");
     svg.setAttribute("stroke-width", "1.9");
@@ -1915,13 +1915,38 @@ function displayPortCard(
 
         const label = document.createElement("div");
         label.className = "port-notes-label";
-        label.textContent = "NOTES";
+        label.textContent = "Notes";
 
         const text = document.createElement("p");
-        text.className = "port-notes-text";
+        text.className = "port-notes-text is-clamped";
         text.textContent = port.notes;
 
         notes.append(label, text);
+
+        requestAnimationFrame(() => {
+            if (!text.isConnected) return;
+            const isOverflowing = text.scrollHeight > text.clientHeight + 2;
+            if (!isOverflowing) {
+                text.classList.remove("is-clamped");
+                return;
+            }
+
+            const toggleBtn = document.createElement("button");
+            toggleBtn.type = "button";
+            toggleBtn.className = "port-notes-toggle";
+            toggleBtn.textContent = "Show more";
+            toggleBtn.setAttribute("aria-expanded", "false");
+
+            toggleBtn.addEventListener("click", () => {
+                const expanded = toggleBtn.getAttribute("aria-expanded") === "true";
+                text.classList.toggle("is-clamped", expanded);
+                toggleBtn.textContent = expanded ? "Show more" : "Show less";
+                toggleBtn.setAttribute("aria-expanded", String(!expanded));
+            });
+
+            notes.appendChild(toggleBtn);
+        });
+
         card.appendChild(notes);
     }
 
@@ -1932,10 +1957,6 @@ function displayPortCard(
         onCompatibilityUpdated
     );
     if (compatSection) {
-        const separator = document.createElement("div");
-        separator.className = "port-compat-separator";
-        separator.setAttribute("aria-hidden", "true");
-        card.appendChild(separator);
         card.appendChild(compatSection);
     }
 
@@ -2004,8 +2025,15 @@ function displayPortCard(
         const reportBtn = document.createElement("button");
         reportBtn.type = "button";
         reportBtn.className = "port-report-link-button";
-        reportBtn.textContent = "Report link";
+        reportBtn.title = "Report broken link";
+        reportBtn.setAttribute("aria-label", "Report broken link");
         reportBtn.setAttribute("aria-expanded", "false");
+        reportBtn.innerHTML =
+            '<svg class="port-report-link-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><line x1="4" y1="22" x2="4" y2="15"/></svg>';
+        const reportBtnLabel = document.createElement("span");
+        reportBtnLabel.className = "port-report-link-label";
+        reportBtnLabel.textContent = "Report";
+        reportBtn.appendChild(reportBtnLabel);
 
         const reportPopover = document.createElement("div");
         reportPopover.className = "port-report-link-popover";
@@ -2189,7 +2217,8 @@ function displayPortCard(
                 });
                 reportFeedback.className = "port-rating-feedback success";
                 reportFeedback.textContent = "Link reported, thanks!";
-                reportBtn.textContent = "Reported";
+                reportBtnLabel.textContent = "Reported";
+                reportBtn.classList.add("is-reported");
                 setTimeout(() => {
                     closePopoverGroup(reportTrigger);
                 }, 900);

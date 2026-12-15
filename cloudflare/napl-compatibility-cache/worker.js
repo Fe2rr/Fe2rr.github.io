@@ -13,6 +13,9 @@ const POST_ROUTES = new Set([
   "/ratings/unvote",
   "/report-link",
 ]);
+const BOT_UA_PATTERN =
+  /bot|crawl|spider|slurp|mediapartners|facebookexternalhit|bingpreview|headless|lighthouse|pagespeed|gtmetrix|pingdom|uptimerobot|curl|wget|python-requests|go-http-client|scrapy/i;
+const MAX_POST_BYTES = 4096;
 const inflight = new Map();
 
 function json(data, status = 200, extra = {}) {
@@ -28,8 +31,8 @@ function normalizeGet(url) {
   if (action === "devices") return { retired: true };
   if (action === "search") {
     const deviceId = (url.searchParams.get("device_id") || "").trim().slice(0, 200);
-    const soc = (url.searchParams.get("soc") || "").trim().slice(0, 120);
-    const query = (url.searchParams.get("q") || "").trim().slice(0, 120);
+    const soc = (url.searchParams.get("soc") || "").replace(/\s+/g, " ").trim().toLowerCase().slice(0, 120);
+    const query = (url.searchParams.get("q") || "").replace(/\s+/g, " ").trim().toLowerCase().slice(0, 120);
     const rawLimit = Number(url.searchParams.get("limit") || 200);
     const limit = Number.isFinite(rawLimit) ? Math.min(Math.max(Math.trunc(rawLimit), 1), 200) : 200;
     if (!deviceId && !soc && !query) return { error: "A device, SoC or query is required." };
@@ -38,18 +41,18 @@ function normalizeGet(url) {
     if (soc) params.set("soc", soc);
     if (query) params.set("q", query);
     params.set("limit", String(limit));
-    return { params, ttl: 120 };
+    return { params, ttl: 900 };
   }
   if (action) return { error: "Unsupported compatibility action." };
 
   const ids = Array.from(new Set((url.searchParams.get("port_ids") || "")
-    .split(",").map((id) => id.trim()).filter(Boolean))).slice(0, 50);
+    .split(",").map((id) => id.trim()).filter(Boolean))).sort().slice(0, 50);
   if (!ids.length) return { empty: true };
   if (ids.some((id) => id.length > 120)) return { error: "Invalid port ID." };
   params.set("port_ids", ids.join(","));
   const fresh = url.searchParams.get("fresh") === "1";
   if (fresh) params.set("fresh", "1");
-  return { params, ttl: 60, fresh };
+  return { params, ttl: 300, fresh };
 }
 
 async function cachedCompatibilityGet(url) {
@@ -145,7 +148,49 @@ export default {
     }
 
     if (request.method === "POST" && POST_ROUTES.has(routePath)) {
+      const contentLength = Number(request.headers.get("Content-Length") || 0);
+      if (Number.isFinite(contentLength) && contentLength > MAX_POST_BYTES) {
+        return json({ success: false, error: "Payload too large." }, 413, {
+          "Cache-Control": "no-store",
+        });
+      }
+
+      // Drop automated/bot popularity pings at the edge so they never invoke Supabase.
+      if (routePath === "/popularity") {
+        const ua = (request.headers.get("User-Agent") || "").trim();
+        if (!ua || BOT_UA_PATTERN.test(ua)) {
+          return json({ success: true, counted: false }, 200, {
+            "Cache-Control": "no-store",
+            "X-NAPL-Filtered": "bot",
+          });
+        }
+      }
+
       try {
+        const rawBody = await request.text();
+        if (new TextEncoder().encode(rawBody).byteLength > MAX_POST_BYTES) {
+          return json({ success: false, error: "Payload too large." }, 413, {
+            "Cache-Control": "no-store",
+          });
+        }
+
+        if (routePath === "/popularity") {
+          let parsed = null;
+          try {
+            parsed = rawBody ? JSON.parse(rawBody) : null;
+          } catch {
+            return json({ success: false, error: "Invalid JSON body." }, 400, {
+              "Cache-Control": "no-store",
+            });
+          }
+          const game = typeof parsed?.game === "string" ? parsed.game.trim() : "";
+          if (!/^[a-z0-9][a-z0-9-]{0,179}$/.test(game)) {
+            return json({ success: false, error: "Invalid game key." }, 400, {
+              "Cache-Control": "no-store",
+            });
+          }
+        }
+
         const upstream = await fetch(UPSTREAM_BASE + routePath, {
           method: "POST",
           headers: {
@@ -153,7 +198,7 @@ export default {
             ...(request.headers.get("Authorization") ? { Authorization: request.headers.get("Authorization") } : {}),
             ...(request.headers.get("apikey") ? { apikey: request.headers.get("apikey") } : {}),
           },
-          body: request.body,
+          body: rawBody,
         });
         const headers = new Headers(upstream.headers);
         for (const [key, value] of Object.entries(cors)) headers.set(key, value);

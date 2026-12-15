@@ -3,6 +3,8 @@
  */
 
 import {
+    compareText,
+    compareTextNumeric,
     normalizeText,
     normalizeSearchText,
     normalizePlatformLabel,
@@ -141,17 +143,21 @@ export function createCategoryController(state, options = {}) {
         return (window.innerWidth || 1200) >= 900 ? 6 : 3;
     }
 
-    function pickShortestMasonryColumn(columns) {
-        let shortest = columns[0];
-        let minHeight = shortest ? shortest.offsetHeight : Infinity;
-        for (let i = 1; i < columns.length; i++) {
-            const h = columns[i].offsetHeight;
-            if (h < minHeight) {
-                minHeight = h;
-                shortest = columns[i];
+    function pickShortestIndex(heights) {
+        let bestIdx = 0;
+        let minHeight = heights[0] ?? 0;
+        for (let i = 1; i < heights.length; i++) {
+            if (heights[i] < minHeight) {
+                minHeight = heights[i];
+                bestIdx = i;
             }
         }
-        return shortest;
+        return bestIdx;
+    }
+
+    function estimateCardHeight(card) {
+        const measured = Number(card?.dataset?.estHeight || 0);
+        return measured > 0 ? measured : 260;
     }
 
     function syncMasonryGrid(enable, { forceRebuild = false } = {}) {
@@ -181,26 +187,36 @@ export function createCategoryController(state, options = {}) {
 
         if (alreadyBuilt) return;
 
+        // Read any already-laid-out heights in a single read pass BEFORE mutating DOM
+        if (gameList.classList.contains("is-masonry-grid")) {
+            for (let i = 0; i < renderedCards.length; i++) {
+                const h = renderedCards[i].offsetHeight;
+                if (h > 0) {
+                    renderedCards[i].dataset.estHeight = String(h);
+                }
+            }
+        }
+
         gameList.classList.add("is-masonry-grid");
         activeMasonryColumnCount = colCount;
 
         const columns = [];
-        const fragment = document.createDocumentFragment();
+        const heights = new Array(colCount).fill(0);
+        const outerFragment = document.createDocumentFragment();
         for (let i = 0; i < colCount; i++) {
             const col = document.createElement("div");
             col.className = "masonry-column";
             columns.push(col);
-            fragment.appendChild(col);
+            outerFragment.appendChild(col);
         }
-        gameList.replaceChildren(fragment);
 
         for (let i = 0; i < renderedCards.length; i++) {
-            const targetCol =
-                i < colCount
-                    ? columns[i]
-                    : pickShortestMasonryColumn(columns);
-            targetCol.appendChild(renderedCards[i]);
+            const targetIdx = i < colCount ? i : pickShortestIndex(heights);
+            columns[targetIdx].appendChild(renderedCards[i]);
+            heights[targetIdx] += estimateCardHeight(renderedCards[i]);
         }
+
+        gameList.replaceChildren(outerFragment);
     }
 
     function getPageSize() {
@@ -327,77 +343,126 @@ export function createCategoryController(state, options = {}) {
         }
     }
 
-    function gameMatchesFilters(
-        game,
-        {
-            category = state.selectedCategory,
-            platform = "",
-            genre = "",
-            year = "",
-            developer = "",
-            query = "",
-        } = {}
-    ) {
-        if (category === "dual-screen" && !isDualScreen(game)) {
-            return false;
-        }
-
-        if (category === "favorites" && !isFavoriteGame(game)) {
-            return false;
-        }
-
+    function prepareFilterCriteria({
+        category = state.selectedCategory,
+        platform = "",
+        genre = "",
+        year = "",
+        developer = "",
+        query = "",
+    } = {}) {
         const devKey = normalizeDeveloperName(developer);
-        const genreKey = normalizeText(genre);
-        const yearKey = normalizeYearForFilter(year);
-        const platformKey = normalizePlatformForFilter(platform);
+        const rawQuery = String(query || "");
+        const searchKey = rawQuery ? normalizeSearchText(rawQuery) : "";
+        const textKey = rawQuery && !searchKey ? normalizeText(rawQuery) : "";
+        return {
+            category,
+            hasInvalidDeveloper: Boolean(developer && !devKey),
+            devKey,
+            genreKey: normalizeText(genre),
+            yearKey: normalizeYearForFilter(year),
+            platformKey: normalizePlatformForFilter(platform),
+            searchKey,
+            textKey,
+        };
+    }
 
-        if (developer && !devKey) return false;
+    function gameMatchesCriteria(game, criteria) {
+        if (criteria.category === "dual-screen" && !isDualScreen(game)) {
+            return false;
+        }
+
+        if (criteria.category === "favorites" && !isFavoriteGame(game)) {
+            return false;
+        }
+
+        if (criteria.hasInvalidDeveloper) return false;
+
+        const { devKey, platformKey, genreKey, yearKey, searchKey, textKey } = criteria;
 
         if (devKey && platformKey) {
-            const hasMatchingPort = (game.ports || []).some(
-                (port) =>
-                    normalizeDeveloperName(port?.developer) === devKey &&
-                    normalizePlatformForFilter(port?.platform) === platformKey
-            );
+            if (game._devKeys && !game._devKeys.has(devKey)) return false;
+            if (game._platformKeys && !game._platformKeys.has(platformKey)) return false;
+            const ports = game.ports || [];
+            let hasMatchingPort = false;
+            for (let i = 0; i < ports.length; i++) {
+                const port = ports[i];
+                const pDev =
+                    port?._devKey !== undefined
+                        ? port._devKey
+                        : normalizeDeveloperName(port?.developer);
+                if (pDev !== devKey) continue;
+                const pPlat =
+                    port?._platformKey !== undefined
+                        ? port._platformKey
+                        : normalizePlatformForFilter(port?.platform);
+                if (pPlat === platformKey) {
+                    hasMatchingPort = true;
+                    break;
+                }
+            }
             if (!hasMatchingPort) return false;
         } else if (devKey) {
-            const hasDeveloperPort = (game.ports || []).some(
-                (port) => normalizeDeveloperName(port?.developer) === devKey
-            );
-            if (!hasDeveloperPort) return false;
-        } else if (platformKey) {
-            const hasPlatform =
-                (game.platforms || []).some(
-                    (p) => normalizePlatformForFilter(p) === platformKey
-                ) ||
-                (game.ports || []).some(
-                    (port) =>
-                        normalizePlatformForFilter(port?.platform) === platformKey
+            if (game._devKeys) {
+                if (!game._devKeys.has(devKey)) return false;
+            } else {
+                const hasDeveloperPort = (game.ports || []).some(
+                    (port) => normalizeDeveloperName(port?.developer) === devKey
                 );
-            if (!hasPlatform) return false;
+                if (!hasDeveloperPort) return false;
+            }
+        } else if (platformKey) {
+            if (game._platformKeys) {
+                if (!game._platformKeys.has(platformKey)) return false;
+            } else {
+                const hasPlatform =
+                    (game.platforms || []).some(
+                        (p) => normalizePlatformForFilter(p) === platformKey
+                    ) ||
+                    (game.ports || []).some(
+                        (port) =>
+                            normalizePlatformForFilter(port?.platform) === platformKey
+                    );
+                if (!hasPlatform) return false;
+            }
         }
 
         if (genreKey) {
-            const gameGenres = extractGameGenres(game.genre);
-            const hasGenre = gameGenres.some(
-                (g) => normalizeText(g) === genreKey
-            );
-            if (!hasGenre) return false;
+            if (game._genreKeys) {
+                if (!game._genreKeys.has(genreKey)) return false;
+            } else {
+                const gameGenres = extractGameGenres(game.genre);
+                const hasGenre = gameGenres.some(
+                    (g) => normalizeText(g) === genreKey
+                );
+                if (!hasGenre) return false;
+            }
         }
 
         if (yearKey) {
-            if (normalizeYearForFilter(game?.year) !== yearKey) {
+            const gameYearKey =
+                game?._yearKey !== undefined
+                    ? game._yearKey
+                    : normalizeYearForFilter(game?.year);
+            if (gameYearKey !== yearKey) {
                 return false;
             }
         }
 
-        if (query) {
-            const searchKey = normalizeSearchText(query);
-            if (searchKey) {
-                if (!normalizeSearchText(game.name).includes(searchKey)) {
-                    return false;
-                }
-            } else if (!normalizeText(game.name).includes(normalizeText(query))) {
+        if (searchKey) {
+            const nameKey =
+                game._searchName !== undefined
+                    ? game._searchName
+                    : normalizeSearchText(game.name);
+            if (!nameKey.includes(searchKey)) {
+                return false;
+            }
+        } else if (textKey) {
+            const normName =
+                game._normName !== undefined
+                    ? game._normName
+                    : normalizeText(game.name);
+            if (!normName.includes(textKey)) {
                 return false;
             }
         }
@@ -408,59 +473,165 @@ export function createCategoryController(state, options = {}) {
     function rebuildDynamicFilterOptions() {
         ensureMultiGameDevKeys();
         const games = Array.isArray(catalogGames) ? catalogGames : [];
-        const query = normalizeText(categorySearchInput?.value || "");
+        const rawQuery = String(categorySearchInput?.value || "").trim();
         const selectedDevKey = normalizeDeveloperName(state.selectedDeveloper);
         const selectedPlatformKey = normalizePlatformForFilter(
             state.selectedPlatform
         );
 
-        const gamesForPlatforms = games.filter((game) =>
-            gameMatchesFilters(game, {
-                category: state.selectedCategory,
-                genre: state.selectedGenre,
-                year: state.selectedYear,
-                developer: state.selectedDeveloper,
-                query,
-            })
-        );
+        const criteriaForPlatforms = prepareFilterCriteria({
+            category: state.selectedCategory,
+            genre: state.selectedGenre,
+            year: state.selectedYear,
+            developer: state.selectedDeveloper,
+            query: rawQuery,
+        });
+        const criteriaForGenres = prepareFilterCriteria({
+            category: state.selectedCategory,
+            platform: state.selectedPlatform,
+            year: state.selectedYear,
+            developer: state.selectedDeveloper,
+            query: rawQuery,
+        });
+        const criteriaForYears = prepareFilterCriteria({
+            category: state.selectedCategory,
+            platform: state.selectedPlatform,
+            genre: state.selectedGenre,
+            developer: state.selectedDeveloper,
+            query: rawQuery,
+        });
+        const criteriaForDevs = prepareFilterCriteria({
+            category: state.selectedCategory,
+            platform: state.selectedPlatform,
+            genre: state.selectedGenre,
+            year: state.selectedYear,
+            query: rawQuery,
+        });
 
         const platformCounts = new Map();
-        for (const game of gamesForPlatforms) {
-            const gamePlatformKeys = new Set();
-            if (selectedDevKey) {
-                for (const port of game?.ports || []) {
-                    if (
-                        normalizeDeveloperName(port?.developer) !==
-                        selectedDevKey
-                    ) {
-                        continue;
+        const platformLabelsFromGames = [];
+        const genreMap = new Map();
+        const yearMap = new Map();
+        const devMap = new Map();
+
+        for (let i = 0; i < games.length; i++) {
+            const game = games[i];
+
+            if (gameMatchesCriteria(game, criteriaForPlatforms)) {
+                if (selectedDevKey) {
+                    const gamePlatformKeys = new Set();
+                    const ports = game?.ports || [];
+                    for (let j = 0; j < ports.length; j++) {
+                        const port = ports[j];
+                        const pDev =
+                            port?._devKey !== undefined
+                                ? port._devKey
+                                : normalizeDeveloperName(port?.developer);
+                        if (pDev !== selectedDevKey) continue;
+                        const key =
+                            port?._platformKey !== undefined
+                                ? port._platformKey
+                                : normalizePlatformForFilter(port?.platform);
+                        if (key) gamePlatformKeys.add(key);
                     }
-                    const key = normalizePlatformForFilter(port?.platform);
-                    if (key) gamePlatformKeys.add(key);
+                    for (const key of gamePlatformKeys) {
+                        platformCounts.set(key, (platformCounts.get(key) || 0) + 1);
+                    }
+                } else if (game._platformKeys) {
+                    for (const key of game._platformKeys) {
+                        platformCounts.set(key, (platformCounts.get(key) || 0) + 1);
+                    }
+                } else {
+                    const gamePlatformKeys = new Set();
+                    for (const raw of game?.platforms || []) {
+                        const key = normalizePlatformForFilter(raw);
+                        if (key) gamePlatformKeys.add(key);
+                    }
+                    for (const key of gamePlatformKeys) {
+                        platformCounts.set(key, (platformCounts.get(key) || 0) + 1);
+                    }
                 }
-            } else {
-                for (const raw of game?.platforms || []) {
-                    const key = normalizePlatformForFilter(raw);
-                    if (key) gamePlatformKeys.add(key);
+                const gamePlatforms = game?.platforms || [];
+                for (let j = 0; j < gamePlatforms.length; j++) {
+                    platformLabelsFromGames.push(gamePlatforms[j]);
                 }
             }
-            for (const key of gamePlatformKeys) {
-                platformCounts.set(key, (platformCounts.get(key) || 0) + 1);
+
+            if (gameMatchesCriteria(game, criteriaForGenres)) {
+                const genres = Array.isArray(game?._genres)
+                    ? game._genres
+                    : extractGameGenres(game?.genre);
+                for (let j = 0; j < genres.length; j++) {
+                    const genre = genres[j];
+                    const key = normalizeText(genre);
+                    if (!key) continue;
+                    const entry = genreMap.get(key);
+                    if (entry) {
+                        entry.count += 1;
+                    } else {
+                        genreMap.set(key, { label: genre, count: 1 });
+                    }
+                }
+            }
+
+            if (gameMatchesCriteria(game, criteriaForYears)) {
+                const displayYear =
+                    game?._yearDisplay !== undefined
+                        ? game._yearDisplay
+                        : normalizeYearValue(game?.year);
+                const key =
+                    game?._yearKey !== undefined
+                        ? game._yearKey
+                        : normalizeYearForFilter(displayYear);
+                if (key) {
+                    const entry = yearMap.get(key);
+                    if (entry) {
+                        entry.count += 1;
+                    } else {
+                        yearMap.set(key, { label: displayYear, count: 1 });
+                    }
+                }
+            }
+
+            if (gameMatchesCriteria(game, criteriaForDevs)) {
+                const seenInGame = new Set();
+                const ports = game?.ports || [];
+                for (let j = 0; j < ports.length; j++) {
+                    const port = ports[j];
+                    if (selectedPlatformKey) {
+                        const pPlat =
+                            port?._platformKey !== undefined
+                                ? port._platformKey
+                                : normalizePlatformForFilter(port?.platform);
+                        if (pPlat !== selectedPlatformKey) continue;
+                    }
+                    const key =
+                        port?._devKey !== undefined
+                            ? port._devKey
+                            : normalizeDeveloperName(port?.developer);
+                    if (!key || !multiGameDevKeys.has(key) || seenInGame.has(key)) {
+                        continue;
+                    }
+                    seenInGame.add(key);
+
+                    const entry = devMap.get(key);
+                    if (entry) {
+                        entry.count += 1;
+                    } else {
+                        const display = String(port?.developer || "")
+                            .trim()
+                            .replace(/\s+/g, " ");
+                        devMap.set(key, { label: display, count: 1 });
+                    }
+                }
             }
         }
 
         const seenPlatforms = new Set();
         const orderedPlatforms = [];
-        const platformSources = [
-            ...(Array.isArray(catalogPlatformOrder)
-                ? catalogPlatformOrder
-                : []),
-            ...gamesForPlatforms.flatMap((g) => g?.platforms || []),
-        ];
-
-        for (const raw of platformSources) {
+        const addPlatformOption = (raw) => {
             const label = normalizePlatformLabel(raw);
-            if (!label) continue;
+            if (!label) return;
             const key = normalizeText(label);
             if (
                 key === "multi-game apps" ||
@@ -468,7 +639,7 @@ export function createCategoryController(state, options = {}) {
                 !platformCounts.has(key) ||
                 seenPlatforms.has(key)
             ) {
-                continue;
+                return;
             }
             seenPlatforms.add(key);
             orderedPlatforms.push({
@@ -476,65 +647,25 @@ export function createCategoryController(state, options = {}) {
                 label,
                 count: platformCounts.get(key) || 0,
             });
+        };
+
+        if (Array.isArray(catalogPlatformOrder)) {
+            for (let i = 0; i < catalogPlatformOrder.length; i++) {
+                addPlatformOption(catalogPlatformOrder[i]);
+            }
+        }
+        for (let i = 0; i < platformLabelsFromGames.length; i++) {
+            addPlatformOption(platformLabelsFromGames[i]);
         }
         dynamicFilterOptions.platform = orderedPlatforms;
 
-        const gamesForGenres = games.filter((game) =>
-            gameMatchesFilters(game, {
-                category: state.selectedCategory,
-                platform: state.selectedPlatform,
-                year: state.selectedYear,
-                developer: state.selectedDeveloper,
-                query,
-            })
-        );
-
-        const genreMap = new Map();
-        for (const game of gamesForGenres) {
-            for (const genre of extractGameGenres(game?.genre)) {
-                const key = normalizeText(genre);
-                if (!key) continue;
-                const entry = genreMap.get(key);
-                if (entry) {
-                    entry.count += 1;
-                } else {
-                    genreMap.set(key, { label: genre, count: 1 });
-                }
-            }
-        }
-
         dynamicFilterOptions.genre = Array.from(genreMap.values())
-            .sort((a, b) =>
-                a.label.localeCompare(b.label, "en", { sensitivity: "base" })
-            )
+            .sort((a, b) => compareText(a.label, b.label))
             .map((entry) => ({
                 value: entry.label,
                 label: entry.label,
                 count: entry.count,
             }));
-
-        const gamesForYears = games.filter((game) =>
-            gameMatchesFilters(game, {
-                category: state.selectedCategory,
-                platform: state.selectedPlatform,
-                genre: state.selectedGenre,
-                developer: state.selectedDeveloper,
-                query,
-            })
-        );
-
-        const yearMap = new Map();
-        for (const game of gamesForYears) {
-            const displayYear = normalizeYearValue(game?.year);
-            const key = normalizeYearForFilter(displayYear);
-            if (!key) continue;
-            const entry = yearMap.get(key);
-            if (entry) {
-                entry.count += 1;
-            } else {
-                yearMap.set(key, { label: displayYear, count: 1 });
-            }
-        }
 
         dynamicFilterOptions.year = Array.from(yearMap.values())
             .sort((a, b) => {
@@ -547,10 +678,7 @@ export function createCategoryController(state, options = {}) {
                 ) {
                     return numB - numA;
                 }
-                return b.label.localeCompare(a.label, "en", {
-                    numeric: true,
-                    sensitivity: "base",
-                });
+                return compareTextNumeric(b.label, a.label);
             })
             .map((entry) => ({
                 value: entry.label,
@@ -558,49 +686,8 @@ export function createCategoryController(state, options = {}) {
                 count: entry.count,
             }));
 
-        const gamesForDevs = games.filter((game) =>
-            gameMatchesFilters(game, {
-                category: state.selectedCategory,
-                platform: state.selectedPlatform,
-                genre: state.selectedGenre,
-                year: state.selectedYear,
-                query,
-            })
-        );
-
-        const devMap = new Map();
-        for (const game of gamesForDevs) {
-            const seenInGame = new Set();
-            for (const port of game?.ports || []) {
-                if (
-                    selectedPlatformKey &&
-                    normalizePlatformForFilter(port?.platform) !==
-                        selectedPlatformKey
-                ) {
-                    continue;
-                }
-                const display = String(port?.developer || "")
-                    .trim()
-                    .replace(/\s+/g, " ");
-                const key = normalizeDeveloperName(display);
-                if (!key || !multiGameDevKeys.has(key) || seenInGame.has(key)) {
-                    continue;
-                }
-                seenInGame.add(key);
-
-                const entry = devMap.get(key);
-                if (entry) {
-                    entry.count += 1;
-                } else {
-                    devMap.set(key, { label: display, count: 1 });
-                }
-            }
-        }
-
         dynamicFilterOptions.developer = Array.from(devMap.values())
-            .sort((a, b) =>
-                a.label.localeCompare(b.label, "en", { sensitivity: "base" })
-            )
+            .sort((a, b) => compareText(a.label, b.label))
             .map((entry) => ({
                 value: entry.label,
                 label: entry.label,
@@ -614,7 +701,14 @@ export function createCategoryController(state, options = {}) {
         multiGameDevIndexBuilt = true;
 
         const globalDevCounts = new Map();
-        for (const game of catalogGames) {
+        for (let i = 0; i < catalogGames.length; i++) {
+            const game = catalogGames[i];
+            if (game?._devKeys) {
+                for (const key of game._devKeys) {
+                    globalDevCounts.set(key, (globalDevCounts.get(key) || 0) + 1);
+                }
+                continue;
+            }
             const seenInGame = new Set();
             for (const port of game?.ports || []) {
                 const key = normalizeDeveloperName(port?.developer);
@@ -994,112 +1088,88 @@ export function createCategoryController(state, options = {}) {
     }
 
     function sortGames(list) {
-        const sorted = [...list];
+        if (!Array.isArray(list) || list.length <= 1) {
+            return Array.isArray(list) ? [...list] : [];
+        }
+
+        const dir = state.categorySortDescending ? -1 : 1;
 
         switch (state.selectedCategorySort) {
             case "added":
-                sorted.sort((a, b) => {
-                    const matchedPortA = state.selectedDeveloper
-                        ? getMatchingDeveloperPort(
-                              a,
-                              state.selectedDeveloper,
-                              state.selectedPlatform
-                          )
-                        : state.selectedPlatform
-                        ? getMatchingPlatformPort(a, state.selectedPlatform)
-                        : null;
-                    const matchedPortB = state.selectedDeveloper
-                        ? getMatchingDeveloperPort(
-                              b,
-                              state.selectedDeveloper,
-                              state.selectedPlatform
-                          )
-                        : state.selectedPlatform
-                        ? getMatchingPlatformPort(b, state.selectedPlatform)
-                        : null;
-                    const dateA =
-                        (matchedPortA
-                            ? parseDateAdded(matchedPortA.dateAdded)
-                            : null) || getDateAdded(a);
-                    const dateB =
-                        (matchedPortB
-                            ? parseDateAdded(matchedPortB.dateAdded)
-                            : null) || getDateAdded(b);
-                    if (!dateA && !dateB) return 0;
-                    if (!dateA) return 1;
-                    if (!dateB) return -1;
-                    const res = dateB - dateA;
-                    return state.categorySortDescending ? -res : res;
-                });
-                break;
+            case "updated": {
+                const isAdded = state.selectedCategorySort === "added";
+                const devFilter = state.selectedDeveloper;
+                const platFilter = state.selectedPlatform;
+                const decorated = new Array(list.length);
 
-            case "updated":
-                sorted.sort((a, b) => {
-                    const matchedPortA = state.selectedDeveloper
-                        ? getMatchingDeveloperPort(
-                              a,
-                              state.selectedDeveloper,
-                              state.selectedPlatform
-                          )
-                        : state.selectedPlatform
-                        ? getMatchingPlatformPort(a, state.selectedPlatform)
-                        : null;
-                    const matchedPortB = state.selectedDeveloper
-                        ? getMatchingDeveloperPort(
-                              b,
-                              state.selectedDeveloper,
-                              state.selectedPlatform
-                          )
-                        : state.selectedPlatform
-                        ? getMatchingPlatformPort(b, state.selectedPlatform)
-                        : null;
-                    const dateA =
-                        (matchedPortA
-                            ? parseLastUpdate(matchedPortA.lastUpdate)
-                            : null) || getLatestUpdate(a);
-                    const dateB =
-                        (matchedPortB
-                            ? parseLastUpdate(matchedPortB.lastUpdate)
-                            : null) || getLatestUpdate(b);
-                    if (!dateA && !dateB) return 0;
-                    if (!dateA) return 1;
-                    if (!dateB) return -1;
-                    const res = dateB - dateA;
-                    return state.categorySortDescending ? -res : res;
-                });
-                break;
-
-            case "name":
-                sorted.sort((a, b) => {
-                    const res = a.name.localeCompare(b.name, "en", {
-                        sensitivity: "base",
-                    });
-                    return state.categorySortDescending ? -res : res;
-                });
-                break;
-
-            case "popular":
-                sorted.sort((a, b) => {
-                    const visitsA = getPopularVisits(
-                        a.popularityKey || a.name,
-                        state.selectedPopularPeriod
-                    );
-                    const visitsB = getPopularVisits(
-                        b.popularityKey || b.name,
-                        state.selectedPopularPeriod
-                    );
-                    const res = visitsB - visitsA;
-                    if (res !== 0) {
-                        return state.categorySortDescending ? -res : res;
+                for (let i = 0; i < list.length; i++) {
+                    const game = list[i];
+                    let date = null;
+                    if (devFilter || platFilter) {
+                        const matchedPort = devFilter
+                            ? getMatchingDeveloperPort(game, devFilter, platFilter)
+                            : getMatchingPlatformPort(game, platFilter);
+                        if (matchedPort) {
+                            date = isAdded
+                                ? matchedPort._dateAdded !== undefined
+                                    ? matchedPort._dateAdded
+                                    : parseDateAdded(matchedPort.dateAdded)
+                                : matchedPort._lastUpdate !== undefined
+                                  ? matchedPort._lastUpdate
+                                  : parseLastUpdate(matchedPort.lastUpdate);
+                        }
                     }
-                    return a.name.localeCompare(b.name, "en", {
-                        sensitivity: "base",
-                    });
-                });
-                break;
-        }
+                    if (!date) {
+                        date = isAdded ? getDateAdded(game) : getLatestUpdate(game);
+                    }
+                    decorated[i] = {
+                        game,
+                        time: date ? date.getTime() : NaN,
+                    };
+                }
 
-        return sorted;
+                decorated.sort((a, b) => {
+                    const aValid = !Number.isNaN(a.time);
+                    const bValid = !Number.isNaN(b.time);
+                    if (!aValid && !bValid) return 0;
+                    if (!aValid) return 1;
+                    if (!bValid) return -1;
+                    return (b.time - a.time) * dir;
+                });
+
+                return decorated.map((entry) => entry.game);
+            }
+
+            case "name": {
+                const sorted = [...list];
+                sorted.sort((a, b) => compareText(a.name, b.name) * dir);
+                return sorted;
+            }
+
+            case "popular": {
+                const period = state.selectedPopularPeriod;
+                const decorated = new Array(list.length);
+                for (let i = 0; i < list.length; i++) {
+                    const game = list[i];
+                    decorated[i] = {
+                        game,
+                        visits: getPopularVisits(
+                            game.popularityKey || game.name,
+                            period
+                        ),
+                    };
+                }
+                decorated.sort((a, b) => {
+                    const diff = b.visits - a.visits;
+                    if (diff !== 0) return diff * dir;
+                    return compareText(a.game.name, b.game.name);
+                });
+                return decorated.map((entry) => entry.game);
+            }
+
+            default:
+                return [...list];
+        }
     }
 
     function buildActiveReturnUrl() {
@@ -1130,7 +1200,7 @@ export function createCategoryController(state, options = {}) {
         return qs ? `./?${qs}` : "./";
     }
 
-    function buildGameCardElement(game, returnUrl) {
+    function buildGameCardElement(game, returnUrl, loading = "lazy") {
         const port = state.selectedDeveloper
             ? getMatchingDeveloperPort(
                   game,
@@ -1141,7 +1211,7 @@ export function createCategoryController(state, options = {}) {
             ? getMatchingPlatformPort(game, state.selectedPlatform) ||
               getRepresentativePort(game)
             : getRepresentativePort(game);
-        return createHomeGameCard(game, port, { returnUrl });
+        return createHomeGameCard(game, port, { returnUrl, loading });
     }
 
     function buildMultiGameAppElement(app) {
@@ -1245,12 +1315,14 @@ export function createCategoryController(state, options = {}) {
         const useMasonry = currentMode === "games" && homeLayout === "grid";
         const newCards = [];
 
+        const isInitialBatch = renderedCount === 0;
         for (let i = renderedCount; i < targetCount; i++) {
             const item = currentList[i];
+            const loadingMode = isInitialBatch && i < 4 ? "eager" : "lazy";
             const card =
                 currentMode === "apps"
                     ? buildMultiGameAppElement(item)
-                    : buildGameCardElement(item, returnUrl);
+                    : buildGameCardElement(item, returnUrl, loadingMode);
             const batchIndex = Math.min(i - renderedCount, 10);
             card.style.setProperty("--enter-index", String(batchIndex));
             card.classList.add("is-entering");
@@ -1276,13 +1348,24 @@ export function createCategoryController(state, options = {}) {
                 syncMasonryGrid(true, { forceRebuild: true });
             } else {
                 const columns = Array.from(gameList.children);
+                // Read existing column heights ONCE before writing any DOM nodes
+                const heights = columns.map((col) => col.offsetHeight);
+                const colFragments = columns.map(() =>
+                    document.createDocumentFragment()
+                );
                 for (let i = 0; i < newCards.length; i++) {
                     const globalIdx = renderedCount + i;
-                    const targetCol =
+                    const targetIdx =
                         globalIdx < colCount
-                            ? columns[globalIdx]
-                            : pickShortestMasonryColumn(columns);
-                    targetCol.appendChild(newCards[i]);
+                            ? globalIdx
+                            : pickShortestIndex(heights);
+                    colFragments[targetIdx].appendChild(newCards[i]);
+                    heights[targetIdx] += estimateCardHeight(newCards[i]);
+                }
+                for (let c = 0; c < columns.length; c++) {
+                    if (colFragments[c].childNodes.length > 0) {
+                        columns[c].appendChild(colFragments[c]);
+                    }
                 }
             }
         } else {
@@ -1432,19 +1515,36 @@ export function createCategoryController(state, options = {}) {
             return;
         }
 
-        const filtered = state.games.filter((game) =>
-            gameMatchesFilters(game, {
-                category: state.selectedCategory,
-                platform: state.selectedPlatform,
-                genre: state.selectedGenre,
-                year: state.selectedYear,
-                developer: state.selectedDeveloper,
-                query: rawQuery,
-            })
-        );
+        const activeCriteria = prepareFilterCriteria({
+            category: state.selectedCategory,
+            platform: state.selectedPlatform,
+            genre: state.selectedGenre,
+            year: state.selectedYear,
+            developer: state.selectedDeveloper,
+            query: rawQuery,
+        });
+        const filtered = [];
+        for (let i = 0; i < state.games.length; i++) {
+            const game = state.games[i];
+            if (gameMatchesCriteria(game, activeCriteria)) {
+                filtered.push(game);
+            }
+        }
 
         const sortedByQuery = query
-            ? filterAndSortByQuery(filtered, (g) => g.name, query, queryNormalizer)
+            ? filterAndSortByQuery(
+                  filtered,
+                  (g) =>
+                      searchQuery
+                          ? g._searchName !== undefined
+                              ? g._searchName
+                              : normalizeSearchText(g.name)
+                          : g._normName !== undefined
+                            ? g._normName
+                            : normalizeText(g.name),
+                  query,
+                  (v) => v
+              )
             : null;
 
         if (!query && state.selectedCategorySort === "popular") {
@@ -1509,8 +1609,20 @@ export function createCategoryController(state, options = {}) {
         closeFilterTray(false);
     });
 
+    let filterTraySearchTimer = 0;
     filterTraySearch?.addEventListener("input", () => {
-        renderActiveFilterTray();
+        if (filterTraySearchTimer) {
+            clearTimeout(filterTraySearchTimer);
+            filterTraySearchTimer = 0;
+        }
+        if (!String(filterTraySearch.value || "").trim()) {
+            renderActiveFilterTray();
+            return;
+        }
+        filterTraySearchTimer = setTimeout(() => {
+            filterTraySearchTimer = 0;
+            renderActiveFilterTray();
+        }, 90);
     });
 
     document.addEventListener("keydown", (event) => {
@@ -1532,9 +1644,24 @@ export function createCategoryController(state, options = {}) {
         displayFilteredGames();
     });
 
+    let categorySearchTimer = 0;
     categorySearchInput?.addEventListener("input", () => {
-        onFiltersChange?.(buildActiveReturnUrl());
-        displayFilteredGames();
+        if (categorySearchTimer) {
+            clearTimeout(categorySearchTimer);
+            categorySearchTimer = 0;
+        }
+        const runFilter = () => {
+            onFiltersChange?.(buildActiveReturnUrl());
+            displayFilteredGames();
+        };
+        if (!String(categorySearchInput.value || "").trim()) {
+            runFilter();
+            return;
+        }
+        categorySearchTimer = setTimeout(() => {
+            categorySearchTimer = 0;
+            runFilter();
+        }, 110);
     });
 
     categorySortTrigger?.addEventListener("click", (event) => {
@@ -1629,12 +1756,19 @@ export function createCategoryController(state, options = {}) {
         setHomeLayout(readStoredHomeLayout(), { persist: false });
     });
 
+    let resizeMasonryTimer = 0;
     window.addEventListener(
         "resize",
         () => {
-            if (currentMode === "games" && homeLayout === "grid") {
-                syncMasonryGrid(true);
-            }
+            if (currentMode !== "games" || homeLayout !== "grid") return;
+            if (getMasonryColumnCount() === activeMasonryColumnCount) return;
+            if (resizeMasonryTimer) clearTimeout(resizeMasonryTimer);
+            resizeMasonryTimer = setTimeout(() => {
+                resizeMasonryTimer = 0;
+                if (currentMode === "games" && homeLayout === "grid") {
+                    syncMasonryGrid(true);
+                }
+            }, 120);
         },
         { passive: true }
     );

@@ -16,6 +16,7 @@ import {
     searchCompatibilityByHardware,
     groupIdenticalCompatReports,
 } from "../lib/compatibility-api.js";
+import { createPlatformIcon } from "./platform-icons.js";
 
 const QUICK_HARDWARE_PRESETS = [
     { type: "soc", value: "Snapdragon 8 Gen 2" },
@@ -39,7 +40,13 @@ export function createCompatViewController() {
 
     const resultsToolbar = document.getElementById("results-toolbar");
     const filterInput = document.getElementById("results-filter-input");
-    const sortOptions = document.querySelectorAll(".compat-sort-option");
+    const sortDropdown = document.getElementById("compat-sort-dropdown");
+    const sortTrigger = document.getElementById("compat-sort-trigger");
+    const sortValueEl = document.getElementById("compat-sort-value");
+    const sortMenu = document.getElementById("compat-sort-menu");
+    const sortOptions = Array.from(
+        document.querySelectorAll(".compat-sort-option")
+    );
     const sortDirectionBtn = document.getElementById("compat-sort-direction");
     const statusFilterBtns = document.querySelectorAll(".compat-status-filter");
 
@@ -73,6 +80,44 @@ export function createCompatViewController() {
     function updateSortDirectionUI() {
         if (!sortDirectionBtn) return;
         sortDirectionBtn.textContent = state.sortDescending ? "↑" : "↓";
+    }
+
+    function syncSortDropdownUI() {
+        let activeLabel = "";
+        for (const opt of sortOptions) {
+            const isActive = opt.dataset.sort === state.sortBy;
+            opt.classList.toggle("active", isActive);
+            opt.setAttribute("aria-selected", isActive ? "true" : "false");
+            if (isActive) {
+                activeLabel =
+                    opt.querySelector("span")?.textContent?.trim() ||
+                    opt.textContent?.trim() ||
+                    "";
+            }
+        }
+        if (sortValueEl && activeLabel) {
+            sortValueEl.textContent = activeLabel;
+        }
+    }
+
+    function closeSortMenu({ returnFocus = false } = {}) {
+        if (!sortDropdown || !sortMenu || !sortTrigger) return;
+        if (sortMenu.hidden) return;
+        sortMenu.hidden = true;
+        sortDropdown.classList.remove("is-open");
+        sortTrigger.setAttribute("aria-expanded", "false");
+        if (returnFocus) {
+            sortTrigger.focus();
+        }
+    }
+
+    function openSortMenu() {
+        if (!sortDropdown || !sortMenu || !sortTrigger) return;
+        closeSuggestions();
+        closeAllReportPopovers();
+        sortMenu.hidden = false;
+        sortDropdown.classList.add("is-open");
+        sortTrigger.setAttribute("aria-expanded", "true");
     }
 
     function formatReportDate(isoString) {
@@ -577,16 +622,46 @@ export function createCompatViewController() {
 
                 const portMeta = document.createElement("span");
                 portMeta.className = "compat-port-meta";
-                portMeta.textContent = [
-                    port.platform,
+
+                if (port.platform) {
+                    const platformChip = document.createElement("span");
+                    platformChip.className = "compat-port-platform";
+                    const iconWrap = document.createElement("span");
+                    iconWrap.className = "compat-port-platform-icon";
+                    iconWrap.setAttribute("aria-hidden", "true");
+                    iconWrap.appendChild(
+                        createPlatformIcon(port.platform, {
+                            className: "compat-port-platform-svg",
+                        })
+                    );
+                    const platformLabel = document.createElement("span");
+                    platformLabel.textContent = port.platform;
+                    platformChip.append(iconWrap, platformLabel);
+                    portMeta.appendChild(platformChip);
+                }
+
+                const trailingMeta = [
                     port.version ? `v${port.version.replace(/^v/i, "")}` : "",
                     port.developer,
                 ]
                     .filter(Boolean)
                     .join(" · ");
 
+                if (trailingMeta) {
+                    if (port.platform) {
+                        const sep = document.createElement("span");
+                        sep.className = "compat-port-meta-sep";
+                        sep.setAttribute("aria-hidden", "true");
+                        sep.textContent = "·";
+                        portMeta.appendChild(sep);
+                    }
+                    const rest = document.createElement("span");
+                    rest.textContent = trailingMeta;
+                    portMeta.appendChild(rest);
+                }
+
                 portIdentity.append(portTitle);
-                if (portMeta.textContent) {
+                if (portMeta.childNodes.length > 0) {
                     portIdentity.append(portMeta);
                 }
 
@@ -889,9 +964,24 @@ export function createCompatViewController() {
         state.initialized = true;
 
         updateSortDirectionUI();
+        syncSortDropdownUI();
         renderQuickPresets();
 
-        hardwareInput?.addEventListener("input", renderHardwareSuggestions);
+        let hardwareInputTimer = 0;
+        hardwareInput?.addEventListener("input", () => {
+            if (hardwareInputTimer) {
+                clearTimeout(hardwareInputTimer);
+                hardwareInputTimer = 0;
+            }
+            if (!String(hardwareInput.value || "").trim()) {
+                renderHardwareSuggestions();
+                return;
+            }
+            hardwareInputTimer = setTimeout(() => {
+                hardwareInputTimer = 0;
+                renderHardwareSuggestions();
+            }, 90);
+        });
 
         hardwareForm?.addEventListener("submit", (event) => {
             event.preventDefault();
@@ -926,25 +1016,68 @@ export function createCompatViewController() {
             selectHardware(null);
         });
 
+        let filterInputTimer = 0;
         filterInput?.addEventListener("input", () => {
             state.filterQuery = filterInput.value;
-            renderGroupedResults();
+            if (filterInputTimer) {
+                clearTimeout(filterInputTimer);
+                filterInputTimer = 0;
+            }
+            if (!String(filterInput.value || "").trim()) {
+                renderGroupedResults();
+                return;
+            }
+            filterInputTimer = setTimeout(() => {
+                filterInputTimer = 0;
+                renderGroupedResults();
+            }, 110);
         });
 
-        sortOptions.forEach((btn) => {
+        sortTrigger?.addEventListener("click", (event) => {
+            event.stopPropagation();
+            if (sortMenu && !sortMenu.hidden) {
+                closeSortMenu();
+            } else {
+                openSortMenu();
+            }
+        });
+
+        sortTrigger?.addEventListener("keydown", (event) => {
+            if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+                event.preventDefault();
+                openSortMenu();
+                const activeOpt =
+                    sortOptions.find((o) => o.dataset.sort === state.sortBy) ||
+                    sortOptions[0];
+                activeOpt?.focus();
+            }
+        });
+
+        sortOptions.forEach((btn, idx) => {
             btn.addEventListener("click", () => {
                 const nextSort = btn.dataset.sort;
+                closeSortMenu({ returnFocus: true });
                 if (!nextSort || state.sortBy === nextSort) return;
                 state.sortBy = nextSort;
                 state.sortDescending = false;
-                sortOptions.forEach((other) => {
-                    other.classList.toggle(
-                        "active",
-                        other.dataset.sort === nextSort
-                    );
-                });
+                syncSortDropdownUI();
                 updateSortDirectionUI();
                 renderGroupedResults();
+            });
+
+            btn.addEventListener("keydown", (event) => {
+                if (event.key === "ArrowDown") {
+                    event.preventDefault();
+                    sortOptions[(idx + 1) % sortOptions.length]?.focus();
+                } else if (event.key === "ArrowUp") {
+                    event.preventDefault();
+                    sortOptions[
+                        (idx - 1 + sortOptions.length) % sortOptions.length
+                    ]?.focus();
+                } else if (event.key === "Escape") {
+                    event.preventDefault();
+                    closeSortMenu({ returnFocus: true });
+                }
             });
         });
 
@@ -980,6 +1113,15 @@ export function createCompatViewController() {
                 closeSuggestions();
             }
 
+            if (
+                sortDropdown &&
+                sortMenu &&
+                !sortMenu.hidden &&
+                !sortDropdown.contains(event.target)
+            ) {
+                closeSortMenu();
+            }
+
             const clickedTrigger = event.target.closest(
                 ".compat-reports-trigger"
             );
@@ -992,6 +1134,9 @@ export function createCompatViewController() {
             if (!state.active || event.key !== "Escape") return;
             if (suggestionsBox && !suggestionsBox.hidden) {
                 closeSuggestions();
+            }
+            if (sortMenu && !sortMenu.hidden) {
+                closeSortMenu({ returnFocus: true });
             }
             closeAllReportPopovers();
         });
@@ -1078,6 +1223,7 @@ export function createCompatViewController() {
         state.active = Boolean(isActive);
         if (!state.active) {
             closeSuggestions();
+            closeSortMenu();
             closeAllReportPopovers();
         }
     }

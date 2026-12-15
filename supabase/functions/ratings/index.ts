@@ -129,7 +129,7 @@ Deno.serve(async (request: Request) => {
     if (request.method === "GET") {
       const ratings = await rpc("napl_get_ratings", {});
       return json(ratings || { ports: [], global_avg: 0 }, 200, {
-        "Cache-Control": "no-store",
+        "Cache-Control": "public, max-age=300, s-maxage=600",
       });
     }
 

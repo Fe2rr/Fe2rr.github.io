@@ -21,6 +21,41 @@ const sessionFailedUrls = new Set();
 
 let resolvedStorageLoaded = false;
 let resolvedStorageStore = {};
+let saveResolvedTimer = 0;
+let saveResolvedDirty = false;
+let imageCacheOpenPromise = null;
+
+function flushResolvedStorageNow() {
+    if (saveResolvedTimer) {
+        clearTimeout(saveResolvedTimer);
+        saveResolvedTimer = 0;
+    }
+    if (!saveResolvedDirty) return;
+    saveResolvedDirty = false;
+
+    try {
+        const entries = Object.entries(resolvedStorageStore);
+        if (entries.length > MAX_RESOLVED_URL_ENTRIES) {
+            entries.sort(
+                (a, b) => (a[1]?.updatedAt || 0) - (b[1]?.updatedAt || 0)
+            );
+            const trimmed = entries.slice(
+                entries.length - MAX_RESOLVED_URL_ENTRIES
+            );
+            resolvedStorageStore = Object.fromEntries(trimmed);
+        }
+        localStorage.setItem(
+            RESOLVED_URL_STORAGE_KEY,
+            JSON.stringify(resolvedStorageStore)
+        );
+    } catch {
+        // Ignore storage quota or private-mode errors
+    }
+}
+
+if (typeof window !== "undefined") {
+    window.addEventListener("pagehide", flushResolvedStorageNow);
+}
 
 function loadResolvedStorage() {
     if (resolvedStorageLoaded) return resolvedStorageStore;
@@ -57,24 +92,9 @@ function loadResolvedStorage() {
 }
 
 function saveResolvedStorage() {
-    try {
-        const entries = Object.entries(resolvedStorageStore);
-        if (entries.length > MAX_RESOLVED_URL_ENTRIES) {
-            entries.sort(
-                (a, b) => (a[1]?.updatedAt || 0) - (b[1]?.updatedAt || 0)
-            );
-            const trimmed = entries.slice(
-                entries.length - MAX_RESOLVED_URL_ENTRIES
-            );
-            resolvedStorageStore = Object.fromEntries(trimmed);
-        }
-        localStorage.setItem(
-            RESOLVED_URL_STORAGE_KEY,
-            JSON.stringify(resolvedStorageStore)
-        );
-    } catch {
-        // Ignore storage quota or private-mode errors
-    }
+    saveResolvedDirty = true;
+    if (saveResolvedTimer) return;
+    saveResolvedTimer = setTimeout(flushResolvedStorageNow, 500);
 }
 
 export function getCachedResolvedCoverUrl(originalUrl) {
@@ -205,7 +225,12 @@ export async function getCachedOrFetchImageSrc(url) {
         try {
             let cache = null;
             try {
-                cache = await window.caches.open(IMAGE_CACHE_NAME);
+                if (!imageCacheOpenPromise) {
+                    imageCacheOpenPromise = window.caches
+                        .open(IMAGE_CACHE_NAME)
+                        .catch(() => null);
+                }
+                cache = await imageCacheOpenPromise;
             } catch {
                 cache = null;
             }

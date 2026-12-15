@@ -79,21 +79,43 @@ function createSeparatorElement() {
     return wrapper;
 }
 
-function isOnlySeparatorMutation(mutation) {
+function isAdRelevantNode(node) {
+    if (!(node instanceof Element)) return false;
+    if (node.classList.contains(SEPARATOR_CLASS)) return false;
+    if (
+        node.matches(AD_CANDIDATE_SELECTOR) ||
+        node.tagName === "IFRAME"
+    ) {
+        return true;
+    }
+    return Boolean(node.querySelector?.(AD_CANDIDATE_SELECTOR));
+}
+
+function isAdRelevantMutation(mutation) {
     if (mutation.type === "attributes") {
-        return mutation.target instanceof Element &&
-            mutation.target.classList.contains(SEPARATOR_CLASS);
+        const target = mutation.target;
+        if (!(target instanceof Element)) return false;
+        if (target.classList.contains(SEPARATOR_CLASS)) return false;
+        if (mutation.attributeName === "hidden") {
+            return (
+                target.classList.contains("spa-view") ||
+                target.matches(AD_CANDIDATE_SELECTOR) ||
+                Boolean(target.closest(AD_CANDIDATE_SELECTOR))
+            );
+        }
+        return (
+            target.matches(AD_CANDIDATE_SELECTOR) ||
+            Boolean(target.closest(AD_CANDIDATE_SELECTOR))
+        );
     }
     if (mutation.type === "childList") {
-        const allNodes = [...mutation.addedNodes, ...mutation.removedNodes];
-        return (
-            allNodes.length > 0 &&
-            allNodes.every(
-                (node) =>
-                    node instanceof Element &&
-                    node.classList.contains(SEPARATOR_CLASS)
-            )
-        );
+        for (const node of mutation.addedNodes) {
+            if (isAdRelevantNode(node)) return true;
+        }
+        for (const node of mutation.removedNodes) {
+            if (isAdRelevantNode(node)) return true;
+        }
+        return false;
     }
     return false;
 }
@@ -167,7 +189,7 @@ export function initAdSeparators() {
     const mutationObserver =
         typeof MutationObserver === "function"
             ? new MutationObserver((mutations) => {
-                  if (mutations.every(isOnlySeparatorMutation)) {
+                  if (!mutations.some(isAdRelevantMutation)) {
                       return;
                   }
                   scheduleSync();

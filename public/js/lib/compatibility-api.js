@@ -17,10 +17,12 @@ let devicesCache = null;
 let devicesPromise = null;
 const compatibilitySearchCache = new Map();
 const compatibilitySearchPromises = new Map();
-const COMPATIBILITY_SEARCH_CACHE_TTL = 5 * 60_000;
+const COMPATIBILITY_SEARCH_CACHE_TTL = 30 * 60_000;
 
 const COMPATIBILITY_CACHE_PREFIX = "napl_compatibility_v2:";
-const COMPATIBILITY_CACHE_TTL = 15 * 60_000;
+const COMPATIBILITY_CACHE_TTL = 60 * 60_000;
+const COMPAT_OVERRIDES_STORAGE_KEY = "napl_compat_overrides_v1";
+const COMPAT_OVERRIDES_TTL_MS = 6 * 60 * 60_000;
 
 export const COMPAT_STATUSES = [
     {
@@ -143,6 +145,162 @@ function writeCachedCompatibility(data) {
     } catch {
         // Storage may be unavailable or full; the API response still works.
     }
+}
+
+function readCompatOverrides() {
+    try {
+        const raw = localStorage.getItem(COMPAT_OVERRIDES_STORAGE_KEY);
+        if (!raw) return {};
+        const parsed = JSON.parse(raw);
+        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+            return {};
+        }
+
+        const now = Date.now();
+        const active = {};
+        let pruned = false;
+        for (const [portId, entry] of Object.entries(parsed)) {
+            if (
+                entry &&
+                typeof entry.savedAt === "number" &&
+                now - entry.savedAt <= COMPAT_OVERRIDES_TTL_MS &&
+                entry.summary &&
+                typeof entry.summary === "object"
+            ) {
+                active[portId] = normalizeCompatSummary(entry.summary);
+            } else {
+                pruned = true;
+            }
+        }
+
+        if (pruned) {
+            const compact = {};
+            for (const [portId, entry] of Object.entries(parsed)) {
+                if (active[portId]) compact[portId] = entry;
+            }
+            if (Object.keys(compact).length > 0) {
+                localStorage.setItem(COMPAT_OVERRIDES_STORAGE_KEY, JSON.stringify(compact));
+            } else {
+                localStorage.removeItem(COMPAT_OVERRIDES_STORAGE_KEY);
+            }
+        }
+
+        return active;
+    } catch {
+        return {};
+    }
+}
+
+function saveCompatOverride(portId, summary) {
+    if (!portId || !summary || typeof summary !== "object") return;
+    try {
+        const raw = localStorage.getItem(COMPAT_OVERRIDES_STORAGE_KEY);
+        const parsed = raw ? JSON.parse(raw) : {};
+        const map =
+            parsed && typeof parsed === "object" && !Array.isArray(parsed)
+                ? parsed
+                : {};
+        const now = Date.now();
+        map[portId] = {
+            savedAt: now,
+            summary: normalizeCompatSummary(summary),
+        };
+        const entries = Object.entries(map).filter(
+            ([, entry]) =>
+                entry &&
+                typeof entry.savedAt === "number" &&
+                now - entry.savedAt <= COMPAT_OVERRIDES_TTL_MS
+        );
+        localStorage.setItem(
+            COMPAT_OVERRIDES_STORAGE_KEY,
+            JSON.stringify(Object.fromEntries(entries.slice(-40)))
+        );
+    } catch {
+        // Ignore storage write errors.
+    }
+}
+
+function clearHardwareSearchStorageCache() {
+    try {
+        const prefix = COMPATIBILITY_CACHE_PREFIX + "hardware-search:";
+        const toRemove = [];
+        for (let i = 0; i < localStorage.length; i++) {
+            const key = localStorage.key(i);
+            if (key?.startsWith(prefix)) toRemove.push(key);
+        }
+        for (const key of toRemove) localStorage.removeItem(key);
+    } catch {
+        // Ignore storage errors.
+    }
+}
+
+async function searchSnapshotCompatibility({ deviceId, soc, query, limit }) {
+    const snapshot = await loadCommunitySummary();
+    const compatibility = snapshot?.compatibility;
+    if (!compatibility || typeof compatibility !== "object") {
+        return null;
+    }
+
+    const snapshotValues = Object.values(compatibility);
+    const hasReportDetails =
+        snapshotValues.length === 0 ||
+        snapshotValues.some((item) => Array.isArray(item?.reports));
+    if (!hasReportDetails) {
+        return null;
+    }
+
+    const overrides = readCompatOverrides();
+    const merged = { ...compatibility, ...overrides };
+
+    const deviceIdLower = deviceId.toLowerCase();
+    const socLower = soc.toLowerCase();
+    const queryTerms = query
+        ? query.toLowerCase().split(/\s+/).filter(Boolean)
+        : [];
+
+    const matches = [];
+    for (const [portId, rawSummary] of Object.entries(merged)) {
+        const reports = rawSummary?.reports;
+        if (!Array.isArray(reports) || reports.length === 0) continue;
+
+        for (const report of reports) {
+            if (!report || typeof report !== "object") continue;
+
+            const repDeviceId = String(report.deviceId || "").trim();
+            const repDeviceName = String(report.deviceName || repDeviceId).trim();
+            const repDeviceSoc = String(report.deviceSoc || "").trim();
+            const repDeviceType = String(report.deviceType || "phone").trim() || "phone";
+
+            if (deviceIdLower && repDeviceId.toLowerCase() !== deviceIdLower) {
+                continue;
+            }
+            if (socLower) {
+                const socTarget = (repDeviceSoc || repDeviceName).toLowerCase();
+                if (!socTarget.includes(socLower)) continue;
+            }
+            if (queryTerms.length > 0) {
+                const haystack = `${repDeviceName} ${repDeviceSoc} ${repDeviceId}`.toLowerCase();
+                if (!queryTerms.every((term) => haystack.includes(term))) continue;
+            }
+
+            const meta = getCompatStatusMeta(report.status, report.works);
+            matches.push({
+                portId,
+                deviceId: repDeviceId,
+                deviceName: repDeviceName,
+                deviceSoc: repDeviceSoc,
+                deviceType: repDeviceType,
+                status: meta.id,
+                works: meta.works,
+                updatedAt: String(report.updatedAt || ""),
+            });
+        }
+    }
+
+    matches.sort(
+        (a, b) => (Date.parse(b.updatedAt || "") || 0) - (Date.parse(a.updatedAt || "") || 0)
+    );
+    return matches.slice(0, limit);
 }
 
 export function parseDeviceDisplayParts(rawName, explicitSoc = "") {
@@ -441,25 +599,38 @@ export async function searchCompatibilityByHardware({
         return memoryCached.value;
     }
 
-    const storageKey = COMPATIBILITY_CACHE_PREFIX + "hardware-search:" + encodeURIComponent(cacheKey);
-    try {
-        const stored = JSON.parse(localStorage.getItem(storageKey) || "null");
-        const ttl = Array.isArray(stored?.value) && stored.value.length === 0
-            ? 60_000
-            : COMPATIBILITY_SEARCH_CACHE_TTL;
-        if (stored && typeof stored.savedAt === "number" && now - stored.savedAt < ttl && Array.isArray(stored.value)) {
-            compatibilitySearchCache.set(cacheKey, stored);
-            return stored.value;
-        }
-    } catch {
-        // Continue with a network request when local storage is unavailable.
-    }
-
     if (compatibilitySearchPromises.has(cacheKey)) {
         return compatibilitySearchPromises.get(cacheKey);
     }
 
     const request = (async () => {
+        // Search the static GitHub community snapshot (+ local overrides) first
+        // so Compatibility page queries trigger zero Supabase invocations or egress.
+        try {
+            const snapshotResults = await searchSnapshotCompatibility(normalized);
+            if (Array.isArray(snapshotResults)) {
+                const entry = { savedAt: Date.now(), value: snapshotResults };
+                compatibilitySearchCache.set(cacheKey, entry);
+                return snapshotResults;
+            }
+        } catch (error) {
+            console.warn("NAPL: static compatibility search unavailable; falling back to API.", error);
+        }
+
+        const storageKey = COMPATIBILITY_CACHE_PREFIX + "hardware-search:" + encodeURIComponent(cacheKey);
+        try {
+            const stored = JSON.parse(localStorage.getItem(storageKey) || "null");
+            const ttl = Array.isArray(stored?.value) && stored.value.length === 0
+                ? 60_000
+                : COMPATIBILITY_SEARCH_CACHE_TTL;
+            if (stored && typeof stored.savedAt === "number" && Date.now() - stored.savedAt < ttl && Array.isArray(stored.value)) {
+                compatibilitySearchCache.set(cacheKey, stored);
+                return stored.value;
+            }
+        } catch {
+            // Continue with a network request when local storage is unavailable.
+        }
+
         const params = new URLSearchParams({ action: "search" });
         if (normalized.deviceId) params.set("device_id", normalized.deviceId);
         if (normalized.soc) params.set("soc", normalized.soc);
@@ -583,7 +754,12 @@ export async function loadGameCompatibility(portIds, fresh = false) {
     const missingIds = [];
 
     if (!fresh) {
+        const overrides = readCompatOverrides();
         for (const id of cleanIds) {
+            if (overrides[id]) {
+                cached[id] = overrides[id];
+                continue;
+            }
             const value = readCachedCompatibility(id);
             if (value) cached[id] = value;
             else missingIds.push(id);
@@ -595,10 +771,15 @@ export async function loadGameCompatibility(portIds, fresh = false) {
         try {
             const snapshot = await loadCommunitySummary();
             const compatibility = snapshot?.compatibility;
+            const snapshotValues =
+                compatibility && typeof compatibility === "object"
+                    ? Object.values(compatibility)
+                    : [];
             const hasReportDetails =
                 compatibility &&
                 typeof compatibility === "object" &&
-                Object.values(compatibility).some((item) => Array.isArray(item?.reports));
+                (snapshotValues.length === 0 ||
+                    snapshotValues.some((item) => Array.isArray(item?.reports)));
 
             if (hasReportDetails) {
                 const fromSnapshot = {};
@@ -707,10 +888,26 @@ export function createCompatibilityActions() {
 
             compatibilitySearchCache.clear();
             compatibilitySearchPromises.clear();
+            clearHardwareSearchStorageCache();
+
+            if (data.summary && typeof data.summary === "object") {
+                const normalizedSummary = normalizeCompatSummary(data.summary);
+                writeCachedCompatibility({ [portId]: normalizedSummary });
+                saveCompatOverride(portId, normalizedSummary);
+                return {
+                    report: data.report,
+                    summary: normalizedSummary,
+                };
+            }
+
             const refreshed = await loadGameCompatibility([portId], true);
+            const fallbackSummary = refreshed[portId] || null;
+            if (fallbackSummary) {
+                saveCompatOverride(portId, fallbackSummary);
+            }
             return {
                 report: data.report,
-                summary: refreshed[portId] || data.summary || null,
+                summary: fallbackSummary,
             };
         },
 

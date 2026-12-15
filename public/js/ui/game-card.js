@@ -15,6 +15,11 @@ import { getUnreadNotificationForGame } from "../lib/favorite-notifications.js";
 import { createCardUpdateBadge } from "./notifications.js";
 import { createPlatformIcon } from "./platform-icons.js";
 
+const REDUCED_MOTION_QUERY =
+    typeof window !== "undefined"
+        ? window.matchMedia?.("(prefers-reduced-motion: reduce)")
+        : null;
+
 export function getRepresentativePort(game) {
     if (!game || !Array.isArray(game.ports)) {
         return null;
@@ -301,7 +306,9 @@ export function createHomeGameCard(game, port, options = {}) {
     );
     const rawYear = game.year || port?.year;
     const yearDisplay =
-        normalizeYearValue(rawYear) || String(rawYear || "").trim();
+        (game._yearDisplay !== undefined && game.year
+            ? game._yearDisplay
+            : normalizeYearValue(rawYear)) || String(rawYear || "").trim();
 
     if (platformLabel || yearDisplay) {
         const metaRow = document.createElement("div");
@@ -351,7 +358,9 @@ export function createHomeGameCard(game, port, options = {}) {
         content.appendChild(metaRow);
     }
 
-    const genres = extractGameGenres(game?.genre);
+    const genres = Array.isArray(game?._genres)
+        ? game._genres
+        : extractGameGenres(game?.genre);
     const genreLabel =
         genres.length > 0
             ? genres.slice(0, 3).join(", ")
@@ -381,21 +390,39 @@ export function createHomeGameCard(game, port, options = {}) {
         element.appendChild(favoriteButton);
     }
 
-    const reducedMotionQuery = window.matchMedia?.(
-        "(prefers-reduced-motion: reduce)"
-    );
+    let cachedRect = null;
+    let spotRafId = 0;
+    let pendingSpotX = 0;
+    let pendingSpotY = 0;
+
+    element.addEventListener("pointerenter", (event) => {
+        if (REDUCED_MOTION_QUERY?.matches) return;
+        if (event.pointerType && event.pointerType !== "mouse") return;
+        cachedRect = element.getBoundingClientRect();
+    });
 
     element.addEventListener("pointermove", (event) => {
-        if (reducedMotionQuery?.matches) return;
-        const rect = element.getBoundingClientRect();
+        if (REDUCED_MOTION_QUERY?.matches) return;
+        if (event.pointerType && event.pointerType !== "mouse") return;
+        const rect = cachedRect || (cachedRect = element.getBoundingClientRect());
         if (!rect.width || !rect.height) return;
-        const x = ((event.clientX - rect.left) / rect.width) * 100;
-        const y = ((event.clientY - rect.top) / rect.height) * 100;
-        element.style.setProperty("--spot-x", `${x.toFixed(1)}%`);
-        element.style.setProperty("--spot-y", `${y.toFixed(1)}%`);
+        pendingSpotX = ((event.clientX - rect.left) / rect.width) * 100;
+        pendingSpotY = ((event.clientY - rect.top) / rect.height) * 100;
+        if (!spotRafId) {
+            spotRafId = requestAnimationFrame(() => {
+                spotRafId = 0;
+                element.style.setProperty("--spot-x", `${pendingSpotX.toFixed(1)}%`);
+                element.style.setProperty("--spot-y", `${pendingSpotY.toFixed(1)}%`);
+            });
+        }
     });
 
     element.addEventListener("pointerleave", () => {
+        cachedRect = null;
+        if (spotRafId) {
+            cancelAnimationFrame(spotRafId);
+            spotRafId = 0;
+        }
         element.style.removeProperty("--spot-x");
         element.style.removeProperty("--spot-y");
     });

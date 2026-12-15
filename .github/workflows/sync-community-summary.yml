@@ -5,8 +5,8 @@ on:
     paths:
       - ".github/workflows/sync-community-summary.yml"
   schedule:
-    # Static community snapshot is refreshed hourly; vote submissions update the active port immediately.
-    - cron: "17 * * * *"
+    # Static community snapshot is refreshed every 4 hours; client overrides reflect votes/reports immediately.
+    - cron: "17 */4 * * *"
   workflow_dispatch:
 
 concurrency:

@@ -29,27 +29,62 @@ function isLocalPreviewHost() {
 }
 
 let coverManifestPromise = null;
+let coverManifestData = null;
+
 export function preloadCoverManifest() {
     if (typeof window === "undefined") return Promise.resolve({});
+    if (coverManifestData) return Promise.resolve(coverManifestData);
     if (!coverManifestPromise) {
         const manifestUrl = new URL("assets/covers/manifest.json", window.location.href).toString();
         coverManifestPromise = fetch(manifestUrl, { cache: "default" })
             .then((response) => (response.ok ? response.json() : {}))
-            .catch(() => ({}));
+            .catch(() => ({}))
+            .then((data) => {
+                coverManifestData = data && typeof data === "object" ? data : {};
+                return coverManifestData;
+            });
     }
     return coverManifestPromise;
 }
 
-async function getStaticCoverUrl(rawUrl) {
+function getStaticCoverUrlSync(rawUrl) {
+    if (!coverManifestData || typeof window === "undefined") return "";
     const cleanRaw = String(rawUrl || "").trim();
-    if (!cleanRaw || typeof window === "undefined") return "";
+    if (!cleanRaw) return "";
+    const mapped = String(coverManifestData?.covers?.[cleanRaw] || "").trim();
+    if (!mapped) return "";
     try {
-        const manifest = await preloadCoverManifest();
-        const mapped = String(manifest?.covers?.[cleanRaw] || "").trim();
-        if (!mapped) return "";
         return new URL(mapped, window.location.href).toString();
     } catch {
         return "";
+    }
+}
+
+async function getStaticCoverUrl(rawUrl) {
+    const syncHit = getStaticCoverUrlSync(rawUrl);
+    if (syncHit) return syncHit;
+    if (coverManifestData) return "";
+    const cleanRaw = String(rawUrl || "").trim();
+    if (!cleanRaw || typeof window === "undefined") return "";
+    try {
+        await preloadCoverManifest();
+        return getStaticCoverUrlSync(cleanRaw);
+    } catch {
+        return "";
+    }
+}
+
+function isSameOriginStaticCoverUrl(url) {
+    const clean = String(url || "").trim();
+    if (!clean || typeof window === "undefined") return false;
+    try {
+        const parsed = new URL(clean, window.location.href);
+        return (
+            parsed.origin === window.location.origin &&
+            parsed.pathname.includes("/assets/covers/")
+        );
+    } catch {
+        return false;
     }
 }
 
@@ -229,6 +264,23 @@ export async function loadCoverImage(imgElement, coverUrl, onUnavailable) {
     const cachedResolved = getCachedResolvedCoverUrl(rawUrl);
     const effectiveUrl = cachedResolved || rawUrl;
 
+    // Fast path for same-origin static WebP covers: let the browser's native
+    // HTTP cache, loading="lazy", and fetchPriority handle them directly.
+    if (isSameOriginStaticCoverUrl(effectiveUrl)) {
+        imgElement.addEventListener(
+            "error",
+            () => {
+                markCoverUrlFailed(rawUrl);
+                if (typeof onUnavailable === "function") {
+                    onUnavailable();
+                }
+            },
+            { once: true }
+        );
+        imgElement.src = effectiveUrl;
+        return;
+    }
+
     // Fast synchronous hit from in-memory ObjectURL map (zero flicker)
     const memoryHit = getMemoryCachedImageSrc(effectiveUrl);
     if (memoryHit) {
@@ -280,6 +332,29 @@ export async function loadCoverImage(imgElement, coverUrl, onUnavailable) {
     imgElement.src = effectiveUrl;
 }
 
+function attachDirectStaticCover(imgElement, staticUrl, rawUrl, width, onUnavailable) {
+    if (isCoverUrlFailed(staticUrl)) {
+        const fallbackUrl = getOptimizedCoverUrl(rawUrl, width) || rawUrl;
+        return loadCoverImage(imgElement, fallbackUrl, () =>
+            loadCoverImage(imgElement, rawUrl, onUnavailable)
+        );
+    }
+
+    imgElement.addEventListener(
+        "error",
+        () => {
+            markCoverUrlFailed(staticUrl);
+            const fallbackUrl = getOptimizedCoverUrl(rawUrl, width) || rawUrl;
+            loadCoverImage(imgElement, fallbackUrl, () =>
+                loadCoverImage(imgElement, rawUrl, onUnavailable)
+            );
+        },
+        { once: true }
+    );
+    imgElement.src = staticUrl;
+    return Promise.resolve();
+}
+
 export async function loadOptimizedCoverImage(
     imgElement,
     coverUrl,
@@ -287,15 +362,24 @@ export async function loadOptimizedCoverImage(
     width = 180
 ) {
     const rawUrl = String(coverUrl || "").trim();
-    const staticUrl = await getStaticCoverUrl(rawUrl);
-    if (staticUrl) {
-        const fallbackUrl = getOptimizedCoverUrl(rawUrl, width) || rawUrl;
-        return loadCoverImage(imgElement, staticUrl, () =>
-            loadCoverImage(imgElement, fallbackUrl, () =>
-                loadCoverImage(imgElement, rawUrl, onUnavailable)
-            )
-        );
+    if (!imgElement || !rawUrl) {
+        if (typeof onUnavailable === "function") onUnavailable();
+        return;
     }
+
+    // Synchronous path once manifest is loaded (avoids microtask delay and preserves native lazy loading)
+    const syncStaticUrl = getStaticCoverUrlSync(rawUrl);
+    if (syncStaticUrl) {
+        return attachDirectStaticCover(imgElement, syncStaticUrl, rawUrl, width, onUnavailable);
+    }
+
+    if (!coverManifestData) {
+        const staticUrl = await getStaticCoverUrl(rawUrl);
+        if (staticUrl) {
+            return attachDirectStaticCover(imgElement, staticUrl, rawUrl, width, onUnavailable);
+        }
+    }
+
     const optimizedUrl = getOptimizedCoverUrl(rawUrl, width);
     if (optimizedUrl) {
         return loadCoverImage(imgElement, optimizedUrl, () =>

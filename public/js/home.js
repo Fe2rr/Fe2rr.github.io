@@ -11,22 +11,32 @@ import {
 import { clearHeroViewTransitions } from "./lib/helpers.js";
 import { initNavigation } from "./ui/navigation.js?v=6";
 import { initNotifications } from "./ui/notifications.js";
-import { initSearch } from "./ui/search.js?v=3";
+import { initSearch } from "./ui/search.js?v=4";
 import { initThemeToggle } from "./ui/theme.js?v=2";
 import { renderErrorBox, renderListSkeletons } from "./ui/loading.js";
-import { createCategoryController } from "./ui/categories.js?v=5";
+import { createCategoryController } from "./ui/categories.js?v=6";
 import { createSpotlightController } from "./ui/spotlight.js";
-import { createGameViewController } from "./ui/game-view.js";
-import { createCompatViewController } from "./ui/compat-view.js";
-import { initAdSeparators } from "./ui/ads.js";
 
 initThemeToggle();
+
+// Start fetching catalog and cover manifest immediately in parallel with UI wiring
+const initialCatalogPromise = loadCatalog();
+const initialManifestPromise = preloadCoverManifest();
 
 const DEFAULT_TITLE = "NAPL — Native Android Port List";
 // Load AdSense after the initial route has rendered meaningful content.
 // Game deep links hydrate asynchronously, so loading it in <head> scans an empty view.
 let adSenseLoadPromise = null;
+let adSeparatorsInitialized = false;
 function loadAdSense() {
+    if (!adSeparatorsInitialized) {
+        adSeparatorsInitialized = true;
+        import("./ui/ads.js")
+            .then(({ initAdSeparators }) => initAdSeparators())
+            .catch(() => {
+                // Ignore non-critical ad separator init errors
+            });
+    }
     if (adSenseLoadPromise) return adSenseLoadPromise;
     adSenseLoadPromise = new Promise((resolve) => {
         const script = document.createElement("script");
@@ -38,22 +48,6 @@ function loadAdSense() {
         document.head.appendChild(script);
     });
     return adSenseLoadPromise;
-}
-
-function requestAdUnit(containerId) {
-    const container = document.getElementById(containerId);
-    const ad = container?.querySelector("ins.adsbygoogle");
-    if (!ad || ad.dataset.naplRequested === "true") return;
-
-    ad.dataset.naplRequested = "true";
-    loadAdSense().then(() => {
-        try {
-            (window.adsbygoogle = window.adsbygoogle || []).push({});
-        } catch (error) {
-            ad.dataset.naplRequested = "false";
-            console.warn("NAPL: could not request AdSense unit.", error);
-        }
-    });
 }
 
 const state = {
@@ -160,9 +154,9 @@ function setActiveSection(page) {
     document.body.classList.toggle("home-page", page === "home");
     document.body.classList.toggle("compatibility-page", page === "compatibility");
 
-    compatViewController.setActive(page === "compatibility");
+    compatViewController?.setActive(page === "compatibility");
     if (page !== "game") {
-        gameViewController.clear();
+        gameViewController?.clear();
     }
     if (page === "home") {
         clearHeroViewTransitions();
@@ -191,8 +185,63 @@ function runWithViewTransition(updateFn, { animate = true } = {}) {
 }
 
 const spotlightController = createSpotlightController();
-const gameViewController = createGameViewController();
-const compatViewController = createCompatViewController();
+
+let gameViewController = null;
+let gameViewControllerPromise = null;
+function getGameViewController() {
+    if (gameViewController) return Promise.resolve(gameViewController);
+    if (!gameViewControllerPromise) {
+        gameViewControllerPromise = import("./ui/game-view.js?v=2")
+            .then(({ createGameViewController }) => {
+                gameViewController = createGameViewController();
+                return gameViewController;
+            })
+            .catch((err) => {
+                gameViewControllerPromise = null;
+                throw err;
+            });
+    }
+    return gameViewControllerPromise;
+}
+
+let compatViewController = null;
+let compatViewControllerPromise = null;
+function getCompatViewController() {
+    if (compatViewController) return Promise.resolve(compatViewController);
+    if (!compatViewControllerPromise) {
+        compatViewControllerPromise = import("./ui/compat-view.js?v=3")
+            .then(({ createCompatViewController }) => {
+                compatViewController = createCompatViewController();
+                if (state.catalog) {
+                    compatViewController.syncCatalog(state.catalog);
+                }
+                return compatViewController;
+            })
+            .catch((err) => {
+                compatViewControllerPromise = null;
+                throw err;
+            });
+    }
+    return compatViewControllerPromise;
+}
+
+// Preload only the view chunk needed if landing directly on a deep link
+try {
+    const bootParams = new URLSearchParams(window.location.search);
+    if (bootParams.get("game")) {
+        getGameViewController().catch(() => {});
+    } else if (
+        bootParams.get("page") === "compatibility" ||
+        bootParams.get("device") ||
+        bootParams.get("soc")
+    ) {
+        getCompatViewController().catch(() => {});
+    }
+} catch {
+    // Ignore URL parsing errors
+}
+
+let activeRouteToken = 0;
 
 function syncSpotlightVisibility() {
     if (state.activePage !== "home") {
@@ -431,6 +480,7 @@ function showHomeRoute(params = new URLSearchParams(), { restoreScroll = false }
 }
 
 function showGameRoute(slug) {
+    const token = ++activeRouteToken;
     markGameNotificationsRead(slug);
     const shouldAnimate = state.hasHydratedRoute && state.activePage !== "game";
     state.hasHydratedRoute = true;
@@ -440,8 +490,21 @@ function showGameRoute(slug) {
             navController.setActiveCategory?.("", { page: "game" });
             window.scrollTo({ top: 0, behavior: "auto" });
             if (state.catalog) {
-                Promise.resolve(gameViewController.openGame(slug, state.catalog))
-                    .finally(() => requestAdUnit("game-ad"));
+                getGameViewController()
+                    .then((ctrl) => {
+                        if (token !== activeRouteToken || state.activePage !== "game") {
+                            return;
+                        }
+                        return ctrl.openGame(slug, state.catalog);
+                    })
+                    .catch((err) => {
+                        console.error("NAPL: could not load game view.", err);
+                    })
+                    .finally(() => {
+                        if (token === activeRouteToken) {
+                            loadAdSense();
+                        }
+                    });
             }
         },
         { animate: shouldAnimate }
@@ -449,6 +512,7 @@ function showGameRoute(slug) {
 }
 
 function showCompatRoute(params = new URLSearchParams()) {
+    const token = ++activeRouteToken;
     const shouldAnimate =
         state.hasHydratedRoute && state.activePage !== "compatibility";
     state.hasHydratedRoute = true;
@@ -457,8 +521,25 @@ function showCompatRoute(params = new URLSearchParams()) {
             setActiveSection("compatibility");
             navController.setActiveCategory?.("", { page: "compatibility" });
             window.scrollTo({ top: 0, behavior: "auto" });
-            compatViewController.open(state.catalog, params);
-            requestAnimationFrame(() => requestAdUnit("compatibility-ad"));
+            getCompatViewController()
+                .then((ctrl) => {
+                    if (
+                        token !== activeRouteToken ||
+                        state.activePage !== "compatibility"
+                    ) {
+                        return;
+                    }
+                    ctrl.setActive(true);
+                    return ctrl.open(state.catalog, params);
+                })
+                .catch((err) => {
+                    console.error("NAPL: could not load compatibility view.", err);
+                })
+                .finally(() => {
+                    if (token === activeRouteToken) {
+                        requestAnimationFrame(loadAdSense);
+                    }
+                });
         },
         { animate: shouldAnimate }
     );
@@ -704,7 +785,7 @@ async function initHomePage() {
                 state.platformOrder,
                 state.games
             );
-            compatViewController.syncCatalog(catalog);
+            compatViewController?.syncCatalog(catalog);
 
             if (!isBackgroundUpdate) {
                 applyRouteFromLocation();
@@ -716,7 +797,7 @@ async function initHomePage() {
             syncSpotlightVisibility();
 
             if (state.activePage === "home") {
-                requestAnimationFrame(() => requestAdUnit("index-ad"));
+                requestAnimationFrame(loadAdSense);
             }
 
             if (typeof window.requestAnimationFrame === "function") {
@@ -732,8 +813,8 @@ async function initHomePage() {
         };
 
         const [catalog] = await Promise.all([
-            loadCatalog(),
-            preloadCoverManifest(),
+            initialCatalogPromise.catch(() => loadCatalog()),
+            initialManifestPromise,
         ]);
         applyCatalog(catalog);
 
@@ -921,5 +1002,4 @@ function initScrollTopButton() {
 
 initFeatureBanners();
 initScrollTopButton();
-initAdSeparators();
 initHomePage();

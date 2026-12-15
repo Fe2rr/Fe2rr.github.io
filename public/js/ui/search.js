@@ -30,7 +30,10 @@ export function initSearch(options = {}) {
     function rebuildDuplicateNameIndex() {
         const counts = new Map();
         for (const game of games) {
-            const key = normalizeSearchText(game?.name || "");
+            const key =
+                game?._searchName !== undefined
+                    ? game._searchName
+                    : normalizeSearchText(game?.name || "");
             if (!key) continue;
             counts.set(key, (counts.get(key) || 0) + 1);
         }
@@ -95,9 +98,12 @@ export function initSearch(options = {}) {
 
         const allMatches = filterAndSortByQuery(
             games,
-            (game) => game.name,
+            (game) =>
+                game._searchName !== undefined
+                    ? game._searchName
+                    : normalizeSearchText(game.name),
             query,
-            normalizeSearchText
+            (v) => v
         );
         const matches = allMatches.slice(0, MAX_SUGGESTIONS);
 
@@ -108,7 +114,10 @@ export function initSearch(options = {}) {
 
         const visibleNameCounts = new Map();
         for (const game of matches) {
-            const key = normalizeSearchText(game?.name || "");
+            const key =
+                game?._searchName !== undefined
+                    ? game._searchName
+                    : normalizeSearchText(game?.name || "");
             if (!key) continue;
             visibleNameCounts.set(key, (visibleNameCounts.get(key) || 0) + 1);
         }
@@ -126,7 +135,10 @@ export function initSearch(options = {}) {
             titleSpan.textContent = game.name;
             link.appendChild(titleSpan);
 
-            const nameKey = normalizeSearchText(game?.name || "");
+            const nameKey =
+                game?._searchName !== undefined
+                    ? game._searchName
+                    : normalizeSearchText(game?.name || "");
             const isDuplicate =
                 duplicateNameKeys.has(nameKey) ||
                 (visibleNameCounts.get(nameKey) || 0) > 1;
@@ -196,7 +208,21 @@ export function initSearch(options = {}) {
         toggleSearch();
     });
 
-    searchInput?.addEventListener("input", renderSuggestions);
+    let searchInputTimer = 0;
+    searchInput?.addEventListener("input", () => {
+        if (searchInputTimer) {
+            clearTimeout(searchInputTimer);
+            searchInputTimer = 0;
+        }
+        if (!String(searchInput.value || "").trim()) {
+            renderSuggestions();
+            return;
+        }
+        searchInputTimer = setTimeout(() => {
+            searchInputTimer = 0;
+            renderSuggestions();
+        }, 80);
+    });
 
     searchInput?.addEventListener("keydown", (event) => {
         if (event.key !== "Enter") return;

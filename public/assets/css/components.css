@@ -8,12 +8,14 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  min-height: 38px;
-  padding: 6px 14px;
+  min-height: 36px;
+  padding: 6px 13px;
   background: var(--surface-1);
   border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-sm);
-  color: var(--text-main);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-card);
+  color: var(--text-secondary);
+  font-family: var(--font-display);
   font-size: 13px;
   font-weight: 600;
   transition:
@@ -162,6 +164,7 @@
   position: relative;
   overflow: hidden;
   isolation: isolate;
+  contain: layout style paint;
   display: flex;
   min-width: 0;
   max-width: 100%;

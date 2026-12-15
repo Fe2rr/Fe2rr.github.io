@@ -2,6 +2,8 @@ import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
 import zlib from "node:zlib";
+import crypto from "node:crypto";
+import { promisify } from "node:util";
 import { fileURLToPath } from "node:url";
 import {
   inspectLaunchboxUrl,
@@ -36,19 +38,83 @@ const MIME_TYPES = {
   ".txt": "text/plain; charset=utf-8",
 };
 
+const brotliCompressAsync = promisify(zlib.brotliCompress);
+const gzipAsync = promisify(zlib.gzip);
+
 const COMPRESSIBLE_RE = /^(?:text\/|application\/(?:json|javascript|manifest\+json)|image\/svg\+xml)/i;
 
-const remoteJsonCache = new Map(); // path -> { body: Buffer, fetchedAt: number }
+const remoteJsonCache = new Map(); // path -> { body: Buffer, etag: string, br: Buffer | null, gzip: Buffer | null, fetchedAt: number }
 const REMOTE_JSON_TTL_MS = 5 * 60 * 1000;
 const steamCoverUrlCache = new Map();
 const STEAM_COVER_TTL_MS = 24 * 60 * 60 * 1000;
 
-function sendBuffer(req, res, statusCode, buffer, contentType, cacheControl = "no-store") {
+const staticFileCache = new Map(); // filePath -> { mtimeMs, size, body, etag, br, gzip, contentType }
+const STATIC_FILE_CACHE_MAX = 140;
+const STATIC_FILE_MAX_CACHE_BYTES = 2 * 1024 * 1024;
+
+function computeWeakEtag(buffer, salt = "") {
+  const hash = crypto
+    .createHash("sha1")
+    .update(buffer)
+    .digest("base64url")
+    .slice(0, 16);
+  return salt ? `W/"${buffer.length.toString(16)}-${salt}-${hash}"` : `W/"${buffer.length.toString(16)}-${hash}"`;
+}
+
+function matchesIfNoneMatch(req, etag) {
+  if (!etag) return false;
+  const inm = String(req.headers["if-none-match"] || "").trim();
+  if (!inm) return false;
+  if (inm === "*") return true;
+  return inm
+    .split(",")
+    .map((part) => part.trim())
+    .some((tag) => tag === etag || tag.replace(/^W\//, "") === etag.replace(/^W\//, ""));
+}
+
+async function getCompressedVariant(entry, encoding) {
+  if (encoding === "br") {
+    if (!entry.br) {
+      entry.br = await brotliCompressAsync(entry.body, {
+        params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 4 },
+      });
+    }
+    return entry.br;
+  }
+  if (encoding === "gzip") {
+    if (!entry.gzip) {
+      entry.gzip = await gzipAsync(entry.body, { level: 6 });
+    }
+    return entry.gzip;
+  }
+  return entry.body;
+}
+
+async function sendBuffer(
+  req,
+  res,
+  statusCode,
+  buffer,
+  contentType,
+  cacheControl = "no-store",
+  options = {}
+) {
+  const cacheEntry = options.cacheEntry || null;
+  const etag = options.etag || cacheEntry?.etag || "";
+
   const headers = {
     "Content-Type": contentType,
     "Cache-Control": cacheControl,
     "X-Content-Type-Options": "nosniff",
   };
+  if (etag) {
+    headers.ETag = etag;
+  }
+
+  if (statusCode === 200 && etag && matchesIfNoneMatch(req, etag)) {
+    res.writeHead(304, headers);
+    return res.end();
+  }
 
   const acceptEncoding = String(req.headers["accept-encoding"] || "");
   if (
@@ -57,9 +123,11 @@ function sendBuffer(req, res, statusCode, buffer, contentType, cacheControl = "n
     COMPRESSIBLE_RE.test(contentType)
   ) {
     if (/\bbr\b/i.test(acceptEncoding)) {
-      const compressed = zlib.brotliCompressSync(buffer, {
-        params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 4 },
-      });
+      const compressed = cacheEntry
+        ? await getCompressedVariant(cacheEntry, "br")
+        : await brotliCompressAsync(buffer, {
+            params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 4 },
+          });
       res.writeHead(statusCode, {
         ...headers,
         "Content-Encoding": "br",
@@ -69,7 +137,9 @@ function sendBuffer(req, res, statusCode, buffer, contentType, cacheControl = "n
       return res.end(compressed);
     }
     if (/\bgzip\b/i.test(acceptEncoding)) {
-      const compressed = zlib.gzipSync(buffer, { level: 6 });
+      const compressed = cacheEntry
+        ? await getCompressedVariant(cacheEntry, "gzip")
+        : await gzipAsync(buffer, { level: 6 });
       res.writeHead(statusCode, {
         ...headers,
         "Content-Encoding": "gzip",
@@ -82,6 +152,47 @@ function sendBuffer(req, res, statusCode, buffer, contentType, cacheControl = "n
 
   res.writeHead(statusCode, { ...headers, "Content-Length": buffer.length });
   return req.method === "HEAD" ? res.end() : res.end(buffer);
+}
+
+async function readStaticEntry(filePath, contentType) {
+  let stat;
+  try {
+    stat = await fs.promises.stat(filePath);
+  } catch {
+    return null;
+  }
+  if (!stat.isFile()) return null;
+
+  const existing = staticFileCache.get(filePath);
+  if (
+    existing &&
+    existing.mtimeMs === stat.mtimeMs &&
+    existing.size === stat.size
+  ) {
+    return existing;
+  }
+
+  const body = await fs.promises.readFile(filePath);
+  const etag = `W/"${stat.size.toString(16)}-${Math.trunc(stat.mtimeMs).toString(16)}"`;
+  const entry = {
+    mtimeMs: stat.mtimeMs,
+    size: stat.size,
+    body,
+    etag,
+    br: null,
+    gzip: null,
+    contentType,
+  };
+
+  if (body.length <= STATIC_FILE_MAX_CACHE_BYTES) {
+    if (staticFileCache.size >= STATIC_FILE_CACHE_MAX) {
+      const oldestKey = staticFileCache.keys().next().value;
+      if (oldestKey) staticFileCache.delete(oldestKey);
+    }
+    staticFileCache.set(filePath, entry);
+  }
+
+  return entry;
 }
 
 async function fetchUpstreamBuffer(upstreamPath, validateJson = false) {
@@ -106,33 +217,80 @@ async function fetchUpstreamBuffer(upstreamPath, validateJson = false) {
 
 async function serveCatalogJson(req, res) {
   const localPublicPath = path.join(PUBLIC_DIR, "assets", "data", "catalog.json");
-  if (fs.existsSync(localPublicPath)) {
-    const buf = fs.readFileSync(localPublicPath);
-    return sendBuffer(req, res, 200, buf, MIME_TYPES[".json"], "public, max-age=60");
+  const localEntry = await readStaticEntry(localPublicPath, MIME_TYPES[".json"]);
+  if (localEntry) {
+    return sendBuffer(
+      req,
+      res,
+      200,
+      localEntry.body,
+      MIME_TYPES[".json"],
+      "public, max-age=60, must-revalidate",
+      { cacheEntry: localEntry }
+    );
   }
 
   const cached = remoteJsonCache.get("/assets/data/catalog.json");
   if (cached && Date.now() - cached.fetchedAt < REMOTE_JSON_TTL_MS) {
-    return sendBuffer(req, res, 200, cached.body, MIME_TYPES[".json"], "public, max-age=60");
+    return sendBuffer(
+      req,
+      res,
+      200,
+      cached.body,
+      MIME_TYPES[".json"],
+      "public, max-age=60, must-revalidate",
+      { cacheEntry: cached }
+    );
   }
 
   try {
     const { buf } = await fetchUpstreamBuffer("/assets/data/catalog.json", true);
-    remoteJsonCache.set("/assets/data/catalog.json", { body: buf, fetchedAt: Date.now() });
-    try {
-      fs.mkdirSync(path.dirname(LOCAL_CATALOG_CACHE), { recursive: true });
-      fs.writeFileSync(LOCAL_CATALOG_CACHE, buf);
-    } catch {
-      // Ignore cache disk write errors
-    }
-    return sendBuffer(req, res, 200, buf, MIME_TYPES[".json"], "public, max-age=60");
+    const entry = {
+      body: buf,
+      etag: computeWeakEtag(buf),
+      br: null,
+      gzip: null,
+      fetchedAt: Date.now(),
+    };
+    remoteJsonCache.set("/assets/data/catalog.json", entry);
+    fs.promises
+      .mkdir(path.dirname(LOCAL_CATALOG_CACHE), { recursive: true })
+      .then(() => fs.promises.writeFile(LOCAL_CATALOG_CACHE, buf))
+      .catch(() => {
+        // Ignore cache disk write errors
+      });
+    return sendBuffer(
+      req,
+      res,
+      200,
+      entry.body,
+      MIME_TYPES[".json"],
+      "public, max-age=60, must-revalidate",
+      { cacheEntry: entry }
+    );
   } catch (err) {
     if (cached) {
-      return sendBuffer(req, res, 200, cached.body, MIME_TYPES[".json"], "public, max-age=10");
+      return sendBuffer(
+        req,
+        res,
+        200,
+        cached.body,
+        MIME_TYPES[".json"],
+        "public, max-age=10",
+        { cacheEntry: cached }
+      );
     }
-    if (fs.existsSync(LOCAL_CATALOG_CACHE)) {
-      const buf = fs.readFileSync(LOCAL_CATALOG_CACHE);
-      return sendBuffer(req, res, 200, buf, MIME_TYPES[".json"], "public, max-age=10");
+    const seedEntry = await readStaticEntry(LOCAL_CATALOG_CACHE, MIME_TYPES[".json"]);
+    if (seedEntry) {
+      return sendBuffer(
+        req,
+        res,
+        200,
+        seedEntry.body,
+        MIME_TYPES[".json"],
+        "public, max-age=10",
+        { cacheEntry: seedEntry }
+      );
     }
     const errBuf = Buffer.from(JSON.stringify({ error: err?.message || "Catalog unavailable" }));
     return sendBuffer(req, res, 502, errBuf, MIME_TYPES[".json"]);
@@ -141,23 +299,62 @@ async function serveCatalogJson(req, res) {
 
 async function serveCommunitySummaryJson(req, res) {
   const localPath = path.join(PUBLIC_DIR, "assets", "data", "community-summary.json");
-  if (fs.existsSync(localPath)) {
-    const buf = fs.readFileSync(localPath);
-    return sendBuffer(req, res, 200, buf, MIME_TYPES[".json"], "public, max-age=60");
+  const localEntry = await readStaticEntry(localPath, MIME_TYPES[".json"]);
+  if (localEntry) {
+    return sendBuffer(
+      req,
+      res,
+      200,
+      localEntry.body,
+      MIME_TYPES[".json"],
+      "public, max-age=60, must-revalidate",
+      { cacheEntry: localEntry }
+    );
   }
 
   const cached = remoteJsonCache.get("/assets/data/community-summary.json");
   if (cached && Date.now() - cached.fetchedAt < REMOTE_JSON_TTL_MS) {
-    return sendBuffer(req, res, 200, cached.body, MIME_TYPES[".json"], "public, max-age=60");
+    return sendBuffer(
+      req,
+      res,
+      200,
+      cached.body,
+      MIME_TYPES[".json"],
+      "public, max-age=60, must-revalidate",
+      { cacheEntry: cached }
+    );
   }
 
   try {
     const { buf } = await fetchUpstreamBuffer("/assets/data/community-summary.json", true);
-    remoteJsonCache.set("/assets/data/community-summary.json", { body: buf, fetchedAt: Date.now() });
-    return sendBuffer(req, res, 200, buf, MIME_TYPES[".json"], "public, max-age=60");
+    const entry = {
+      body: buf,
+      etag: computeWeakEtag(buf),
+      br: null,
+      gzip: null,
+      fetchedAt: Date.now(),
+    };
+    remoteJsonCache.set("/assets/data/community-summary.json", entry);
+    return sendBuffer(
+      req,
+      res,
+      200,
+      entry.body,
+      MIME_TYPES[".json"],
+      "public, max-age=60, must-revalidate",
+      { cacheEntry: entry }
+    );
   } catch {
     if (cached) {
-      return sendBuffer(req, res, 200, cached.body, MIME_TYPES[".json"], "public, max-age=10");
+      return sendBuffer(
+        req,
+        res,
+        200,
+        cached.body,
+        MIME_TYPES[".json"],
+        "public, max-age=10",
+        { cacheEntry: cached }
+      );
     }
     const empty = Buffer.from(
       JSON.stringify({
@@ -179,36 +376,90 @@ const REMOTE_COVER_TTL_MS = 30 * 60 * 1000;
 async function serveCoverAsset(req, res, pathname) {
   const rel = pathname.replace(/^\/+/, "");
   const safePath = path.resolve(PUBLIC_DIR, rel);
-  if (safePath.startsWith(PUBLIC_DIR + path.sep) && fs.existsSync(safePath) && fs.statSync(safePath).isFile()) {
+  if (safePath.startsWith(PUBLIC_DIR + path.sep)) {
     const ext = path.extname(safePath).toLowerCase();
-    return sendBuffer(req, res, 200, fs.readFileSync(safePath), MIME_TYPES[ext] || "application/octet-stream", "public, max-age=3600");
+    const contentType = MIME_TYPES[ext] || "application/octet-stream";
+    const localEntry = await readStaticEntry(safePath, contentType);
+    if (localEntry) {
+      return sendBuffer(
+        req,
+        res,
+        200,
+        localEntry.body,
+        contentType,
+        pathname === "/assets/covers/manifest.json"
+          ? "public, max-age=300, must-revalidate"
+          : "public, max-age=86400",
+        { cacheEntry: localEntry }
+      );
+    }
   }
 
   const isManifest = pathname === "/assets/covers/manifest.json";
   if (isManifest) {
     const cached = remoteJsonCache.get(pathname);
     if (cached && Date.now() - cached.fetchedAt < REMOTE_JSON_TTL_MS) {
-      return sendBuffer(req, res, 200, cached.body, MIME_TYPES[".json"], "public, max-age=300");
+      return sendBuffer(
+        req,
+        res,
+        200,
+        cached.body,
+        MIME_TYPES[".json"],
+        "public, max-age=300, must-revalidate",
+        { cacheEntry: cached }
+      );
     }
   } else {
     const cachedCover = remoteCoverCache.get(pathname);
     if (cachedCover && Date.now() - cachedCover.fetchedAt < REMOTE_COVER_TTL_MS) {
-      return sendBuffer(req, res, 200, cachedCover.body, cachedCover.contentType, "public, max-age=86400");
+      return sendBuffer(
+        req,
+        res,
+        200,
+        cachedCover.body,
+        cachedCover.contentType,
+        "public, max-age=86400",
+        { etag: cachedCover.etag }
+      );
     }
   }
 
   try {
     const { buf, contentType } = await fetchUpstreamBuffer(pathname, isManifest);
+    const etag = computeWeakEtag(buf);
     if (isManifest) {
-      remoteJsonCache.set(pathname, { body: buf, fetchedAt: Date.now() });
-    } else {
-      if (remoteCoverCache.size >= REMOTE_COVER_CACHE_MAX) {
-        const oldestKey = remoteCoverCache.keys().next().value;
-        if (oldestKey) remoteCoverCache.delete(oldestKey);
-      }
-      remoteCoverCache.set(pathname, { body: buf, contentType, fetchedAt: Date.now() });
+      const entry = {
+        body: buf,
+        etag,
+        br: null,
+        gzip: null,
+        fetchedAt: Date.now(),
+      };
+      remoteJsonCache.set(pathname, entry);
+      return sendBuffer(
+        req,
+        res,
+        200,
+        entry.body,
+        MIME_TYPES[".json"],
+        "public, max-age=300, must-revalidate",
+        { cacheEntry: entry }
+      );
     }
-    return sendBuffer(req, res, 200, buf, contentType, isManifest ? "public, max-age=300" : "public, max-age=86400");
+
+    if (remoteCoverCache.size >= REMOTE_COVER_CACHE_MAX) {
+      const oldestKey = remoteCoverCache.keys().next().value;
+      if (oldestKey) remoteCoverCache.delete(oldestKey);
+    }
+    remoteCoverCache.set(pathname, {
+      body: buf,
+      etag,
+      contentType,
+      fetchedAt: Date.now(),
+    });
+    return sendBuffer(req, res, 200, buf, contentType, "public, max-age=86400", {
+      etag,
+    });
   } catch {
     if (isManifest) {
       const empty = Buffer.from(JSON.stringify({ version: 1, covers: {} }));
@@ -406,25 +657,37 @@ const server = http.createServer(async (req, res) => {
       return res.end("Forbidden");
     }
 
-    if (fs.existsSync(filePath) && fs.statSync(filePath).isDirectory()) {
-      filePath = path.join(filePath, "index.html");
-    }
-
-    if (!fs.existsSync(filePath) || !fs.statSync(filePath).isFile()) {
+    try {
+      const stat = await fs.promises.stat(filePath);
+      if (stat.isDirectory()) {
+        filePath = path.join(filePath, "index.html");
+      }
+    } catch {
       res.writeHead(404);
       return res.end("Not Found");
     }
 
     const ext = path.extname(filePath).toLowerCase();
     const contentType = MIME_TYPES[ext] || "application/octet-stream";
-    const cacheControl =
-      ext === ".json"
-        ? "public, max-age=3600, must-revalidate"
-        : /\.(html|css|js|mjs)$/i.test(ext)
-        ? "no-store, no-cache, must-revalidate"
-        : "public, max-age=3600";
+    const entry = await readStaticEntry(filePath, contentType);
+    if (!entry) {
+      res.writeHead(404);
+      return res.end("Not Found");
+    }
 
-    return sendBuffer(req, res, 200, fs.readFileSync(filePath), contentType, cacheControl);
+    const hasVersionQuery = reqUrl.searchParams.has("v");
+    const cacheControl =
+      /\.(css|js|mjs)$/i.test(ext) && hasVersionQuery
+        ? "public, max-age=31536000, immutable"
+        : ext === ".json"
+        ? "public, max-age=300, must-revalidate"
+        : /\.(html|css|js|mjs)$/i.test(ext)
+        ? "public, max-age=0, must-revalidate"
+        : "public, max-age=86400";
+
+    return await sendBuffer(req, res, 200, entry.body, contentType, cacheControl, {
+      cacheEntry: entry,
+    });
   } catch (err) {
     console.error("Preview server error:", err);
     res.writeHead(500);

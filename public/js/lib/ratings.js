@@ -1,7 +1,9 @@
 /*
  * NAPL — RATINGS SERVICE
  *
- * Connects to the Supabase Edge Function ratings API.
+ * Uses the static GitHub community snapshot + local recent-vote overrides for
+ * passive reads (zero Supabase invocations/egress) and only calls the Supabase
+ * Edge Function when a user actively votes or restores an existing voter token.
  */
 
 import {
@@ -11,10 +13,27 @@ import {
 } from "./config.js";
 import { loadCommunitySummary } from "./community-summary.js";
 
+const MY_VOTES_STORAGE_KEY = "napl_my_votes_v1";
+const MY_VOTES_TTL_MS = 24 * 60 * 60 * 1000;
+const RATING_OVERRIDES_STORAGE_KEY = "napl_rating_overrides_v1";
+const RATING_OVERRIDES_TTL_MS = 6 * 60 * 60 * 1000;
+
 let ratingTokenMemory = "";
 let myVotesCache = null;
 let myVotesPromise = null;
 let ratingsCache = null;
+
+function normalizeRatingEntry(port) {
+    const avg = Number(port?.avg);
+    const votes = Number(port?.votes);
+    const score = Number(port?.score);
+
+    return {
+        avg: Number.isFinite(avg) ? avg : 0,
+        votes: Number.isFinite(votes) ? votes : 0,
+        score: Number.isFinite(score) ? score : 0,
+    };
+}
 
 function normalizeRatingsPayload(data) {
     const ratings = {};
@@ -23,19 +42,14 @@ function normalizeRatingsPayload(data) {
         if (typeof port?.port_id !== "string" || !port.port_id.trim()) {
             continue;
         }
-
-        const avg = Number(port.avg);
-        const votes = Number(port.votes);
-        const score = Number(port.score);
-
-        ratings[port.port_id] = {
-            avg: Number.isFinite(avg) ? avg : 0,
-            votes: Number.isFinite(votes) ? votes : 0,
-            score: Number.isFinite(score) ? score : 0,
-        };
+        ratings[port.port_id] = normalizeRatingEntry(port);
     }
 
     return ratings;
+}
+
+function getTokenFingerprint(token) {
+    return typeof token === "string" ? token.slice(0, 16) : "";
 }
 
 function readStoredRatingToken() {
@@ -60,6 +74,120 @@ function storeRatingToken(token) {
         localStorage.setItem(RATING_TOKEN_STORAGE_KEY, token);
     } catch {
         // The token remains available for this page session.
+    }
+}
+
+function readStoredMyVotes(token) {
+    if (!token) return null;
+    try {
+        const raw = localStorage.getItem(MY_VOTES_STORAGE_KEY);
+        if (!raw) return null;
+        const parsed = JSON.parse(raw);
+        if (
+            !parsed ||
+            parsed.fp !== getTokenFingerprint(token) ||
+            typeof parsed.savedAt !== "number" ||
+            Date.now() - parsed.savedAt > MY_VOTES_TTL_MS ||
+            !parsed.votes ||
+            typeof parsed.votes !== "object" ||
+            Array.isArray(parsed.votes)
+        ) {
+            localStorage.removeItem(MY_VOTES_STORAGE_KEY);
+            return null;
+        }
+        return parsed.votes;
+    } catch {
+        return null;
+    }
+}
+
+function writeStoredMyVotes(token, votes) {
+    if (!token) return;
+    try {
+        localStorage.setItem(
+            MY_VOTES_STORAGE_KEY,
+            JSON.stringify({
+                fp: getTokenFingerprint(token),
+                savedAt: Date.now(),
+                votes,
+            })
+        );
+    } catch {
+        // Storage may be unavailable or full.
+    }
+}
+
+function readRatingOverrides() {
+    try {
+        const raw = localStorage.getItem(RATING_OVERRIDES_STORAGE_KEY);
+        if (!raw) return {};
+        const parsed = JSON.parse(raw);
+        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+            return {};
+        }
+
+        const now = Date.now();
+        const active = {};
+        let pruned = false;
+        for (const [portId, entry] of Object.entries(parsed)) {
+            if (
+                entry &&
+                typeof entry.savedAt === "number" &&
+                now - entry.savedAt <= RATING_OVERRIDES_TTL_MS &&
+                entry.rating &&
+                typeof entry.rating === "object"
+            ) {
+                active[portId] = normalizeRatingEntry(entry.rating);
+            } else {
+                pruned = true;
+            }
+        }
+
+        if (pruned) {
+            const compact = {};
+            for (const [portId, entry] of Object.entries(parsed)) {
+                if (active[portId]) compact[portId] = entry;
+            }
+            if (Object.keys(compact).length > 0) {
+                localStorage.setItem(RATING_OVERRIDES_STORAGE_KEY, JSON.stringify(compact));
+            } else {
+                localStorage.removeItem(RATING_OVERRIDES_STORAGE_KEY);
+            }
+        }
+
+        return active;
+    } catch {
+        return {};
+    }
+}
+
+function saveRatingOverride(portId, rating) {
+    if (!portId || !rating || typeof rating !== "object") return;
+    try {
+        const raw = localStorage.getItem(RATING_OVERRIDES_STORAGE_KEY);
+        const parsed = raw ? JSON.parse(raw) : {};
+        const map =
+            parsed && typeof parsed === "object" && !Array.isArray(parsed)
+                ? parsed
+                : {};
+        const now = Date.now();
+        map[portId] = {
+            savedAt: now,
+            rating: normalizeRatingEntry(rating),
+        };
+        const entries = Object.entries(map).filter(
+            ([, entry]) =>
+                entry &&
+                typeof entry.savedAt === "number" &&
+                now - entry.savedAt <= RATING_OVERRIDES_TTL_MS
+        );
+        const trimmed = entries.slice(-60);
+        localStorage.setItem(
+            RATING_OVERRIDES_STORAGE_KEY,
+            JSON.stringify(Object.fromEntries(trimmed))
+        );
+    } catch {
+        // Ignore storage write errors.
     }
 }
 
@@ -118,6 +246,7 @@ function clearStoredRatingToken() {
 
     try {
         localStorage.removeItem(RATING_TOKEN_STORAGE_KEY);
+        localStorage.removeItem(MY_VOTES_STORAGE_KEY);
     } catch {
         // Continue using the in-memory token.
     }
@@ -143,8 +272,22 @@ async function loadMyVotes(portId) {
     if (!portId) return myVotesCache || {};
     if (myVotesCache) return myVotesCache;
 
-    // The API returns the voter's complete vote map. Fetch it once per page,
-    // not once for every port displayed in a game.
+    // Never issue a new voter token or query Supabase just to check votes for
+    // someone who has never voted on this browser.
+    const existingToken = readStoredRatingToken();
+    if (!existingToken) {
+        myVotesCache = {};
+        return myVotesCache;
+    }
+
+    const storedVotes = readStoredMyVotes(existingToken);
+    if (storedVotes) {
+        myVotesCache = storedVotes;
+        return myVotesCache;
+    }
+
+    // The API returns the voter's complete vote map. Fetch it once and persist
+    // locally so returning voters do not trigger repeated Supabase calls.
     if (!myVotesPromise) {
         myVotesPromise = postWithTokenRefresh("/my-votes", {})
             .then((data) => {
@@ -160,6 +303,7 @@ async function loadMyVotes(portId) {
                     }
                 }
                 myVotesCache = votes;
+                writeStoredMyVotes(readStoredRatingToken(), votes);
                 return myVotesCache;
             })
             .catch((error) => {
@@ -174,35 +318,47 @@ async function loadMyVotes(portId) {
 export async function loadPortRatings(fresh = false) {
     if (!fresh && ratingsCache) return ratingsCache;
 
-    // One authoritative read per page session keeps aggregates current after reloads.
+    const overrides = readRatingOverrides();
+
+    // Static GitHub snapshot first: passive game page loads make zero Supabase
+    // calls and zero database egress. Local overrides keep recent votes instant.
+    if (!fresh) {
+        try {
+            const summary = await loadCommunitySummary();
+            if (summary?.ratings && Array.isArray(summary.ratings.ports)) {
+                ratingsCache = {
+                    ...normalizeRatingsPayload(summary.ratings),
+                    ...overrides,
+                };
+                return ratingsCache;
+            }
+        } catch (error) {
+            console.warn("NAPL: could not load the static ratings summary.", error);
+        }
+    }
+
+    // Fallback to live Supabase endpoint only if explicitly forced or snapshot is unavailable.
     try {
         const response = await fetch(RATINGS_READ_API_URL, {
             method: "GET",
             headers: { Accept: "application/json" },
-            cache: "no-store",
+            cache: fresh ? "no-store" : "default",
         });
         if (!response.ok) throw new Error(`Ratings read failed (HTTP ${response.status}).`);
         const payload = await response.json();
         if (!payload || !Array.isArray(payload.ports)) {
             throw new Error("The ratings server returned an invalid public summary.");
         }
-        ratingsCache = normalizeRatingsPayload(payload);
+        ratingsCache = {
+            ...normalizeRatingsPayload(payload),
+            ...overrides,
+        };
         return ratingsCache;
     } catch (error) {
-        console.warn("NAPL: live ratings unavailable; using the last static snapshot.", error);
+        console.warn("NAPL: live ratings unavailable; using cached values.", error);
     }
 
-    try {
-        const summary = await loadCommunitySummary();
-        if (summary?.ratings && Array.isArray(summary.ratings.ports)) {
-            ratingsCache = normalizeRatingsPayload(summary.ratings);
-            return ratingsCache;
-        }
-    } catch (error) {
-        console.warn("NAPL: could not load the static ratings summary.", error);
-    }
-
-    ratingsCache = ratingsCache || {};
+    ratingsCache = { ...(ratingsCache || {}), ...overrides };
     return ratingsCache;
 }
 
@@ -225,15 +381,18 @@ export function createRatingActions() {
 
             if (!myVotesCache) myVotesCache = {};
             myVotesCache[portId] = stars;
+            writeStoredMyVotes(readStoredRatingToken(), myVotesCache);
 
             if (result?.rating) {
+                const normalizedRating = normalizeRatingEntry(result.rating);
                 if (!ratingsCache) ratingsCache = {};
-                ratingsCache[portId] = result.rating;
-                return { myVote: stars, rating: result.rating };
+                ratingsCache[portId] = normalizedRating;
+                saveRatingOverride(portId, normalizedRating);
+                return { myVote: stars, rating: normalizedRating };
             }
 
-            const updatedRatings = await loadPortRatings(true);
-            return { myVote: stars, rating: updatedRatings[portId] || null };
+            const existing = ratingsCache?.[portId] || null;
+            return { myVote: stars, rating: existing };
         },
     };
 }

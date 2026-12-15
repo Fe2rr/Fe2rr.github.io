@@ -10,7 +10,7 @@ import {
     createCompatibilityActions,
 } from "../lib/compatibility-api.js";
 import { renderGameDetailSkeletons } from "./loading.js";
-import { displayGame } from "./game-render.js";
+import { displayGame } from "./game-render.js?v=2";
 
 export function createGameViewController() {
     const gameHeader = document.getElementById("game-header");
@@ -19,6 +19,14 @@ export function createGameViewController() {
     const status = document.getElementById("game-status");
 
     let activeRequestId = 0;
+    let cancelPendingVisit = null;
+
+    function stopPendingVisit() {
+        if (typeof cancelPendingVisit === "function") {
+            cancelPendingVisit();
+            cancelPendingVisit = null;
+        }
+    }
 
     async function openGame(requestedSlug, catalog) {
         if (!gameHeader || !portList || !status) {
@@ -26,6 +34,7 @@ export function createGameViewController() {
             return;
         }
 
+        stopPendingVisit();
         const requestId = ++activeRequestId;
         status.classList.remove("sr-only");
 
@@ -55,7 +64,7 @@ export function createGameViewController() {
         status.textContent = "";
         if (portsHeader) portsHeader.hidden = true;
         renderGameDetailSkeletons(gameHeader, portList, Math.max(1, Math.min(game.ports?.length || 2, 3)));
-        registerGameVisit(game.popularityKey || game.name);
+        cancelPendingVisit = registerGameVisit(game.popularityKey || game.name);
 
         try {
             const portIds = Array.from(
@@ -97,6 +106,7 @@ export function createGameViewController() {
 
     function clear() {
         activeRequestId++;
+        stopPendingVisit();
     }
 
     return {

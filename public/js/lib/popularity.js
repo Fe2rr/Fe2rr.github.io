@@ -1,15 +1,34 @@
-/* NAPL popularity service — GitHub snapshot for reads, Supabase Edge Function for deduplicated writes. */
+/* NAPL popularity service — GitHub snapshot for reads, dwell-gated & bot-filtered writes. */
 import { createSlug } from "./helpers.js";
 import { POPULARITY_API_BASE } from "./config.js";
 import { loadCommunitySummary } from "./community-summary.js";
 
-const POPULARITY_CACHE_TTL_MS = 15 * 60 * 1000;
+const POPULARITY_CACHE_TTL_MS = 30 * 60 * 1000;
 const VISIT_CLIENT_RETRY_MS = 60 * 1000;
+const VISIT_DWELL_MS = 4000;
 const VISIT_DEDUP_STORAGE_KEY = "napl_popularity_visit_dedup_v1";
+const BOT_UA_PATTERN =
+    /bot|crawl|spider|slurp|mediapartners|facebookexternalhit|bingpreview|headless|lighthouse|pagespeed|gtmetrix|pingdom|uptimerobot|curl|wget|python-requests|go-http-client|scrapy/i;
+
 const popularByPeriod = new Map();
 const popularFetchedAt = new Map();
 const popularPromises = new Map();
 const recentVisitSentAt = new Map();
+
+function isLikelyAutomatedVisit() {
+    if (typeof navigator !== "undefined") {
+        if (navigator.webdriver === true) return true;
+        const ua = String(navigator.userAgent || "");
+        if (!ua || BOT_UA_PATTERN.test(ua)) return true;
+    }
+    if (
+        typeof document !== "undefined" &&
+        document.visibilityState === "prerender"
+    ) {
+        return true;
+    }
+    return false;
+}
 
 function hasStoredVisitToday(game) {
     try {
@@ -120,36 +139,76 @@ export function getAllTimeVisits(popularityKey) {
 
 export function registerGameVisit(popularityKey) {
     const game = normalizePopularityKey(popularityKey);
-    if (!game) return;
-
-    if (hasStoredVisitToday(game)) return;
+    if (!game) return () => {};
+    if (isLikelyAutomatedVisit()) return () => {};
+    if (hasStoredVisitToday(game)) return () => {};
 
     const now = Date.now();
     const lastSent = recentVisitSentAt.get(game) || 0;
-    if (now - lastSent < VISIT_CLIENT_RETRY_MS) return;
-    recentVisitSentAt.set(game, now);
+    if (now - lastSent < VISIT_CLIENT_RETRY_MS) return () => {};
 
-    fetch(POPULARITY_API_BASE, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ game }),
-        cache: "no-store",
-        keepalive: true,
-    })
-        .then((response) => {
-            if (!response.ok) throw new Error(`HTTP ${response.status}`);
-            return response.json();
+    let cancelled = false;
+    let timerId = null;
+
+    const cleanup = () => {
+        cancelled = true;
+        if (timerId !== null) {
+            clearTimeout(timerId);
+            timerId = null;
+        }
+        if (typeof window !== "undefined") {
+            window.removeEventListener("pagehide", cleanup);
+        }
+    };
+
+    const sendVisit = () => {
+        timerId = null;
+        if (typeof window !== "undefined") {
+            window.removeEventListener("pagehide", cleanup);
+        }
+        if (cancelled) return;
+        if (
+            typeof document !== "undefined" &&
+            document.visibilityState === "hidden"
+        ) {
+            return;
+        }
+        if (hasStoredVisitToday(game)) return;
+
+        const sendAt = Date.now();
+        const prevSent = recentVisitSentAt.get(game) || 0;
+        if (sendAt - prevSent < VISIT_CLIENT_RETRY_MS) return;
+        recentVisitSentAt.set(game, sendAt);
+
+        fetch(POPULARITY_API_BASE, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ game }),
+            cache: "no-store",
+            keepalive: true,
         })
-        .then((result) => {
-            markStoredVisitToday(game);
-            if (result?.counted) {
-                for (const period of ["week", "month", "alltime"]) {
-                    const map = popularByPeriod.get(period);
-                    if (map) map.set(game, (map.get(game) || 0) + 1);
+            .then((response) => {
+                if (!response.ok) throw new Error(`HTTP ${response.status}`);
+                return response.json();
+            })
+            .then((result) => {
+                markStoredVisitToday(game);
+                if (result?.counted) {
+                    for (const period of ["week", "month", "alltime"]) {
+                        const map = popularByPeriod.get(period);
+                        if (map) map.set(game, (map.get(game) || 0) + 1);
+                    }
                 }
-            }
-        })
-        .catch((error) =>
-            console.warn("NAPL: could not register the game visit.", error)
-        );
+            })
+            .catch((error) =>
+                console.warn("NAPL: could not register the game visit.", error)
+            );
+    };
+
+    if (typeof window !== "undefined") {
+        window.addEventListener("pagehide", cleanup, { once: true });
+    }
+    timerId = setTimeout(sendVisit, VISIT_DWELL_MS);
+
+    return cleanup;
 }

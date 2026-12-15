@@ -62,7 +62,7 @@ async function fetchCatalogVersion() {
     }
 }
 
-async function fetchStaticJsonCatalog() {
+async function fetchStaticJsonCatalog({ forceRefresh = false } = {}) {
     const urls = getCatalogUrls();
     let lastError = null;
 
@@ -70,7 +70,7 @@ async function fetchStaticJsonCatalog() {
         try {
             const isStaticCatalog = originalUrl.includes("/assets/data/catalog.json");
             let url = originalUrl;
-            let cache = "no-store";
+            let cache = forceRefresh ? "no-store" : "default";
             let fetchedVersion = "";
 
             if (isStaticCatalog) {
@@ -82,6 +82,8 @@ async function fetchStaticJsonCatalog() {
                     url = versionedUrl.toString();
                     // Content hash changes on every catalog edit, so this URL is immutable.
                     cache = "default";
+                } else {
+                    cache = "no-store";
                 }
             }
 
@@ -130,7 +132,7 @@ export async function checkForCatalogUpdates() {
         return null;
     }
 
-    const doc = await fetchStaticJsonCatalog();
+    const doc = await fetchStaticJsonCatalog({ forceRefresh: true });
     const hydrated = hydrateCatalog(doc);
     catalogPromise = Promise.resolve(hydrated);
     return hydrated;

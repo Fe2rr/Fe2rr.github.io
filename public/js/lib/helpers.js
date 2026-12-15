@@ -4,6 +4,20 @@
  * Single source of truth shared across home and game pages.
  */
 
+const EN_COLLATOR = new Intl.Collator("en", { sensitivity: "base" });
+const EN_NUMERIC_COLLATOR = new Intl.Collator("en", {
+    numeric: true,
+    sensitivity: "base",
+});
+
+export function compareText(a, b) {
+    return EN_COLLATOR.compare(String(a ?? ""), String(b ?? ""));
+}
+
+export function compareTextNumeric(a, b) {
+    return EN_NUMERIC_COLLATOR.compare(String(a ?? ""), String(b ?? ""));
+}
+
 export function normalizeText(value) {
     return String(value ?? "")
         .trim()
@@ -32,17 +46,28 @@ export function filterAndSortByQuery(
     normalizeFn = normalizeText
 ) {
     const normalizedQuery = normalizeFn(query);
-    if (!normalizedQuery) return [];
-    return (Array.isArray(items) ? items : [])
-        .filter((item) => normalizeFn(getName(item)).includes(normalizedQuery))
-        .sort((a, b) => {
-            const nameA = normalizeFn(getName(a));
-            const nameB = normalizeFn(getName(b));
-            const startsA = nameA.startsWith(normalizedQuery);
-            const startsB = nameB.startsWith(normalizedQuery);
-            if (startsA !== startsB) return startsA ? -1 : 1;
-            return nameA.localeCompare(nameB, "en", { sensitivity: "base" });
+    if (!normalizedQuery || !Array.isArray(items) || items.length === 0) {
+        return [];
+    }
+
+    const decorated = [];
+    for (let i = 0; i < items.length; i++) {
+        const item = items[i];
+        const norm = normalizeFn(getName(item));
+        if (!norm.includes(normalizedQuery)) continue;
+        decorated.push({
+            item,
+            norm,
+            starts: norm.startsWith(normalizedQuery),
         });
+    }
+
+    decorated.sort((a, b) => {
+        if (a.starts !== b.starts) return a.starts ? -1 : 1;
+        return EN_COLLATOR.compare(a.norm, b.norm);
+    });
+
+    return decorated.map((entry) => entry.item);
 }
 
 export function normalizePlatformLabel(value) {
@@ -116,20 +141,35 @@ export function getDeveloperGameCounts(rows) {
     return counts;
 }
 
+function getPortLastUpdateDate(port) {
+    if (!port) return null;
+    if (port._lastUpdate !== undefined) return port._lastUpdate;
+    return parseLastUpdate(port.lastUpdate);
+}
+
+function getPortDateAddedDate(port) {
+    if (!port) return null;
+    if (port._dateAdded !== undefined) return port._dateAdded;
+    return parseDateAdded(port.dateAdded);
+}
+
 function pickLatestMatchingPort(ports) {
     if (!Array.isArray(ports) || ports.length === 0) return null;
 
-    const namedPorts = ports.filter(
-        (port) => String(port.project || "").trim() !== ""
-    );
-    const pool = namedPorts.length > 0 ? namedPorts : ports;
+    let pool = [];
+    for (let i = 0; i < ports.length; i++) {
+        if (String(ports[i].project || "").trim() !== "") {
+            pool.push(ports[i]);
+        }
+    }
+    if (pool.length === 0) pool = ports;
 
     let bestPort = pool[0];
-    let bestDate = parseLastUpdate(bestPort.lastUpdate);
+    let bestDate = getPortLastUpdateDate(bestPort);
 
     for (let i = 1; i < pool.length; i++) {
         const candidate = pool[i];
-        const candidateDate = parseLastUpdate(candidate.lastUpdate);
+        const candidateDate = getPortLastUpdateDate(candidate);
         if (candidateDate && (!bestDate || candidateDate > bestDate)) {
             bestPort = candidate;
             bestDate = candidateDate;
@@ -145,21 +185,39 @@ export function getMatchingDeveloperPort(game, developer, preferredPlatform = ""
         return null;
     }
 
-    const matchingPorts = game.ports.filter(
-        (port) => port && normalizeDeveloperName(port.developer) === targetKey
-    );
+    const matchingPorts = [];
+    for (let i = 0; i < game.ports.length; i++) {
+        const port = game.ports[i];
+        if (!port) continue;
+        const devKey =
+            port._devKey !== undefined
+                ? port._devKey
+                : normalizeDeveloperName(port.developer);
+        if (devKey === targetKey) {
+            matchingPorts.push(port);
+        }
+    }
     if (matchingPorts.length === 0) return null;
 
     const platformKey = normalizeText(preferredPlatform);
-    const platformMatched = platformKey
-        ? matchingPorts.filter(
-              (port) => normalizeText(port.platform) === platformKey
-          )
-        : [];
+    if (platformKey) {
+        const platformMatched = [];
+        for (let i = 0; i < matchingPorts.length; i++) {
+            const port = matchingPorts[i];
+            const pKey =
+                port._platformKey !== undefined
+                    ? port._platformKey
+                    : normalizeText(port.platform);
+            if (pKey === platformKey) {
+                platformMatched.push(port);
+            }
+        }
+        if (platformMatched.length > 0) {
+            return pickLatestMatchingPort(platformMatched);
+        }
+    }
 
-    return pickLatestMatchingPort(
-        platformMatched.length > 0 ? platformMatched : matchingPorts
-    );
+    return pickLatestMatchingPort(matchingPorts);
 }
 
 export function getMatchingPlatformPort(game, platform) {
@@ -168,9 +226,18 @@ export function getMatchingPlatformPort(game, platform) {
         return null;
     }
 
-    const matchingPorts = game.ports.filter(
-        (port) => port && normalizeText(port.platform) === platformKey
-    );
+    const matchingPorts = [];
+    for (let i = 0; i < game.ports.length; i++) {
+        const port = game.ports[i];
+        if (!port) continue;
+        const pKey =
+            port._platformKey !== undefined
+                ? port._platformKey
+                : normalizeText(port.platform);
+        if (pKey === platformKey) {
+            matchingPorts.push(port);
+        }
+    }
     return pickLatestMatchingPort(matchingPorts);
 }
 
@@ -232,6 +299,24 @@ export function restoreDescriptionLineBreaks(description) {
         .trim();
 }
 
+const MONTH_NAME_MAP = {
+    january: 0, enero: 0,
+    february: 1, febrero: 1,
+    march: 2, marzo: 2,
+    april: 3, abril: 3,
+    may: 4, mayo: 4,
+    june: 5, junio: 5,
+    july: 6, julio: 6,
+    august: 7, agosto: 7,
+    september: 8, septiembre: 8, setiembre: 8,
+    october: 9, octubre: 9,
+    november: 10, noviembre: 10,
+    december: 11, diciembre: 11,
+};
+
+const DATE_PARSE_CACHE = new Map();
+const DATE_PARSE_CACHE_MAX = 2500;
+
 export function parseLastUpdate(value) {
     return parseDateAdded(value);
 }
@@ -242,10 +327,16 @@ export function parseDateAdded(value) {
     const text = String(value).trim();
     if (!text) return null;
 
+    if (DATE_PARSE_CACHE.has(text)) {
+        return DATE_PARSE_CACHE.get(text);
+    }
+
+    let result = null;
     let datePart = text;
     let hours = 0;
     let minutes = 0;
     let seconds = 0;
+    let valid = true;
 
     const timeMatch = text.match(
         /(?:\s+|T)(\d{1,2}):(\d{2})(?::(\d{2}))?\s*$/i
@@ -257,102 +348,102 @@ export function parseDateAdded(value) {
         seconds = Number(timeMatch[3] || 0);
 
         if (hours > 23 || minutes > 59 || seconds > 59) {
-            return null;
-        }
-
-        datePart = text.slice(0, timeMatch.index).trim();
-    }
-
-    let year;
-    let month;
-    let day;
-
-    const monthMatch = datePart.match(
-        /^(\d{4})\s*,\s*([A-Za-zÁÉÍÓÚÜÑáéíóúüñ]+)(?:\s+(\d{1,2}))?$/i
-    );
-
-    if (monthMatch) {
-        year = Number(monthMatch[1]);
-
-        const monthName = monthMatch[2]
-            .toLowerCase()
-            .normalize("NFD")
-            .replace(/[\u0300-\u036f]/g, "");
-
-        day = monthMatch[3] ? Number(monthMatch[3]) : 1;
-
-        const months = {
-            january: 0, enero: 0,
-            february: 1, febrero: 1,
-            march: 2, marzo: 2,
-            april: 3, abril: 3,
-            may: 4, mayo: 4,
-            june: 5, junio: 5,
-            july: 6, julio: 6,
-            august: 7, agosto: 7,
-            september: 8, septiembre: 8, setiembre: 8,
-            october: 9, octubre: 9,
-            november: 10, noviembre: 10,
-            december: 11, diciembre: 11,
-        };
-
-        if (!Object.prototype.hasOwnProperty.call(months, monthName)) {
-            return null;
-        }
-
-        month = months[monthName];
-    } else {
-        const localMatch = datePart.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
-
-        if (localMatch) {
-            day = Number(localMatch[1]);
-            month = Number(localMatch[2]) - 1;
-            year = Number(localMatch[3]);
+            valid = false;
         } else {
-            const isoMatch = datePart.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
-            if (!isoMatch) return null;
-
-            year = Number(isoMatch[1]);
-            month = Number(isoMatch[2]) - 1;
-            day = Number(isoMatch[3]);
+            datePart = text.slice(0, timeMatch.index).trim();
         }
     }
 
-    const date = new Date(year, month, day, hours, minutes, seconds);
+    if (valid) {
+        let year;
+        let month;
+        let day;
 
-    if (
-        date.getFullYear() !== year ||
-        date.getMonth() !== month ||
-        date.getDate() !== day
-    ) {
-        return null;
+        const monthMatch = datePart.match(
+            /^(\d{4})\s*,\s*([A-Za-zÁÉÍÓÚÜÑáéíóúüñ]+)(?:\s+(\d{1,2}))?$/i
+        );
+
+        if (monthMatch) {
+            year = Number(monthMatch[1]);
+
+            const monthName = monthMatch[2]
+                .toLowerCase()
+                .normalize("NFD")
+                .replace(/[\u0300-\u036f]/g, "");
+
+            day = monthMatch[3] ? Number(monthMatch[3]) : 1;
+
+            if (Object.prototype.hasOwnProperty.call(MONTH_NAME_MAP, monthName)) {
+                month = MONTH_NAME_MAP[monthName];
+            } else {
+                valid = false;
+            }
+        } else {
+            const localMatch = datePart.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+
+            if (localMatch) {
+                day = Number(localMatch[1]);
+                month = Number(localMatch[2]) - 1;
+                year = Number(localMatch[3]);
+            } else {
+                const isoMatch = datePart.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
+                if (!isoMatch) {
+                    valid = false;
+                } else {
+                    year = Number(isoMatch[1]);
+                    month = Number(isoMatch[2]) - 1;
+                    day = Number(isoMatch[3]);
+                }
+            }
+        }
+
+        if (valid) {
+            const date = new Date(year, month, day, hours, minutes, seconds);
+            if (
+                date.getFullYear() === year &&
+                date.getMonth() === month &&
+                date.getDate() === day
+            ) {
+                result = date;
+            }
+        }
     }
 
-    return date;
+    if (DATE_PARSE_CACHE.size < DATE_PARSE_CACHE_MAX) {
+        DATE_PARSE_CACHE.set(text, result);
+    }
+
+    return result;
 }
 
 export function getLatestUpdate(game) {
-    const dates = game.ports
-        .map((port) => parseLastUpdate(port.lastUpdate))
-        .filter((date) => date !== null);
+    if (!game) return null;
+    if (game._latestUpdate !== undefined) return game._latestUpdate;
 
-    if (dates.length === 0) return null;
-
-    return dates.reduce((latest, current) =>
-        current > latest ? current : latest
-    );
+    const ports = Array.isArray(game.ports) ? game.ports : [];
+    let latest = null;
+    for (let i = 0; i < ports.length; i++) {
+        const current = getPortLastUpdateDate(ports[i]);
+        if (current && (!latest || current > latest)) {
+            latest = current;
+        }
+    }
+    return latest;
 }
 
 export function getDateAdded(game) {
-    const dates = game.ports
-        .map((port) => parseDateAdded(port.dateAdded))
-        .filter((date) => date !== null);
+    if (!game) return null;
+    if (game._dateAdded !== undefined) return game._dateAdded;
 
-    if (dates.length === 0) return null;
-
-    return dates.reduce((latest, current) =>
-        current > latest ? current : latest
-    );
+    const ports = Array.isArray(game.ports) ? game.ports : [];
+    let latest = null;
+    for (let i = 0; i < ports.length; i++) {
+        const current = getPortDateAddedDate(ports[i]);
+        if (current && (!latest || current > latest)) {
+            latest = current;
+        }
+    }
+    return latest;
 }
 
 export function isRenderableCoverUrl(value) {

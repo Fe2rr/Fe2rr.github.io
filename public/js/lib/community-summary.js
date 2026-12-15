@@ -5,7 +5,7 @@
  * Passive visits trigger zero Supabase or Cloudflare calls and zero database reads.
  */
 
-const SUMMARY_TTL_MS = 15 * 60 * 1000;
+const SUMMARY_TTL_MS = 30 * 60 * 1000;
 
 let cachedSummary = null;
 let cachedAt = 0;
