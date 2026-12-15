@@ -1,3 +1,5 @@
+const BOT_UA_PATTERN = /bot|crawl|spider|slurp|mediapartners|facebookexternalhit|bingpreview|headless|lighthouse|pagespeed|gtmetrix|pingdom|uptimerobot|curl|wget|python-requests|go-http-client|scrapy/i;
+
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "POST, OPTIONS",
@@ -45,7 +47,7 @@ async function rpc(name: string, args: Record<string, unknown>) {
 
 async function hashIp(request: Request): Promise<string> {
   const forwarded = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim();
-  const ip = request.headers.get("cf-connecting-ip") || request.headers.get("x-real-ip") || forwarded || "unknown";
+  const ip = forwarded || request.headers.get("x-real-ip") || "unknown";
   const day = new Date().toISOString().slice(0, 10);
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(ip + ":" + day));
   return Array.from(new Uint8Array(digest)).map((b) => b.toString(16).padStart(2, "0")).join("");
@@ -62,6 +64,10 @@ Deno.serve(async (request: Request) => {
       }, 410, { "Cache-Control": "no-store" });
     }
     if (request.method === "POST") {
+      const userAgent = request.headers.get("user-agent")?.trim() || "";
+      if (!userAgent || BOT_UA_PATTERN.test(userAgent)) {
+        return json({ success: true, counted: false }, 200, { "Cache-Control": "no-store" });
+      }
       const raw = await request.text();
       if (new TextEncoder().encode(raw).byteLength > 1024) return json({ error: "body_too_large" }, 413);
       let body: Record<string, unknown>;
