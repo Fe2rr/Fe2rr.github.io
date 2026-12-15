@@ -154,9 +154,8 @@ Deno.serve(async (request: Request) => {
     if (!baseUrl) throw new Error("SUPABASE_URL is not configured.");
 
     const key = getBackendKey();
-    const ip = request.headers.get("cf-connecting-ip")
+    const ip = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim()
       || request.headers.get("x-real-ip")
-      || request.headers.get("x-forwarded-for")?.split(",")[0]?.trim()
       || "unknown";
 
     const reporterHash = await hmacHex(key, `${clientId}:${ip}`);
