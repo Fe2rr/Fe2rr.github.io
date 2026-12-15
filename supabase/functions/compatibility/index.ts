@@ -95,8 +95,8 @@ Deno.serve(async (request: Request) => {
 
       if (action === "search") {
         const deviceId = String(url.searchParams.get("device_id") || "").trim().slice(0, 200);
-        const soc = String(url.searchParams.get("soc") || "").trim().slice(0, 120);
-        const query = String(url.searchParams.get("q") || "").trim().slice(0, 120);
+        const soc = String(url.searchParams.get("soc") || "").replace(/\\s+/g, " ").trim().toLowerCase().slice(0, 120);
+        const query = String(url.searchParams.get("q") || "").replace(/\\s+/g, " ").trim().toLowerCase().slice(0, 120);
         const rawLimit = Number(url.searchParams.get("limit") || 200);
         const limit = Number.isFinite(rawLimit) ? Math.min(Math.max(Math.trunc(rawLimit), 1), 200) : 200;
 
@@ -123,7 +123,7 @@ Deno.serve(async (request: Request) => {
           .split(",")
           .map((id) => id.trim())
           .filter(Boolean),
-      )).slice(0, 50);
+      )).sort().slice(0, 50);
 
       if (ids.some((id) => id.length > 120)) {
         return json({ success: false, error: "Invalid port ID." }, 400);
@@ -144,8 +144,18 @@ Deno.serve(async (request: Request) => {
     }
 
     if (request.method === "POST") {
-      const body = await request.json().catch(() => null);
-      if (!body || typeof body !== "object") {
+      const raw = await request.text();
+      if (new TextEncoder().encode(raw).byteLength > 4096) {
+        return json({ success: false, error: "Payload too large." }, 413, { "Cache-Control": "no-store" });
+      }
+      let body: Record<string, unknown> | null = null;
+      try {
+        const parsed = JSON.parse(raw || "{}");
+        if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) body = parsed as Record<string, unknown>;
+      } catch {
+        body = null;
+      }
+      if (!body) {
         return json({ success: false, error: "Invalid JSON body." }, 400);
       }
 
