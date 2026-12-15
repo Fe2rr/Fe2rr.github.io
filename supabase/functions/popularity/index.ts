@@ -47,7 +47,7 @@ async function rpc(name: string, args: Record<string, unknown>) {
 
 async function hashIp(request: Request): Promise<string> {
   const forwarded = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim();
-  const ip = forwarded || request.headers.get("x-real-ip") || "unknown";
+  const ip = request.headers.get("x-real-ip") || forwarded || "unknown";
   const day = new Date().toISOString().slice(0, 10);
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(ip + ":" + day));
   return Array.from(new Uint8Array(digest)).map((b) => b.toString(16).padStart(2, "0")).join("");
