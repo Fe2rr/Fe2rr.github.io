@@ -2,26 +2,16 @@
  * NAPL — CORE CONFIGURATION
  */
 
-// Community API traffic passes through Cloudflare; writes are forwarded to Supabase Edge Functions.
-// Public ratings and popularity reads use GitHub snapshots; compatibility GETs use edge caching.
-const DEFAULT_COMMUNITY_API_BASE = "https://napl-compatibility-cache.federicoxastro.workers.dev";
+// All application API requests go directly to Supabase Edge Functions.
+// Public passive reads use the static GitHub community snapshot.
+const SUPABASE_FUNCTIONS_BASE = "https://gsksanvcdbdoevairzpj.supabase.co/functions/v1";
 
-export function resolveCommunityApiBase() {
-    const override = typeof window !== "undefined" && typeof window.NAPL_COMMUNITY_API_BASE === "string"
-        ? window.NAPL_COMMUNITY_API_BASE.trim()
-        : "";
-    return override ? override.replace(/\/+$/, "") : DEFAULT_COMMUNITY_API_BASE;
-}
-
-export const COMMUNITY_API_BASE = resolveCommunityApiBase();
-export const RATINGS_API_BASE = `${COMMUNITY_API_BASE}/ratings`;
-// Read authoritative aggregates directly; voting writes still use the existing Worker route.
-export const RATINGS_READ_API_URL = "https://gsksanvcdbdoevairzpj.supabase.co/functions/v1/ratings";
-export const LOOKUP_METADATA_API_URL = "https://gsksanvcdbdoevairzpj.supabase.co/functions/v1/lookup-metadata";
-export const POPULARITY_API_BASE = `${COMMUNITY_API_BASE}/popularity`;
-// Compatibility reads are cached at Cloudflare; community writes are forwarded to Supabase.
-export const COMPATIBILITY_API_URL = `${COMMUNITY_API_BASE}/compatibility`;
-export const REPORT_LINK_API_URL = `${COMMUNITY_API_BASE}/report-link`;
+export const RATINGS_API_BASE = `${SUPABASE_FUNCTIONS_BASE}/ratings`;
+export const RATINGS_READ_API_URL = `${SUPABASE_FUNCTIONS_BASE}/ratings`;
+export const LOOKUP_METADATA_API_URL = `${SUPABASE_FUNCTIONS_BASE}/lookup-metadata`;
+export const POPULARITY_API_BASE = `${SUPABASE_FUNCTIONS_BASE}/popularity`;
+export const COMPATIBILITY_API_URL = `${SUPABASE_FUNCTIONS_BASE}/compatibility`;
+export const REPORT_LINK_API_URL = `${SUPABASE_FUNCTIONS_BASE}/report-link`;
 
 export const GITHUB_ADMIN_DEFAULTS = {
     dataRepo: "Fe2rr/NAPL-Data",
