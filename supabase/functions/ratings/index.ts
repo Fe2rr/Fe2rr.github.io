@@ -75,7 +75,7 @@ async function rpc(name: string, args: Record<string, unknown>) {
 
 async function issueToken(request: Request): Promise<{ token: string }> {
   const forwarded = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim();
-  const ip = forwarded || request.headers.get("x-real-ip") || "unknown";
+  const ip = request.headers.get("x-real-ip") || forwarded || "unknown";
   const day = new Date().toISOString().slice(0, 10);
   const digest = await crypto.subtle.digest(
     "SHA-256",
