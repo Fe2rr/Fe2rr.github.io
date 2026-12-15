@@ -7,6 +7,7 @@ const POPULARITY_CACHE_TTL_MS = 30 * 60 * 1000;
 const VISIT_CLIENT_RETRY_MS = 60 * 1000;
 const VISIT_DWELL_MS = 4000;
 const VISIT_DEDUP_STORAGE_KEY = "napl_popularity_visit_dedup_v1";
+const VISIT_PENDING_STORAGE_KEY = "napl_popularity_visit_pending_v1";
 const BOT_UA_PATTERN =
     /bot|crawl|spider|slurp|mediapartners|facebookexternalhit|bingpreview|headless|lighthouse|pagespeed|gtmetrix|pingdom|uptimerobot|curl|wget|python-requests|go-http-client|scrapy/i;
 
@@ -55,6 +56,47 @@ function markStoredVisitToday(game) {
         localStorage.setItem(VISIT_DEDUP_STORAGE_KEY, JSON.stringify(stored));
     } catch {
         // Continue without persistent dedup when storage is unavailable.
+    }
+}
+
+
+function reservePendingVisit(game) {
+    try {
+        const today = new Date().toISOString().slice(0, 10);
+        const now = Date.now();
+        const stored = JSON.parse(localStorage.getItem(VISIT_PENDING_STORAGE_KEY) || "{}");
+        const games = stored?.day === today && stored?.games && typeof stored.games === "object"
+            ? stored.games
+            : {};
+        const pendingAt = Number(games[game]) || 0;
+        if (pendingAt && now - pendingAt < VISIT_CLIENT_RETRY_MS) return false;
+        games[game] = now;
+        for (const [key, value] of Object.entries(games)) {
+            if (!Number.isFinite(Number(value)) || now - Number(value) >= VISIT_CLIENT_RETRY_MS) {
+                delete games[key];
+            }
+        }
+        games[game] = now;
+        localStorage.setItem(VISIT_PENDING_STORAGE_KEY, JSON.stringify({ day: today, games }));
+    } catch {
+        // Continue without cross-tab dedup when storage is unavailable.
+    }
+    return true;
+}
+
+function releasePendingVisit(game) {
+    try {
+        const today = new Date().toISOString().slice(0, 10);
+        const stored = JSON.parse(localStorage.getItem(VISIT_PENDING_STORAGE_KEY) || "{}");
+        if (stored?.day !== today || !stored?.games || typeof stored.games !== "object") return;
+        delete stored.games[game];
+        if (Object.keys(stored.games).length) {
+            localStorage.setItem(VISIT_PENDING_STORAGE_KEY, JSON.stringify(stored));
+        } else {
+            localStorage.removeItem(VISIT_PENDING_STORAGE_KEY);
+        }
+    } catch {
+        // Ignore storage errors.
     }
 }
 
@@ -142,6 +184,7 @@ export function registerGameVisit(popularityKey) {
     if (!game) return () => {};
     if (isLikelyAutomatedVisit()) return () => {};
     if (hasStoredVisitToday(game)) return () => {};
+    if (!reservePendingVisit(game)) return () => {};
 
     const now = Date.now();
     const lastSent = recentVisitSentAt.get(game) || 0;
@@ -156,6 +199,7 @@ export function registerGameVisit(popularityKey) {
             clearTimeout(timerId);
             timerId = null;
         }
+        releasePendingVisit(game);
         if (typeof window !== "undefined") {
             window.removeEventListener("pagehide", cleanup);
         }
@@ -173,11 +217,17 @@ export function registerGameVisit(popularityKey) {
         ) {
             return;
         }
-        if (hasStoredVisitToday(game)) return;
+        if (hasStoredVisitToday(game)) {
+            releasePendingVisit(game);
+            return;
+        }
 
         const sendAt = Date.now();
         const prevSent = recentVisitSentAt.get(game) || 0;
-        if (sendAt - prevSent < VISIT_CLIENT_RETRY_MS) return;
+        if (sendAt - prevSent < VISIT_CLIENT_RETRY_MS) {
+            releasePendingVisit(game);
+            return;
+        }
         recentVisitSentAt.set(game, sendAt);
 
         fetch(POPULARITY_API_BASE, {
@@ -193,6 +243,7 @@ export function registerGameVisit(popularityKey) {
             })
             .then((result) => {
                 markStoredVisitToday(game);
+                releasePendingVisit(game);
                 if (result?.counted) {
                     for (const period of ["week", "month", "alltime"]) {
                         const map = popularByPeriod.get(period);
@@ -200,9 +251,10 @@ export function registerGameVisit(popularityKey) {
                     }
                 }
             })
-            .catch((error) =>
-                console.warn("NAPL: could not register the game visit.", error)
-            );
+            .catch((error) => {
+                releasePendingVisit(game);
+                console.warn("NAPL: could not register the game visit.", error);
+            });
     };
 
     if (typeof window !== "undefined") {
