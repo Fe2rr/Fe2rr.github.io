@@ -193,6 +193,26 @@ await Promise.all(
   Array.from({ length: SYNC_CONCURRENCY }, () => syncWorker())
 );
 
+// Keep the catalog's intentional fallback labels for these ports.
+// Their upstream repositories are unavailable, but the user-facing mirrors/sites remain valid.
+const preservedLinkLabels = new Map([
+  ["metroid-prime-github-repo-down-1", "Mirror"],
+  ["metroid-prime-2-echoes-github-repo-down-1", "Mirror (GDrive)"],
+  ["the-dishwasher-dead-samurai-free-github-1", "Mirror (Apkvision)"],
+  ["sonic-1-forever-free-github-1", "Free (Dev Site)"],
+]);
+for (const game of state.catalog.games || []) {
+  for (const port of game.ports || []) {
+    const label = preservedLinkLabels.get(String(port?.portId || ""));
+    if (!label) continue;
+    const currentLink = String(port.link || "").trim();
+    if (!currentLink || /^(repo|app)\\s*down$/i.test(currentLink)) {
+      port.link = label;
+    }
+    delete port.githubStatus;
+  }
+}
+
 if (updatedCount > 0 || IMPORT_SHEETS) {
   state.catalog.updatedAt = new Date().toISOString();
 }
