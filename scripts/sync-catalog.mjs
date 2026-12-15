@@ -206,7 +206,7 @@ for (const game of state.catalog.games || []) {
     const label = preservedLinkLabels.get(String(port?.portId || ""));
     if (!label) continue;
     const currentLink = String(port.link || "").trim();
-    if (!currentLink || /^(repo|app)\\s*down$/i.test(currentLink)) {
+    if (!currentLink || /^(repo|app)\s*down$/i.test(currentLink)) {
       port.link = label;
     }
     delete port.githubStatus;
