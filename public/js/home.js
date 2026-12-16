@@ -27,56 +27,35 @@ const DEFAULT_TITLE = "NAPL — Native Android Port List";
 // Load AdSense after the initial route has rendered meaningful content.
 // Game deep links hydrate asynchronously, so loading it in <head> scans an empty view.
 let adSenseLoadPromise = null;
-let adsModulePromise = null;
 let adSeparatorsInitialized = false;
 
-function getAdsModule() {
-    if (!adsModulePromise) {
-        adsModulePromise = import("./ui/ads.js?v=2")
-            .then((mod) => {
-                if (!adSeparatorsInitialized) {
-                    adSeparatorsInitialized = true;
-                    mod.initAdSeparators();
-                }
-                return mod;
-            })
+function loadAdSense() {
+    if (!adSeparatorsInitialized) {
+        adSeparatorsInitialized = true;
+        import("./ui/ads.js?v=3")
+            .then(({ initAdSeparators }) => initAdSeparators())
             .catch(() => {
-                adsModulePromise = null;
-                return null;
+                // Ignore non-critical ad separator init errors
             });
     }
-    return adsModulePromise;
-}
-
-function loadAdSense() {
-    const adsReady = getAdsModule();
-    if (!adSenseLoadPromise) {
-        adSenseLoadPromise = new Promise((resolve) => {
-            const existing = document.querySelector(
-                'script[src*="pagead2.googlesyndication.com/pagead/js/adsbygoogle.js"]'
-            );
-            if (existing) {
-                resolve();
-                return;
-            }
-            const script = document.createElement("script");
-            script.async = true;
-            script.crossOrigin = "anonymous";
-            script.src = "https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-6826586907052847";
-            script.addEventListener("load", resolve, { once: true });
-            script.addEventListener("error", resolve, { once: true });
-            document.head.appendChild(script);
-        });
-    }
-
-    return Promise.all([adSenseLoadPromise, adsReady]).then(([, adsMod]) => {
-        if (!adsMod?.pushVisibleAdSlots) return;
-        if (typeof window.requestAnimationFrame === "function") {
-            window.requestAnimationFrame(() => adsMod.pushVisibleAdSlots());
-        } else {
-            adsMod.pushVisibleAdSlots();
+    if (adSenseLoadPromise) return adSenseLoadPromise;
+    adSenseLoadPromise = new Promise((resolve) => {
+        const existing = document.querySelector(
+            'script[src*="pagead2.googlesyndication.com/pagead/js/adsbygoogle.js"]'
+        );
+        if (existing) {
+            resolve();
+            return;
         }
+        const script = document.createElement("script");
+        script.async = true;
+        script.crossOrigin = "anonymous";
+        script.src = "https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-6826586907052847";
+        script.addEventListener("load", resolve, { once: true });
+        script.addEventListener("error", resolve, { once: true });
+        document.head.appendChild(script);
     });
+    return adSenseLoadPromise;
 }
 
 const state = {
