@@ -101,15 +101,29 @@
             }
             try {
                 var initialParams = new URLSearchParams(window.location.search);
-                if (initialParams.get("game")) {
-                    root.setAttribute("data-initial-view", "game");
-                } else if (
+                var initialGame = (initialParams.get("game") || "").trim();
+                var initialIsCompat =
                     initialParams.get("page") === "compatibility" ||
-                    initialParams.get("device") ||
-                    initialParams.get("soc")
-                ) {
+                    Boolean(initialParams.get("device") || initialParams.get("soc"));
+                if (initialGame) {
+                    root.setAttribute("data-initial-view", "game");
+                } else if (initialIsCompat) {
                     root.setAttribute("data-initial-view", "compatibility");
                 }
+                var canonicalBase =
+                    window.location.hostname === "fe2rr.github.io"
+                        ? "https://fe2rr.github.io/"
+                        : window.location.origin +
+                          window.location.pathname.replace(/index\.html$/i, "");
+                var canonicalUrl = initialGame
+                    ? canonicalBase + "?game=" + encodeURIComponent(initialGame)
+                    : initialIsCompat
+                    ? canonicalBase + "?page=compatibility"
+                    : canonicalBase;
+                var canonicalLink = document.querySelector('link[rel="canonical"]');
+                if (canonicalLink) canonicalLink.setAttribute("href", canonicalUrl);
+                var ogUrlMeta = document.querySelector('meta[property="og:url"]');
+                if (ogUrlMeta) ogUrlMeta.setAttribute("content", canonicalUrl);
                 var hasFilteredLanding = Boolean(
                     initialParams.get("platform") ||
                         initialParams.get("genre") ||
@@ -128,7 +142,7 @@
         })();
     </script>
 
-    <link rel="modulepreload" href="js/home.js?v=28">
+    <link rel="modulepreload" href="js/home.js?v=29">
     <link rel="modulepreload" href="js/lib/helpers.js">
     <link rel="modulepreload" href="js/lib/catalog-schema.js">
     <link rel="modulepreload" href="js/lib/data.js">
@@ -143,9 +157,6 @@
     <link rel="stylesheet" href="assets/css/game.css?v=41">
     <link rel="stylesheet" href="assets/css/compatibility.css?v=11">
     <link rel="stylesheet" href="assets/css/skeleton.css?v=18">
-    <!-- Google AdSense Auto Ads -->
-    <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-6826586907052847"
-         crossorigin="anonymous"></script>
     <!-- Google Tag Manager (deferred to avoid competing with initial paint) -->
     <script>
         (function(w,d,s,l,i){
@@ -1265,7 +1276,7 @@
     </svg>
 </button>
 
-<script type="module" src="js/home.js?v=28"></script>
+<script type="module" src="js/home.js?v=29"></script>
 
 
 </body>

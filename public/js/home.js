@@ -511,7 +511,7 @@ function showGameRoute(slug) {
                     })
                     .finally(() => {
                         if (token === activeRouteToken) {
-                            loadAdSense();
+                            requestAnimationFrame(loadAdSense);
                         }
                     });
             }
@@ -577,7 +577,8 @@ function applyRouteFromLocation({ restoreHomeScroll = false } = {}) {
 
 function getAdPageRoute(url) {
     const params = new URLSearchParams(url.search);
-    if (params.get("game")) return "game";
+    const gameSlug = (params.get("game") || "").trim().toLowerCase();
+    if (gameSlug) return `game:${gameSlug}`;
     if (
         params.get("page") === "compatibility" ||
         params.get("device") ||
@@ -587,6 +588,8 @@ function getAdPageRoute(url) {
     }
     return "home";
 }
+
+const initialAdPageRoute = getAdPageRoute(window.location);
 
 function navigateToRelativeUrl(relativeUrl, { push = true, restoreHomeScroll = false } = {}) {
     const target = new URL(relativeUrl, window.location.href);
@@ -598,9 +601,9 @@ function navigateToRelativeUrl(relativeUrl, { push = true, restoreHomeScroll = f
         const currentRoute = getAdPageRoute(window.location);
         const targetRoute = getAdPageRoute(target);
 
-        // NAPL is an SPA, so route changes normally reuse the same document.
-        // For a real page transition, perform a normal navigation: this gives
-        // AdSense a fresh, user-initiated page load without manually refreshing ads.
+        // Perform a full navigation whenever switching between index, game, and
+        // compatibility (or between different games) so Google AdSense Auto Ads
+        // evaluates the new page URL and renders fresh ads for each view.
         if (currentRoute !== targetRoute) {
             window.location.assign(target.href);
             return;
@@ -636,11 +639,6 @@ function handleSubpageBack() {
         } catch {
             // Fall through to clean home navigation
         }
-    }
-
-    if (state.homeInitializedOnce && window.history.length > 1) {
-        window.history.back();
-        return;
     }
 
     navigateToRelativeUrl("./", {
@@ -758,6 +756,11 @@ document.addEventListener("click", (event) => {
 });
 
 window.addEventListener("popstate", () => {
+    if (getAdPageRoute(window.location) !== initialAdPageRoute) {
+        window.location.reload();
+        return;
+    }
+
     const params = new URLSearchParams(window.location.search);
     const isReturningHome =
         !params.get("game") &&
@@ -954,7 +957,11 @@ function initFeatureBanners() {
     );
     syncHomeBannersContainer();
 
-    window.addEventListener("pageshow", () => {
+    window.addEventListener("pageshow", (event) => {
+        if (event.persisted) {
+            window.location.reload();
+            return;
+        }
         clearHeroViewTransitions();
         syncAllFeatureBannersFromStorage();
     });
