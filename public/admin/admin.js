@@ -664,6 +664,7 @@ function canonicalizeGame(game) {
           link: String(p?.link || ""),
           url: String(p?.url || ""),
           down: Boolean(p?.down),
+          manualCheck: Boolean(p?.manualCheck),
           mirrorUrl: String(p?.mirrorUrl || ""),
           dataUrl: String(p?.dataUrl || ""),
           githubRepo: String(p?.githubRepo || ""),
@@ -1026,6 +1027,7 @@ const MULTI_APP_SHARED_FIELDS = [
   "link",
   "url",
   "down",
+  "manualCheck",
   "mirrorUrl",
   "controller",
   "githubRepo",
@@ -1058,7 +1060,7 @@ function getMultiAppSharedSignature(game) {
       ...Object.fromEntries(
         MULTI_APP_SHARED_FIELDS.map((field) => [
           field,
-          field === "down" ? Boolean(port?.[field]) : String(port?.[field] || ""),
+          field === "down" || field === "manualCheck" ? Boolean(port?.[field]) : String(port?.[field] || ""),
         ])
       ),
     }))
@@ -1175,7 +1177,7 @@ function propagateMultiGameAppUpdates(appGame, extraKeys = getBaselineKeysForApp
       changed = true;
     }
     for (const field of MULTI_APP_SHARED_FIELDS) {
-      if (field === "down") {
+      if (field === "down" || field === "manualCheck") {
         const nextBool = Boolean(sourcePort[field]);
         if (Boolean(targetPort[field]) !== nextBool) {
           targetPort[field] = nextBool;
@@ -1857,7 +1859,7 @@ function findWatcherPortTemplate(watcher) {
       project: String(sourcePort.project || multiApp?.name || watcher.name || "").trim(),
     };
     for (const field of MULTI_APP_SHARED_FIELDS) {
-      out[field] = field === "down" ? Boolean(sourcePort[field]) : String(sourcePort[field] ?? "");
+      out[field] = field === "down" || field === "manualCheck" ? Boolean(sourcePort[field]) : String(sourcePort[field] ?? "");
     }
     return out;
   }
@@ -2145,7 +2147,9 @@ function renderGameList() {
               ? `<span class="game-item-alert ${hasDanger ? "" : "is-warn"}" title="${esc(gameAlerts.map((a) => a.detail).join(" | "))}">${esc(gameAlerts.length === 1 ? gameAlerts[0].short : `${gameAlerts.length} alertas`)}</span>`
               : "";
             const localBadge = isDirty ? `<span class="game-item-local" title="Cambios sin publicar">Local</span>` : "";
-            return `<button type="button" class="game-item ${game.slug===selectedSlug?"active":""}" data-select-game="${esc(game.slug)}"><div class="game-item-head"><strong>${esc(game.name||"Sin nombre")}</strong><span class="game-item-badges">${localBadge}${alertBadge}</span></div><small><span class="sync-dot ${gameSyncStatus(game)?"is-synced":""}"></span>${gameSyncStatus(game)?"Sync":"No sync"} · ${(game.ports||[]).length} ports</small></button>`;
+            const hasManualCheck = (game.ports || []).some((p) => Boolean(p?.manualCheck));
+            const manualBadge = hasManualCheck ? `<span class="game-item-manual" title="Marcado para revisión manual de actualizaciones">Manual</span>` : "";
+            return `<button type="button" class="game-item ${game.slug===selectedSlug?"active":""}" data-select-game="${esc(game.slug)}"><div class="game-item-head"><strong>${esc(game.name||"Sin nombre")}</strong><span class="game-item-badges">${localBadge}${manualBadge}${alertBadge}</span></div><small><span class="sync-dot ${gameSyncStatus(game)?"is-synced":""}"></span>${gameSyncStatus(game)?"Sync":"No sync"} · ${(game.ports||[]).length} ports</small></button>`;
           }).join("")||'<p class="muted">No hay juegos en esta plataforma.</p>'}
         </div>
       </details>
@@ -2234,6 +2238,7 @@ function renderEditor() {
     const repoStatus = getPortRepoStatusMeta(port);
     const openUrl = resolvePortOpenUrl(port);
     const isDownChecked = Boolean(port.down);
+    const isManualChecked = Boolean(port.manualCheck);
     const mirrorOpenUrl = resolveHttpUrl(port.mirrorUrl);
     const isRepoDown = isDownChecked || isRepoDownPortLabel(port.link);
     return `
@@ -2272,6 +2277,10 @@ function renderEditor() {
         <label class="port-down-toggle${isDownChecked ? " is-checked" : ""}" title="Marcar este proyecto como caído y habilitar un enlace mirror">
           <input type="checkbox" data-port-index="${i}" data-port-field="down" ${isDownChecked ? "checked" : ""}>
           <span>Down</span>
+        </label>
+        <label class="port-manual-toggle${isManualChecked ? " is-checked" : ""}" title="Marcar este port para revisar actualizaciones manualmente">
+          <input type="checkbox" data-port-index="${i}" data-port-field="manualCheck" ${isManualChecked ? "checked" : ""}>
+          <span>Manual</span>
         </label>
       </div>
     </article>`;
@@ -3562,24 +3571,35 @@ $("ports-list").addEventListener("input", (event) => {
   renderSuggestMenuForInput(input);
 });
 $("ports-list").addEventListener("change", (event) => {
-  const checkbox = event.target.closest('input[type="checkbox"][data-port-field="down"]');
-  if (!checkbox) return;
-  const card = checkbox.closest("[data-port-card]");
-  const mirrorRow = card?.querySelector("[data-port-mirror-row]");
-  const toggleLabel = checkbox.closest(".port-down-toggle");
-  const isChecked = Boolean(checkbox.checked);
-  if (mirrorRow) mirrorRow.hidden = !isChecked;
-  if (toggleLabel) toggleLabel.classList.toggle("is-checked", isChecked);
-  syncPortOpenLink(card);
-  readDraft();
-  renderEditorAlerts();
-  renderGameList();
-  updatePublishUi();
-  if (isChecked) {
-    const mirrorInput = card?.querySelector('[data-port-field="mirrorUrl"]');
-    if (mirrorInput && !mirrorInput.value.trim()) {
-      mirrorInput.focus();
+  const downCheckbox = event.target.closest('input[type="checkbox"][data-port-field="down"]');
+  if (downCheckbox) {
+    const card = downCheckbox.closest("[data-port-card]");
+    const mirrorRow = card?.querySelector("[data-port-mirror-row]");
+    const toggleLabel = downCheckbox.closest(".port-down-toggle");
+    const isChecked = Boolean(downCheckbox.checked);
+    if (mirrorRow) mirrorRow.hidden = !isChecked;
+    if (toggleLabel) toggleLabel.classList.toggle("is-checked", isChecked);
+    syncPortOpenLink(card);
+    readDraft();
+    renderEditorAlerts();
+    renderGameList();
+    updatePublishUi();
+    if (isChecked) {
+      const mirrorInput = card?.querySelector('[data-port-field="mirrorUrl"]');
+      if (mirrorInput && !mirrorInput.value.trim()) {
+        mirrorInput.focus();
+      }
     }
+    return;
+  }
+
+  const manualCheckbox = event.target.closest('input[type="checkbox"][data-port-field="manualCheck"]');
+  if (manualCheckbox) {
+    const toggleLabel = manualCheckbox.closest(".port-manual-toggle");
+    if (toggleLabel) toggleLabel.classList.toggle("is-checked", Boolean(manualCheckbox.checked));
+    readDraft();
+    renderGameList();
+    updatePublishUi();
   }
 });
 $("ports-list").addEventListener("focusout", (event) => {
