@@ -40,6 +40,7 @@ import {
 
 
 let ratingPopoverEventsInitialized = false;
+let activeTitleResizeObserver = null;
 
 const RECENT_UPDATE_WINDOW_MS = 5 * 24 * 60 * 60 * 1000;
 
@@ -1689,8 +1690,29 @@ function displayGameSummary(game, parentElement) {
     }
     headActions.appendChild(createGameShareControl(game));
 
-    headerTop.append(title, headActions);
+    headerTop.append(title);
     headerInfo.appendChild(headerTop);
+
+    const factsBar = document.createElement("div");
+    factsBar.className = "game-summary-facts";
+
+    const appendFact = (labelText, valueNode, extraClass = "") => {
+        const fact = document.createElement("div");
+        fact.className = extraClass
+            ? `game-summary-fact ${extraClass}`
+            : "game-summary-fact";
+
+        const label = document.createElement("span");
+        label.className = "game-summary-fact-label";
+        label.textContent = labelText;
+
+        const value = document.createElement("div");
+        value.className = "game-summary-fact-value";
+        value.appendChild(valueNode);
+
+        fact.append(label, value);
+        factsBar.appendChild(fact);
+    };
 
     const gamePlatforms = collectGamePlatforms(game);
     if (gamePlatforms.length > 0) {
@@ -1720,13 +1742,12 @@ function displayGameSummary(game, parentElement) {
             );
             platformRow.appendChild(platformLink);
         }
-        headerInfo.appendChild(platformRow);
+        appendFact(
+            gamePlatforms.length > 1 ? "Platforms" : "Platform",
+            platformRow,
+            "is-platform"
+        );
     }
-
-    const metadata = document.createElement("div");
-    metadata.className = "game-summary-metadata";
-
-    const metaNodes = [];
 
     if (game.year) {
         const cleanYear = normalizeYearValue(game.year);
@@ -1740,12 +1761,12 @@ function displayGameSummary(game, parentElement) {
                 "aria-label",
                 `Filter games released in ${cleanYear}`
             );
-            metaNodes.push(yearLink);
+            appendFact("Released", yearLink, "is-year");
         } else {
             const yearSpan = document.createElement("span");
             yearSpan.className = "game-summary-year";
             yearSpan.textContent = String(game.year);
-            metaNodes.push(yearSpan);
+            appendFact("Released", yearSpan, "is-year");
         }
     }
 
@@ -1757,7 +1778,11 @@ function displayGameSummary(game, parentElement) {
         if (genres.length > 0) {
             genres.forEach((genreLabel, idx) => {
                 if (idx > 0) {
-                    genreWrap.appendChild(document.createTextNode(", "));
+                    const sep = document.createElement("span");
+                    sep.className = "game-summary-meta-sep";
+                    sep.setAttribute("aria-hidden", "true");
+                    sep.textContent = " · ";
+                    genreWrap.appendChild(sep);
                 }
                 const genreLink = document.createElement("a");
                 genreLink.className = "game-summary-meta-link";
@@ -1776,22 +1801,17 @@ function displayGameSummary(game, parentElement) {
             genreWrap.textContent = String(game.genre);
         }
 
-        metaNodes.push(genreWrap);
+        appendFact("Genre", genreWrap, "is-genre");
     }
 
-    metaNodes.forEach((node, idx) => {
-        if (idx > 0) {
-            const sep = document.createElement("span");
-            sep.className = "game-summary-meta-sep";
-            sep.setAttribute("aria-hidden", "true");
-            sep.textContent = "·";
-            metadata.appendChild(sep);
-        }
-        metadata.appendChild(node);
-    });
-
-    if (metadata.children.length > 0) {
-        headerInfo.appendChild(metadata);
+    const totalPorts = Array.isArray(game.ports) ? game.ports.length : 0;
+    if (totalPorts > 0) {
+        const portsValue = document.createElement("span");
+        portsValue.className = "game-summary-ports-count";
+        portsValue.textContent = `${totalPorts} ${
+            totalPorts === 1 ? "build" : "builds"
+        }`;
+        appendFact("Native ports", portsValue, "is-ports");
     }
 
     const heroBody = document.createElement("div");
@@ -1806,14 +1826,66 @@ function displayGameSummary(game, parentElement) {
         heroBody.appendChild(emptyDesc);
     }
 
-    heroGrid.append(media, headerInfo, heroBody);
+    heroGrid.append(media, headerInfo);
+    if (factsBar.childElementCount > 0) {
+        heroGrid.appendChild(factsBar);
+    }
+    heroGrid.appendChild(heroBody);
     parentElement.classList.add("is-entering");
     parentElement.addEventListener(
         "animationend",
         () => parentElement.classList.remove("is-entering"),
         { once: true }
     );
-    parentElement.append(backdropLayer, heroGrid);
+    parentElement.append(backdropLayer, headActions, heroGrid);
+
+    const syncSingleLineTitle = () => {
+        if (!headerTop.isConnected || !title.firstChild) return;
+        const range = document.createRange();
+        range.selectNodeContents(title);
+        const rects = Array.from(range.getClientRects()).filter(
+            (rect) => rect.width > 0.5 && rect.height > 0.5
+        );
+        if (rects.length === 0) return;
+
+        let minTop = Infinity;
+        let maxBottom = -Infinity;
+        for (const rect of rects) {
+            if (rect.top < minTop) minTop = rect.top;
+            if (rect.bottom > maxBottom) maxBottom = rect.bottom;
+        }
+        const computed = window.getComputedStyle(title);
+        const fontSize = parseFloat(computed.fontSize) || 24;
+        const parsedLineHeight = parseFloat(computed.lineHeight);
+        const lineHeight = Number.isFinite(parsedLineHeight)
+            ? parsedLineHeight
+            : fontSize * 1.15;
+
+        const isSingleLine = maxBottom - minTop <= lineHeight * 1.45;
+        headerTop.classList.toggle("is-single-line", isSingleLine);
+    };
+
+    if (activeTitleResizeObserver) {
+        activeTitleResizeObserver.disconnect();
+        activeTitleResizeObserver = null;
+    }
+
+    syncSingleLineTitle();
+    requestAnimationFrame(syncSingleLineTitle);
+    if (document.fonts?.ready) {
+        document.fonts.ready.then(syncSingleLineTitle);
+    }
+    if (typeof ResizeObserver === "function") {
+        activeTitleResizeObserver = new ResizeObserver(() => {
+            if (!headerTop.isConnected) {
+                activeTitleResizeObserver?.disconnect();
+                activeTitleResizeObserver = null;
+                return;
+            }
+            syncSingleLineTitle();
+        });
+        activeTitleResizeObserver.observe(headerTop);
+    }
 }
 
 function displayPortCard(

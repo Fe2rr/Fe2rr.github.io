@@ -184,7 +184,7 @@ html[data-home-layout="grid"] #game-list:not(.is-apps-mode) .skeleton-content {
   }
 
   .skeleton-summary-top {
-    gap: 16px;
+    gap: 14px;
   }
 
   .skeleton-summary-cover {

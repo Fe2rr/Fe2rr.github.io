@@ -159,10 +159,35 @@ Deno.serve(async (request: Request) => {
         return json({ success: false, error: "Invalid JSON body." }, 400);
       }
 
+      const action = String(body.action || "").trim().toLowerCase();
+      const token = String(body.token || "").trim();
+
+      if (action === "delete") {
+        const portId = String(body.port_id || "").trim();
+        const deviceId = String(body.device_id || "").trim();
+        if (!portId || portId.length > 120 || deviceId.length > 200 || !token || token.length > 512) {
+          return json({
+            success: false,
+            error: "port_id and token are required to remove a report.",
+          }, 400);
+        }
+        const tokenHash = await hashToken(token);
+        const deleted = await rpc("delete_compatibility_report", {
+          p_port_id: portId,
+          p_token_hash: tokenHash,
+          p_device_id: deviceId || null,
+        }) as { removed?: boolean; summary?: unknown } | null;
+
+        return json({
+          success: true,
+          removed: Boolean(deleted?.removed),
+          summary: deleted?.summary || null,
+        }, 200, { "Cache-Control": "no-store" });
+      }
+
       const VALID_STATUSES = new Set(["crash", "low_fps", "playable_30", "playable_60"]);
       const portId = String(body.port_id || "").trim();
       const deviceId = String(body.device_id || "").trim();
-      const token = String(body.token || "").trim();
       const rawStatus = String(body.status || "").trim();
       const worksInput = typeof body.works === "boolean"
         ? body.works

@@ -67,6 +67,10 @@ function readStoredRatingToken() {
     return ratingTokenMemory;
 }
 
+export function getStoredRatingToken() {
+    return readStoredRatingToken();
+}
+
 function storeRatingToken(token) {
     ratingTokenMemory = token;
 
@@ -393,6 +397,64 @@ export function createRatingActions() {
 
             const existing = ratingsCache?.[portId] || null;
             return { myVote: stars, rating: existing };
+        },
+
+        async removeVote(portId, previousStars = 0) {
+            const result = await postWithTokenRefresh("/unvote", {
+                port_id: portId,
+            });
+
+            if (!myVotesCache) myVotesCache = {};
+            delete myVotesCache[portId];
+            writeStoredMyVotes(readStoredRatingToken(), myVotesCache);
+
+            if (result?.rating && typeof result.rating === "object") {
+                const normalizedRating = normalizeRatingEntry(result.rating);
+                if (!ratingsCache) ratingsCache = {};
+                ratingsCache[portId] = normalizedRating;
+                saveRatingOverride(portId, normalizedRating);
+                return { myVote: 0, rating: normalizedRating };
+            }
+
+            const existing = ratingsCache?.[portId];
+            if (existing && existing.votes > 0) {
+                const nextVotes = Math.max(0, existing.votes - 1);
+                const removedStars =
+                    Number.isInteger(previousStars) &&
+                    previousStars >= 1 &&
+                    previousStars <= 5
+                        ? previousStars
+                        : existing.avg;
+                const nextAvg =
+                    nextVotes > 0
+                        ? Math.max(
+                              1,
+                              Math.min(
+                                  5,
+                                  Math.round(
+                                      ((existing.avg * existing.votes - removedStars) /
+                                          nextVotes) *
+                                          100
+                                  ) / 100
+                              )
+                          )
+                        : 0;
+                const fallbackRating = normalizeRatingEntry({
+                    avg: nextAvg,
+                    votes: nextVotes,
+                    score: nextVotes > 0 ? existing.score : 0,
+                });
+                if (!ratingsCache) ratingsCache = {};
+                ratingsCache[portId] = fallbackRating;
+                saveRatingOverride(portId, fallbackRating);
+                return { myVote: 0, rating: fallbackRating };
+            }
+
+            const emptyRating = normalizeRatingEntry({ avg: 0, votes: 0, score: 0 });
+            if (!ratingsCache) ratingsCache = {};
+            ratingsCache[portId] = emptyRating;
+            saveRatingOverride(portId, emptyRating);
+            return { myVote: 0, rating: emptyRating };
         },
     };
 }

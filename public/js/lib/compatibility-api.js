@@ -10,7 +10,7 @@ import {
     REPORT_LINK_API_URL,
     USER_DEVICE_STORAGE_KEY,
 } from "./config.js";
-import { getRatingToken } from "./ratings.js";
+import { getRatingToken, getStoredRatingToken } from "./ratings.js";
 import { loadCommunitySummary } from "./community-summary.js";
 
 let devicesCache = null;
@@ -23,6 +23,10 @@ const COMPATIBILITY_CACHE_PREFIX = "napl_compatibility_v2:";
 const COMPATIBILITY_CACHE_TTL = 60 * 60_000;
 const COMPAT_OVERRIDES_STORAGE_KEY = "napl_compat_overrides_v1";
 const COMPAT_OVERRIDES_TTL_MS = 6 * 60 * 60_000;
+const SESSION_COMPAT_REPORTS_KEY = "napl_session_compat_reports_v1";
+
+let sessionCompatReportsCache = null;
+let sessionCompatReportsFp = "";
 
 export const COMPAT_STATUSES = [
     {
@@ -232,6 +236,88 @@ function clearHardwareSearchStorageCache() {
     } catch {
         // Ignore storage errors.
     }
+}
+
+function getCompatTokenFingerprint(token) {
+    return typeof token === "string" ? token.slice(0, 16) : "";
+}
+
+function normalizeMyCompatReportEntry(entry) {
+    if (!entry || typeof entry !== "object") return null;
+    const deviceId = String(entry.deviceId || entry.device_id || "").trim();
+    const rawName = String(entry.deviceName || entry.device_name || "").trim();
+    const explicitSoc = String(entry.deviceSoc || entry.soc || "").trim();
+    const parts = parseDeviceDisplayParts(rawName, explicitSoc);
+    const model = String(entry.model || parts.model || rawName || "").trim();
+    const soc = explicitSoc || parts.soc;
+    const meta = getCompatStatusMeta(entry.status, entry.works);
+    if (!meta?.id) return null;
+    return {
+        deviceId,
+        deviceName: rawName || model,
+        model: model || rawName,
+        soc,
+        status: meta.id,
+        works: meta.works,
+        updatedAt: String(entry.updatedAt || entry.updated_at || ""),
+    };
+}
+
+function readSessionCompatReports(token) {
+    if (!token) return {};
+    try {
+        const raw = sessionStorage.getItem(SESSION_COMPAT_REPORTS_KEY);
+        if (!raw) return {};
+        const parsed = JSON.parse(raw);
+        if (
+            !parsed ||
+            parsed.fp !== getCompatTokenFingerprint(token) ||
+            !parsed.reports ||
+            typeof parsed.reports !== "object" ||
+            Array.isArray(parsed.reports)
+        ) {
+            sessionStorage.removeItem(SESSION_COMPAT_REPORTS_KEY);
+            return {};
+        }
+        const normalized = {};
+        for (const [portId, entry] of Object.entries(parsed.reports)) {
+            const clean = normalizeMyCompatReportEntry(entry);
+            if (portId && clean) normalized[portId] = clean;
+        }
+        return normalized;
+    } catch {
+        return {};
+    }
+}
+
+function writeSessionCompatReports(token, reports) {
+    if (!token) return;
+    try {
+        sessionStorage.setItem(
+            SESSION_COMPAT_REPORTS_KEY,
+            JSON.stringify({
+                fp: getCompatTokenFingerprint(token),
+                reports,
+            })
+        );
+    } catch {
+        // Ignore storage write errors.
+    }
+}
+
+function getSessionCompatReports() {
+    const existingToken = getStoredRatingToken();
+    if (!existingToken) {
+        sessionCompatReportsCache = {};
+        sessionCompatReportsFp = "";
+        return sessionCompatReportsCache;
+    }
+    const fp = getCompatTokenFingerprint(existingToken);
+    if (!sessionCompatReportsCache || sessionCompatReportsFp !== fp) {
+        sessionCompatReportsCache = readSessionCompatReports(existingToken);
+        sessionCompatReportsFp = fp;
+    }
+    return sessionCompatReportsCache;
 }
 
 async function searchSnapshotCompatibility({ deviceId, soc, query, limit }) {
@@ -850,7 +936,13 @@ export function createCompatibilityActions() {
             return summaries[portId] || null;
         },
 
-        async submitReport({ portId, deviceId, status, works }) {
+        async getMyReport(portId) {
+            if (!portId) return null;
+            const reports = getSessionCompatReports();
+            return reports[portId] || null;
+        },
+
+        async submitReport({ portId, deviceId, deviceName = "", deviceModel = "", deviceSoc = "", status, works }) {
             const token = await getRatingToken();
             const meta = getCompatStatusMeta(status, works);
 
@@ -886,6 +978,18 @@ export function createCompatibilityActions() {
                 );
             }
 
+            const reports = getSessionCompatReports();
+            reports[portId] = normalizeMyCompatReportEntry({
+                deviceId,
+                deviceName: deviceName || deviceModel,
+                model: deviceModel || deviceName,
+                soc: deviceSoc,
+                status: meta.id,
+                works: meta.works,
+                updatedAt: new Date().toISOString(),
+            });
+            writeSessionCompatReports(token, reports);
+
             compatibilitySearchCache.clear();
             compatibilitySearchPromises.clear();
             clearHardwareSearchStorageCache();
@@ -897,6 +1001,7 @@ export function createCompatibilityActions() {
                 return {
                     report: data.report,
                     summary: normalizedSummary,
+                    myReport: reports[portId],
                 };
             }
 
@@ -907,6 +1012,79 @@ export function createCompatibilityActions() {
             }
             return {
                 report: data.report,
+                summary: fallbackSummary,
+                myReport: reports[portId],
+            };
+        },
+
+        async deleteReport({ portId, deviceId = "" }) {
+            const token = await getRatingToken();
+
+            const response = await fetch(COMPATIBILITY_API_URL, {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json",
+                },
+                body: JSON.stringify({
+                    action: "delete",
+                    token,
+                    port_id: portId,
+                    device_id: deviceId,
+                }),
+                cache: "no-store",
+            });
+
+            const raw = await response.text();
+            let data = {};
+            try {
+                data = raw ? JSON.parse(raw) : {};
+            } catch {
+                throw new Error(
+                    "The compatibility server returned an invalid response."
+                );
+            }
+
+            if (!response.ok || !data.success) {
+                if (
+                    response.status === 400 &&
+                    data?.error ===
+                        "port_id, device_id, token, and a valid status are required."
+                ) {
+                    throw new Error(
+                        "Report deletion is not active on the server yet. Deploy the updated compatibility Edge Function and SQL migration on Supabase."
+                    );
+                }
+                throw new Error(
+                    data.error ||
+                        `Compatibility server error (HTTP ${response.status}).`
+                );
+            }
+
+            const reports = getSessionCompatReports();
+            delete reports[portId];
+            writeSessionCompatReports(token, reports);
+
+            compatibilitySearchCache.clear();
+            compatibilitySearchPromises.clear();
+            clearHardwareSearchStorageCache();
+
+            if (data.summary && typeof data.summary === "object") {
+                const normalizedSummary = normalizeCompatSummary(data.summary);
+                writeCachedCompatibility({ [portId]: normalizedSummary });
+                saveCompatOverride(portId, normalizedSummary);
+                return {
+                    removed: Boolean(data.removed),
+                    summary: normalizedSummary,
+                };
+            }
+
+            const refreshed = await loadGameCompatibility([portId], true);
+            const fallbackSummary = refreshed[portId] || null;
+            if (fallbackSummary) {
+                saveCompatOverride(portId, fallbackSummary);
+            }
+            return {
+                removed: Boolean(data.removed),
                 summary: fallbackSummary,
             };
         },
