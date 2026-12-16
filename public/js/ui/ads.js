@@ -222,3 +222,34 @@ export function initAdSeparators() {
         resizeObserver?.disconnect();
     };
 }
+
+export function pushVisibleAdSlots() {
+    if (typeof document === "undefined" || typeof window === "undefined") {
+        return;
+    }
+
+    const slots = document.querySelectorAll("ins.adsbygoogle[data-ad-slot]");
+    for (const ins of slots) {
+        if (
+            ins.dataset.naplAdPushed === "1" ||
+            ins.dataset.adsbygoogleStatus ||
+            ins.hidden ||
+            ins.closest("[hidden]")
+        ) {
+            continue;
+        }
+
+        const rect = ins.getBoundingClientRect();
+        if (rect.width <= 0) {
+            continue;
+        }
+
+        ins.dataset.naplAdPushed = "1";
+        try {
+            (window.adsbygoogle = window.adsbygoogle || []).push({});
+        } catch {
+            delete ins.dataset.naplAdPushed;
+        }
+    }
+}
+

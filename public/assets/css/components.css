@@ -1271,3 +1271,21 @@ body > .ad-zone-separator {
   }
 }
 
+.ad-zone-container {
+  width: 100%;
+  margin: 0 0 8px;
+  text-align: center;
+  overflow: hidden;
+}
+
+.ad-zone-container ins.adsbygoogle {
+  display: block;
+  width: 100%;
+}
+
+.ad-zone-container:has(ins.adsbygoogle[data-ad-status="unfilled"]) {
+  display: none;
+  margin: 0;
+}
+
+
