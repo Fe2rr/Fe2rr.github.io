@@ -893,9 +893,9 @@ html[data-theme="light"] .port-card.is-top-rated.is-recently-updated {
 
 .port-top-row {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   gap: 8px 12px;
   min-width: 0;
 }
@@ -1005,8 +1005,9 @@ html[data-theme="light"] .port-recent-banner {
 }
 
 .port-title {
-  flex: 1 1 auto;
+  flex: 1 1 0%;
   margin: 0;
+  padding-top: 3px;
   min-width: 0;
   max-width: 100%;
   overflow-wrap: anywhere;
@@ -1392,6 +1393,8 @@ html[data-theme="light"] .port-report-link-trigger.is-open .port-report-link-but
   align-items: center;
   gap: 8px;
   flex: 0 0 auto;
+  margin-left: auto;
+  white-space: nowrap;
 }
 
 .port-rating-summary {
