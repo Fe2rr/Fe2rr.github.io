@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "Lookup mode: launchbox | steam | itch | port_source | optimize_cover"
+        description: "Lookup mode: launchbox | steam | itch | port_source | watcher_source | optimize_cover"
         required: true
         type: choice
         options:
@@ -12,6 +12,7 @@ on:
           - steam
           - itch
           - port_source
+          - watcher_source
           - optimize_cover
       url:
         description: "Target URL, AppID, or owner/repo"

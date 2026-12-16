@@ -1005,6 +1005,104 @@ async function importRemoteCoverImage(rawUrl: string) {
   };
 }
 
+const WATCHER_SOURCE_MAX_BYTES = 2 * 1024 * 1024;
+
+async function fetchPublicTextSafe(rawUrl: string) {
+  let currentUrl = assertPublicHttpUrl(rawUrl).toString();
+  let response: Response | null = null;
+  for (let hop = 0; hop <= 4; hop++) {
+    response = await fetchWithTimeout(
+      currentUrl,
+      {
+        headers: {
+          "User-Agent": "NAPL-Watcher/1.0",
+          Accept: "text/plain, text/markdown, application/json, */*;q=0.5",
+        },
+        redirect: "manual",
+      },
+      12000
+    );
+    if (response.status >= 300 && response.status < 400) {
+      const location = response.headers.get("location");
+      if (!location || hop === 4) {
+        throw new Error("Demasiadas redirecciones al leer la fuente.");
+      }
+      currentUrl = assertPublicHttpUrl(new URL(location, currentUrl).toString()).toString();
+      continue;
+    }
+    break;
+  }
+  if (!response || !response.ok) {
+    throw new Error(`HTTP ${response?.status || "error"} al leer ${currentUrl}`);
+  }
+  const buf = new Uint8Array(await response.arrayBuffer());
+  if (buf.length > WATCHER_SOURCE_MAX_BYTES) {
+    throw new ClientInputError("El archivo remoto supera el máximo permitido de 2 MB.");
+  }
+  return {
+    url: currentUrl,
+    text: new TextDecoder().decode(buf),
+    contentType: String(response.headers.get("content-type") || "text/plain"),
+  };
+}
+
+async function fetchWatcherSourceText(rawUrl: string) {
+  const target = assertPublicHttpUrl(rawUrl);
+  const gitea = parseGiteaInput(target.toString(), false);
+  if (gitea && target.pathname.replace(/^\/+|\/+$/g, "").split("/").length <= 2) {
+    const repoRes = await fetchWithTimeout(
+      `${gitea.origin}/api/v1/repos/${encodeURIComponent(gitea.owner)}/${encodeURIComponent(gitea.repo)}`,
+      { headers: { Accept: "application/json", "User-Agent": "NAPL-Watcher/1.0" } }
+    );
+    const repoData = await repoRes.json().catch(() => null);
+    if (!repoRes.ok || !repoData || typeof repoData !== "object") {
+      throw new Error(`No se pudo consultar ${gitea.fullName} (HTTP ${repoRes.status}).`);
+    }
+    const canonFull = String(repoData.full_name || gitea.fullName);
+    const branch = encodeURIComponent(String(repoData.default_branch || "main"));
+    for (const filePath of [".github/README.md", "README.md", "readme.md"]) {
+      try {
+        const out = await fetchPublicTextSafe(`${gitea.origin}/${canonFull}/raw/branch/${branch}/${filePath}`);
+        if (out.text && out.text.trim()) {
+          return { ...out, urlHint: filePath };
+        }
+      } catch {
+        // Try next candidate
+      }
+    }
+    throw new Error(`No se encontró README.md ni .github/README.md en ${canonFull}.`);
+  }
+
+  const gitlab = parseGitlabInput(target.toString(), false);
+  if (gitlab && target.pathname.replace(/^\/+|\/+$/g, "").split("/").length <= 2) {
+    const encoded = encodeURIComponent(gitlab.projectPath);
+    const projRes = await fetchWithTimeout(
+      `${gitlab.origin}/api/v4/projects/${encoded}`,
+      { headers: { Accept: "application/json", "User-Agent": "NAPL-Watcher/1.0" } }
+    );
+    const projData = await projRes.json().catch(() => null);
+    if (!projRes.ok || !projData) {
+      throw new Error(`No se pudo consultar ${gitlab.projectPath} en GitLab (HTTP ${projRes.status}).`);
+    }
+    const canonPath = String(projData.path_with_namespace || gitlab.projectPath);
+    const branch = encodeURIComponent(String(projData.default_branch || "main"));
+    for (const filePath of ["README.md", ".github/README.md", "readme.md"]) {
+      try {
+        const out = await fetchPublicTextSafe(`${gitlab.origin}/${canonPath}/-/raw/${branch}/${filePath}`);
+        if (out.text && out.text.trim()) {
+          return { ...out, urlHint: filePath };
+        }
+      } catch {
+        // Try next candidate
+      }
+    }
+    throw new Error(`No se encontró README.md en ${canonPath}.`);
+  }
+
+  const out = await fetchPublicTextSafe(target.toString());
+  return { ...out, urlHint: out.url };
+}
+
 Deno.serve(async (request) => {
   if (request.method === "OPTIONS") {
     return new Response(null, { status: 204, headers: corsHeaders });
@@ -1041,6 +1139,8 @@ Deno.serve(async (request) => {
       data = await inspectItchPage(url);
     } else if (mode === "cover_import") {
       data = await importRemoteCoverImage(url);
+    } else if (mode === "watcher_source") {
+      data = await fetchWatcherSourceText(url);
     } else if (mode === "port_source" || mode === "source") {
       if (parsePlayStorePackage(url)) {
         data = await inspectPlayStoreApp(url);

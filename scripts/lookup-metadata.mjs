@@ -5,6 +5,7 @@ import {
   inspectSteamApp,
   inspectItchPage,
   inspectPortSource,
+  fetchWatcherSourceText,
 } from "../lib/catalog-core.mjs";
 
 const dataDir = path.resolve(process.env.NAPL_DATA_DIR || "data");
@@ -116,6 +117,8 @@ try {
     data = await inspectItchPage(url);
   } else if (mode === "port_source" || mode === "source") {
     data = await inspectPortSource(url, env);
+  } else if (mode === "watcher_source") {
+    data = await fetchWatcherSourceText(url, env);
   } else if (mode === "optimize_cover") {
     const { optimizeSingleCover, readCoverManifest, writeCoverManifest } =
       await import("../lib/cover-optimizer.mjs");

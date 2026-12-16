@@ -13,9 +13,11 @@ import {
   loginWithGithubPat,
   readAdminCatalogState,
   readCoverManifestSafe,
+  readGithubRepoFile,
   readGithubRepoReadme,
   readPendingLinkReports,
   readProjectWatchers,
+  readRemoteWatcherText,
   readRepoBinaryBlobDataUrl,
   runGithubLookup,
   saveAndPublishCatalogState,
@@ -28,6 +30,7 @@ import {
   waitForDispatchedWorkflow,
 } from "../js/lib/github-admin.js";
 import {
+  normalizeGithubSlug,
   parseGithubRepo,
   parseGitlabProject,
   parseGiteaRepo,
@@ -1281,6 +1284,57 @@ const DEFAULT_PEANUTS_WATCHER = {
   repoSlug: "igawa6/peanuts-native",
   defaultPlatform: "Nintendo Switch",
 };
+const DEFAULT_POLAR_WATCHER = {
+  id: "polar",
+  name: "Polar",
+  sourceUrl: "https://github.com/hidayat077/Polar",
+  repoSlug: "hidayat077/Polar",
+  defaultPlatform: "Nintendo Switch",
+};
+const DEFAULT_ASTERWAKE_WATCHER = {
+  id: "asterwake",
+  name: "Asterwake",
+  sourceUrl: "https://github.com/Link-248/asterwake",
+  repoSlug: "Link-248/asterwake",
+  defaultPlatform: "Nintendo Switch",
+};
+const DEFAULT_MACHLATOR_WATCHER = {
+  id: "machlator",
+  name: "Machlator",
+  sourceUrl: "https://github.com/K1rAQu/Machlator",
+  repoSlug: "K1rAQu/Machlator",
+  defaultPlatform: "PC",
+};
+const DEFAULT_BANANA_NATIVE_WATCHER = {
+  id: "banana-native",
+  name: "Banana Native",
+  sourceUrl: "https://git.eden-emu.dev/aidankinzett/BananaNative",
+  repoSlug: "",
+  defaultPlatform: "Nintendo Switch 2",
+};
+const DEFAULT_XDROID360_WATCHER = {
+  id: "xdroid360",
+  name: "XDroid360",
+  sourceUrl: "https://github.com/udarmolota/XDroid360",
+  repoSlug: "udarmolota/XDroid360",
+  defaultPlatform: "XBOX 360",
+};
+const DEFAULT_CPS2RECOMP_WATCHER = {
+  id: "cps2recomp",
+  name: "CPS-2 Recomp",
+  sourceUrl: "https://github.com/tmcleroy/cps2recomp",
+  repoSlug: "tmcleroy/cps2recomp",
+  defaultPlatform: "Arcade",
+};
+const DEFAULT_PROJECT_WATCHERS = [
+  DEFAULT_PEANUTS_WATCHER,
+  DEFAULT_POLAR_WATCHER,
+  DEFAULT_ASTERWAKE_WATCHER,
+  DEFAULT_MACHLATOR_WATCHER,
+  DEFAULT_BANANA_NATIVE_WATCHER,
+  DEFAULT_XDROID360_WATCHER,
+  DEFAULT_CPS2RECOMP_WATCHER,
+];
 
 let watchersState = {
   loaded: false,
@@ -1290,6 +1344,7 @@ let watchersState = {
   addFormOpen: false,
   error: "",
   watchers: [],
+  dismissedDefaults: [],
 };
 let watchersSaveTimer = null;
 let watchersSaveChain = Promise.resolve();
@@ -1307,10 +1362,14 @@ function normalizeWatcherNameKey(value, stripRegion = false) {
   return text.replace(/[^a-z0-9]+/g, " ").trim();
 }
 
+function normalizeDismissedDefaults(list) {
+  return [...new Set((Array.isArray(list) ? list : []).map((id) => String(id || "").trim()).filter(Boolean))];
+}
+
 function normalizeWatcherEntry(raw) {
   const id = String(raw?.id || makeSlug(raw?.name || raw?.repoSlug || "proyecto") || "proyecto").trim();
   const sourceUrl = String(raw?.sourceUrl || "").trim();
-  const repoSlug = String(raw?.repoSlug || parseGithubRepo(sourceUrl) || "").trim();
+  const repoSlug = String(raw?.repoSlug || normalizeGithubSlug(sourceUrl) || "").trim();
   return {
     id,
     name: String(raw?.name || repoSlug || "Proyecto").trim(),
@@ -1327,6 +1386,7 @@ function normalizeWatcherEntry(raw) {
         name: String(item?.name || "").trim(),
         subtitle: String(item?.subtitle || "").trim(),
         since: String(item?.since || "").trim(),
+        platformHint: String(item?.platformHint || "").trim(),
         detectedAt: String(item?.detectedAt || ""),
       }))
       .filter((item) => item.key && item.name),
@@ -1335,26 +1395,35 @@ function normalizeWatcherEntry(raw) {
 
 function readWatchersLocalCache() {
   try {
-    if (typeof localStorage === "undefined") return [];
+    if (typeof localStorage === "undefined") return { watchers: [], dismissedDefaults: [] };
     const raw = localStorage.getItem(WATCHERS_LOCAL_KEY);
     const parsed = raw ? JSON.parse(raw) : null;
-    return Array.isArray(parsed?.watchers) ? parsed.watchers.map(normalizeWatcherEntry) : [];
+    return {
+      watchers: Array.isArray(parsed?.watchers) ? parsed.watchers.map(normalizeWatcherEntry) : [],
+      dismissedDefaults: normalizeDismissedDefaults(parsed?.dismissedDefaults),
+    };
   } catch {
-    return [];
+    return { watchers: [], dismissedDefaults: [] };
   }
 }
 
-function writeWatchersLocalCache(watchers) {
+function writeWatchersLocalCache(watchers, dismissedDefaults = watchersState.dismissedDefaults) {
   try {
     if (typeof localStorage === "undefined") return;
-    localStorage.setItem(WATCHERS_LOCAL_KEY, JSON.stringify({ watchers }));
+    localStorage.setItem(
+      WATCHERS_LOCAL_KEY,
+      JSON.stringify({
+        watchers,
+        dismissedDefaults: normalizeDismissedDefaults(dismissedDefaults),
+      })
+    );
   } catch {
     // Ignore storage errors
   }
 }
 
 function enqueueWatchersSave(immediate = false) {
-  writeWatchersLocalCache(watchersState.watchers);
+  writeWatchersLocalCache(watchersState.watchers, watchersState.dismissedDefaults);
   if (watchersSaveTimer) {
     clearTimeout(watchersSaveTimer);
     watchersSaveTimer = null;
@@ -1367,7 +1436,10 @@ function enqueueWatchersSave(immediate = false) {
         watchersState.saving = true;
         try {
           await saveProjectWatchers(
-            { watchers: watchersState.watchers },
+            {
+              watchers: watchersState.watchers,
+              dismissedDefaults: watchersState.dismissedDefaults,
+            },
             { pat: token }
           );
         } catch (error) {
@@ -1460,23 +1532,77 @@ function parseDelimitedWatcherEntries(text, delimiter) {
   return entries;
 }
 
+function extractMarkdownGameCell(rawCell) {
+  let cell = String(rawCell || "").trim();
+  let extraMeta = "";
+
+  // Case 1: `[**Game Title (Region)**](path) (1995, CPS-1)` -> separate trailing outside-link parens
+  const linkedMatch = cell.match(/^\s*\[([^\]]+)\]\([^)]*\)\s*\((.+)\)\s*$/);
+  if (linkedMatch) {
+    cell = linkedMatch[1];
+    extraMeta = stripMarkdownText(linkedMatch[2]);
+  }
+
+  let clean = stripMarkdownText(cell);
+  let titleId = "";
+
+  // Case 2: Embedded 16-hex Switch/Switch 2 Title ID (`040074A01BF12000`) or 8-hex console Title ID (`454108C0`)
+  const tidMatch = clean.match(/\(\s*(0[14]00[0-9A-Fa-f]{12}|(?=[0-9A-Fa-f]*\d)[0-9A-Fa-f]{8})\s*\)\s*$/);
+  if (tidMatch) {
+    titleId = tidMatch[1].toUpperCase();
+    clean = clean.slice(0, tidMatch.index).trim();
+  }
+
+  // Case 3: Trailing non-title port descriptor like `(fan-made native Mac port)`
+  const descParenMatch = clean.match(/\(\s*((?:fan-made|unofficial|native\s+mac\s+port|in\s+progress|wip)[^)]*)\)\s*$/i);
+  if (descParenMatch) {
+    extraMeta = [extraMeta, descParenMatch[1].trim()].filter(Boolean).join(" · ");
+    clean = clean.slice(0, descParenMatch.index).trim();
+  }
+
+  return { name: clean, titleId, extraMeta };
+}
+
 function parseMarkdownWatcherEntries(text) {
   const entries = [];
   const seen = new Set();
-  const addEntry = (rawName, subtitle = "") => {
-    const name = stripMarkdownText(rawName);
+  const addEntry = (rawName, subtitle = "", extra = {}) => {
+    const { name, titleId: embeddedTid, extraMeta } = extra.preCleaned
+      ? { name: stripMarkdownText(rawName), titleId: "", extraMeta: "" }
+      : extractMarkdownGameCell(rawName);
     const nameKey = normalizeWatcherNameKey(name, false);
     if (!name || !nameKey || name.length > 140) return;
     if (/^(?:game|title|name|n\/a|none|tbd|status|version|notes?|-+)$/i.test(name)) return;
-    if (seen.has(nameKey)) return;
+    if (/^(?:most\s+other|other\s+.*\bgames?\b|various|many\s+other|etc\.?)\b/i.test(name)) return;
+    const effectiveTid = extra?.titleId || embeddedTid || "";
+    const key = String(extra?.key || effectiveTid || nameKey).trim() || nameKey;
+    if (seen.has(key) || seen.has(nameKey)) return;
+    seen.add(key);
     seen.add(nameKey);
-    entries.push({ key: nameKey, nameKey, name, subtitle, since: "" });
+    const fullSubtitle = [extraMeta, subtitle, embeddedTid && !String(subtitle || "").includes(embeddedTid) ? embeddedTid : ""]
+      .filter(Boolean)
+      .join(" · ");
+    const inferredSwitch2 = /^0400[0-9a-f]{12}$/i.test(effectiveTid) ||
+      /\bswitch\s*2\b/i.test(name);
+    entries.push({
+      key,
+      nameKey,
+      name,
+      subtitle: fullSubtitle.trim(),
+      since: String(extra?.since || "").trim(),
+      platformHint: String(extra?.platformHint || (inferredSwitch2 ? "Nintendo Switch 2" : "")).trim(),
+    });
   };
 
   const lines = String(text || "").split(/\r?\n/);
 
   // 1. Markdown tables with a Game / Title / Name column
+  let currentHeading = "";
   for (let i = 0; i < lines.length - 1; i++) {
+    const hMatch = lines[i].match(/^\s{0,3}#{1,6}\s+(.+)$/);
+    if (hMatch) {
+      currentHeading = stripMarkdownText(hMatch[1]);
+    }
     const headerLine = lines[i].trim();
     const sepLine = lines[i + 1].trim();
     if (!headerLine.startsWith("|") || !/^\|[\s:|-]+\|?$/.test(sepLine)) continue;
@@ -1485,15 +1611,52 @@ function parseMarkdownWatcherEntries(text) {
     if (nameCol < 0) nameCol = headers.findIndex((h) => /\b(?:game|title|juego|titulo)\b/.test(h));
     if (nameCol < 0) continue;
 
+    const versionCol = headers.findIndex((h) => /^(?:version|ver|update|upd|build)$/.test(h));
+    const profileCol = headers.findIndex((h) => /^(?:profile|perfil)$/.test(h));
+    const titleIdCol = headers.findIndex((h) => /^(?:title\s*id|titleid|tid|id)$/.test(h));
+    const statusCol = headers.findIndex((h) => /^(?:status|state|compat|compatibility|estado)/.test(h));
+    const headingSwitch2 = /\bswitch\s*2\b/i.test(currentHeading) && !/\bswitch\s*1\b/i.test(currentHeading);
+
     let j = i + 2;
     while (j < lines.length && lines[j].trim().startsWith("|")) {
       const cells = lines[j].trim().replace(/^\||\|$/g, "").split("|");
       if (cells[nameCol]) {
-        addEntry(cells[nameCol]);
+        const versionVal = versionCol >= 0 && cells[versionCol] ? stripMarkdownText(cells[versionCol]) : "";
+        const profileVal = profileCol >= 0 && cells[profileCol] ? stripMarkdownText(cells[profileCol]) : "";
+        const titleIdVal = titleIdCol >= 0 && cells[titleIdCol] ? stripMarkdownText(cells[titleIdCol]) : "";
+        const statusVal = statusCol >= 0 && cells[statusCol] ? stripMarkdownText(cells[statusCol]) : "";
+        const subtitle = [versionVal, profileVal, statusVal, titleIdVal].filter(Boolean).join(" · ");
+        const isSwitch2 = headingSwitch2 ||
+          /\bswitch\s*2\b/i.test(versionVal) ||
+          /\bswitch\s*2\b/i.test(profileVal) ||
+          /^0400[0-9a-f]{12}$/i.test(titleIdVal);
+        addEntry(cells[nameCol], subtitle, {
+          titleId: /^[0-9a-f]{16}$/i.test(titleIdVal) ? titleIdVal.toUpperCase() : "",
+          key: /^[0-9a-f]{16}$/i.test(titleIdVal) ? titleIdVal.toUpperCase() : "",
+          platformHint: isSwitch2 ? "Nintendo Switch 2" : "",
+        });
       }
       j++;
     }
     i = j - 1;
+  }
+
+  // 1b. Supplement inline "Today it plays **Game A**, **Game B** and **Game C**" lists
+  // (e.g. XDroid360 lists Dragon Age II in prose while its system-requirements table only lists 3)
+  const joinedLines = String(text || "").replace(/\r?\n/g, " ");
+  const proseListMatches = joinedLines.matchAll(
+    /\b(?:today it plays|currently plays|currently supports|supported games include)\s+([^.!?]+)/gi
+  );
+  for (const m of proseListMatches) {
+    const clause = m[1].split(/\s+with\s+(?:a\s+)?(?:gamepad|controller|on-screen)/i)[0] || m[1];
+    const boldItems = [...clause.matchAll(/(?:\*\*([^*]+)\*\*|\*([^*]+)\*)/g)]
+      .map((item) => String(item[1] || item[2] || "").trim())
+      .filter(Boolean);
+    if (boldItems.length >= 2) {
+      for (const item of boldItems) {
+        addEntry(item, "");
+      }
+    }
   }
 
   // 2. HTML tables if markdown uses <table>
@@ -1554,9 +1717,12 @@ function resolveRawGithubBlobUrl(rawUrl) {
 
 async function fetchWatcherRemoteEntries(watcher) {
   const sourceUrl = String(watcher?.sourceUrl || "").trim();
-  const repoSlug = String(watcher?.repoSlug || parseGithubRepo(sourceUrl) || "").trim();
+  const repoSlug = String(watcher?.repoSlug || normalizeGithubSlug(sourceUrl) || "").trim();
   const rawBlobUrl = resolveRawGithubBlobUrl(sourceUrl);
+  const giteaRepo = !repoSlug ? parseGiteaRepo(sourceUrl, { allowAnyHost: false }) : null;
+  const gitlabProject = !repoSlug && !giteaRepo ? parseGitlabProject(sourceUrl) : null;
   const isRepoRootUrl = Boolean(repoSlug) && (!sourceUrl || /^https?:\/\/(?:www\.)?github\.com\/[^/]+\/[^/]+\/?$/i.test(sourceUrl) || /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(sourceUrl));
+  const token = getStoredGithubPat() || pat;
 
   let text = "";
   let urlHint = rawBlobUrl;
@@ -1566,13 +1732,31 @@ async function fetchWatcherRemoteEntries(watcher) {
     const res = await fetch(urlHint, { cache: "no-store" });
     if (!res.ok) throw new Error(`HTTP ${res.status} al leer Peanuts Native`);
     text = await res.text();
+  } else if (isRepoRootUrl && repoSlug.toLowerCase() === "hidayat077/polar") {
+    text = await readGithubRepoFile(repoSlug, ".github/README.md", { pat: token });
+    urlHint = ".github/README.md";
   } else if (isRepoRootUrl) {
-    text = await readGithubRepoReadme(repoSlug, { pat: getStoredGithubPat() || pat });
+    text = await readGithubRepoReadme(repoSlug, { pat: token });
     urlHint = "README.md";
+    if (!parseMarkdownWatcherEntries(text).length) {
+      try {
+        const communityReadme = await readGithubRepoFile(repoSlug, ".github/README.md", { pat: token });
+        if (parseMarkdownWatcherEntries(communityReadme).length > 0) {
+          text = communityReadme;
+          urlHint = ".github/README.md";
+        }
+      } catch {
+        // Keep root README fallback
+      }
+    }
+  } else if (giteaRepo || gitlabProject) {
+    const res = await readRemoteWatcherText(sourceUrl, { pat: token });
+    text = res.text;
+    urlHint = res.urlHint || sourceUrl;
   } else if (rawBlobUrl) {
-    const res = await fetch(rawBlobUrl, { cache: "no-store" });
-    if (!res.ok) throw new Error(`HTTP ${res.status} al leer ${rawBlobUrl}`);
-    text = await res.text();
+    const res = await readRemoteWatcherText(rawBlobUrl, { pat: token });
+    text = res.text;
+    urlHint = res.urlHint || rawBlobUrl;
   } else {
     throw new Error("El proyecto no tiene una URL o repositorio válido.");
   }
@@ -1606,6 +1790,7 @@ async function fetchWatcherRemoteEntries(watcher) {
 function doesPortBelongToWatcher(port, watcher) {
   const watcherNameKey = normalizeMultiAppKey(watcher?.name);
   const watcherRepo = String(watcher?.repoSlug || "").trim().toLowerCase();
+  const watcherGitea = parseGiteaRepo(watcher?.sourceUrl);
   const portProjectKey = normalizeMultiAppKey(port?.project);
   const portGithub = String(port?.githubRepo || "").trim().toLowerCase();
   const portSync = String(port?.syncTarget || "").trim().toLowerCase();
@@ -1616,8 +1801,18 @@ function doesPortBelongToWatcher(port, watcher) {
       return true;
     }
   }
+  if (watcherGitea) {
+    const giteaUrl = watcherGitea.repoUrl.toLowerCase();
+    if (portSync === giteaUrl || portUrl.includes(giteaUrl)) {
+      return true;
+    }
+  }
   if (watcherNameKey && portProjectKey) {
-    if (portProjectKey === watcherNameKey || portProjectKey.includes(watcherNameKey)) {
+    if (
+      portProjectKey === watcherNameKey ||
+      (watcherNameKey.length >= 6 && portProjectKey.includes(watcherNameKey)) ||
+      new RegExp(`(^|\\s)${watcherNameKey.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(\\s|$)`).test(portProjectKey)
+    ) {
       return true;
     }
   }
@@ -1725,6 +1920,7 @@ async function checkWatcherForNewEntries(watcher, { seedOnly = false } = {}) {
       name: entry.name,
       subtitle: entry.subtitle || "",
       since: entry.since || "",
+      platformHint: entry.platformHint || "",
       detectedAt: nowIso,
     });
     addedNewCount += 1;
@@ -1750,11 +1946,12 @@ async function checkWatcherForNewEntries(watcher, { seedOnly = false } = {}) {
   };
 }
 
-async function checkAllWatchers({ watcherId = "", silent = false } = {}) {
+async function checkAllWatchers({ watcherId = "", silent = false, skipIds = null } = {}) {
   if (watchersState.checking) return;
+  const skipSet = skipIds instanceof Set ? skipIds : null;
   const targets = watcherId
     ? watchersState.watchers.filter((w) => w.id === watcherId)
-    : watchersState.watchers;
+    : watchersState.watchers.filter((w) => !skipSet || !skipSet.has(w.id));
   if (!targets.length) return;
 
   watchersState.checking = true;
@@ -1780,7 +1977,7 @@ async function checkAllWatchers({ watcherId = "", silent = false } = {}) {
   if (anyChanged) {
     await enqueueWatchersSave(true);
   } else {
-    writeWatchersLocalCache(watchersState.watchers);
+    writeWatchersLocalCache(watchersState.watchers, watchersState.dismissedDefaults);
   }
   if (state) renderGameList();
 
@@ -1800,8 +1997,9 @@ async function loadAndCheckWatchers() {
   watchersState.loading = true;
   watchersState.error = "";
   const cached = readWatchersLocalCache();
-  if (cached.length && !watchersState.watchers.length) {
-    watchersState.watchers = cached;
+  if (cached.watchers.length && !watchersState.watchers.length) {
+    watchersState.watchers = cached.watchers;
+    watchersState.dismissedDefaults = cached.dismissedDefaults;
     if (state) renderGameList();
   }
 
@@ -1809,41 +2007,77 @@ async function loadAndCheckWatchers() {
     const res = await readProjectWatchers({ pat: getStoredGithubPat() || pat });
     if (!res.missing && Array.isArray(res.data?.watchers)) {
       watchersState.watchers = res.data.watchers.map(normalizeWatcherEntry);
+      watchersState.dismissedDefaults = normalizeDismissedDefaults(
+        res.data?.dismissedDefaults?.length
+          ? res.data.dismissedDefaults
+          : cached.dismissedDefaults
+      );
       watchersState.loaded = true;
-    } else if (cached.length) {
-      watchersState.watchers = cached;
+    } else if (cached.watchers.length) {
+      watchersState.watchers = cached.watchers;
+      watchersState.dismissedDefaults = cached.dismissedDefaults;
       watchersState.loaded = true;
     } else {
-      // Seed Peanuts Native cleanly on first run with its current baseline (0 old items shown)
-      const seeded = normalizeWatcherEntry(DEFAULT_PEANUTS_WATCHER);
-      watchersState.watchers = [seeded];
-      try {
-        await checkWatcherForNewEntries(seeded, { seedOnly: true });
-        await enqueueWatchersSave(true);
-      } catch {
-        // Keep seeded watcher; user can retry check manually
-      }
+      watchersState.watchers = [];
+      watchersState.dismissedDefaults = [];
       watchersState.loaded = true;
     }
   } catch (error) {
     watchersState.error = error?.message || "No se pudieron cargar los proyectos monitoreados.";
-    if (cached.length) {
-      watchersState.watchers = cached;
+    if (cached.watchers.length) {
+      watchersState.watchers = cached.watchers;
+      watchersState.dismissedDefaults = cached.dismissedDefaults;
       watchersState.loaded = true;
     }
-  } finally {
-    watchersState.loading = false;
   }
+
+  const dismissedSet = new Set(watchersState.dismissedDefaults || []);
+  const newlySeededIds = new Set();
+  let defaultsSeeded = false;
+
+  for (const def of DEFAULT_PROJECT_WATCHERS) {
+    if (dismissedSet.has(def.id)) continue;
+    const defRepoLower = String(def.repoSlug || "").toLowerCase();
+    const defSourceLower = String(def.sourceUrl || "").replace(/\/+$/, "").toLowerCase();
+    const alreadyExists = watchersState.watchers.some(
+      (w) =>
+        w.id === def.id ||
+        (defRepoLower && String(w.repoSlug || "").toLowerCase() === defRepoLower) ||
+        (defSourceLower && String(w.sourceUrl || "").replace(/\/+$/, "").toLowerCase() === defSourceLower)
+    );
+    if (alreadyExists) continue;
+
+    const seeded = normalizeWatcherEntry(def);
+    watchersState.watchers.push(seeded);
+    newlySeededIds.add(seeded.id);
+    defaultsSeeded = true;
+    try {
+      await checkWatcherForNewEntries(seeded, { seedOnly: true });
+    } catch {
+      // Keep seeded watcher; user can retry check manually
+    }
+  }
+
+  if (defaultsSeeded) {
+    try {
+      await enqueueWatchersSave(true);
+    } catch {
+      // Local cache already persisted
+    }
+  }
+
+  watchersState.loading = false;
 
   if (state) renderGameList();
   if (watchersState.watchers.length > 0) {
-    void checkAllWatchers({ silent: true });
+    void checkAllWatchers({ silent: true, skipIds: newlySeededIds });
   }
 }
 
 function findWatcherPortTemplate(watcher) {
   const games = state?.catalog?.games || [];
   const watcherNameKey = normalizeMultiAppKey(watcher?.name);
+  const watcherGitea = parseGiteaRepo(watcher?.sourceUrl);
   const multiApp = games.find(
     (g) => isMultiGameAppsPlatform(g.platform) && (
       (watcherNameKey && normalizeMultiAppKey(g.name).includes(watcherNameKey)) ||
@@ -1861,7 +2095,31 @@ function findWatcherPortTemplate(watcher) {
     for (const field of MULTI_APP_SHARED_FIELDS) {
       out[field] = field === "down" || field === "manualCheck" ? Boolean(sourcePort[field]) : String(sourcePort[field] ?? "");
     }
+    if (watcherGitea && String(out.url || "").toLowerCase() !== watcherGitea.repoUrl.toLowerCase()) {
+      out.developer = watcherGitea.owner;
+      out.url = watcherGitea.repoUrl;
+      out.githubRepo = "";
+      out.syncProvider = "gitea";
+      out.syncTarget = watcherGitea.repoUrl;
+      out.link = watcherGitea.host === "codeberg.org" ? "Free (Codeberg)" : "Free (Gitea)";
+    }
     return out;
+  }
+
+  if (watcherGitea) {
+    return {
+      project: watcher.name || watcherGitea.repo || "Proyecto",
+      developer: watcherGitea.owner,
+      version: "",
+      lastUpdate: "",
+      link: watcherGitea.host === "codeberg.org" ? "Free (Codeberg)" : "Free (Gitea)",
+      url: watcherGitea.repoUrl,
+      controller: "",
+      githubRepo: "",
+      syncProvider: "gitea",
+      syncTarget: watcherGitea.repoUrl,
+      githubStatus: "",
+    };
   }
 
   const repoUrl = watcher.repoSlug
@@ -1873,7 +2131,7 @@ function findWatcherPortTemplate(watcher) {
     developer,
     version: "",
     lastUpdate: "",
-    link: watcher.repoSlug ? "GitHub" : "",
+    link: watcher.repoSlug ? "Free (Github)" : "",
     url: repoUrl,
     controller: "",
     githubRepo: watcher.repoSlug || "",
@@ -1883,16 +2141,32 @@ function findWatcherPortTemplate(watcher) {
   };
 }
 
-function resolveDefaultPlatformForWatcher(watcher) {
-  const preferred = String(watcher?.defaultPlatform || "").trim();
-  if (preferred) return preferred;
+function resolveDefaultPlatformForWatcher(watcher, item = null) {
   const platforms = [
     ...(state?.catalog?.platformOrder || []),
     ...(state?.catalog?.games || []).map((g) => g.platform).filter(Boolean),
   ];
-  if (watcher?.repoSlug?.toLowerCase() === "igawa6/peanuts-native") {
-    const sw = platforms.find((p) => normalizeMultiAppKey(p) === "nintendo switch") ||
-      platforms.find((p) => normalizeMultiAppKey(p).includes("switch"));
+  const norm = (val) => normalizeMultiAppKey(val).replace(/\s+/g, " ").trim();
+  const hint = norm(item?.platformHint || "");
+  const subtitle = norm(item?.subtitle || "");
+  const repoLower = String(watcher?.repoSlug || "").toLowerCase();
+
+  if (hint === "nintendo switch 2" || subtitle.includes("switch 2")) {
+    const sw2 = platforms.find((p) => norm(p) === "nintendo switch 2") ||
+      platforms.find((p) => norm(p).includes("switch 2"));
+    if (sw2) return sw2;
+  }
+
+  const preferred = String(watcher?.defaultPlatform || "").trim();
+  if (preferred) {
+    const preferredNorm = norm(preferred);
+    const matched = platforms.find((p) => norm(p) === preferredNorm);
+    return matched || preferred;
+  }
+
+  if (repoLower === "igawa6/peanuts-native" || repoLower === "hidayat077/polar") {
+    const sw = platforms.find((p) => norm(p) === "nintendo switch") ||
+      platforms.find((p) => norm(p).includes("switch"));
     if (sw) return sw;
   }
   return "";
@@ -1940,7 +2214,7 @@ function addDetectedWatcherEntryToCatalog(watcherId, itemKey) {
     return;
   }
 
-  const platform = resolveDefaultPlatformForWatcher(watcher);
+  const platform = resolveDefaultPlatformForWatcher(watcher, item);
   const baseSlug = makeSlug(item.name) || "nuevo-juego";
   let slug = baseSlug;
   let n = 2;
@@ -3309,6 +3583,7 @@ $("logout-button").addEventListener("click", () => {
     addFormOpen: false,
     error: "",
     watchers: [],
+    dismissedDefaults: [],
   };
   loginMode = hasEncryptedGithubVault() ? "unlock" : "setup";
   $("admin-password").value = "";
@@ -3391,7 +3666,7 @@ $("game-list").addEventListener("submit", async (event) => {
   const defaultPlatform = String(form.elements.namedItem("defaultPlatform")?.value || "").trim();
   if (!name || !sourceUrl) return;
 
-  const repoSlug = parseGithubRepo(sourceUrl) || "";
+  const repoSlug = normalizeGithubSlug(sourceUrl) || "";
   const baseId = makeSlug(name || repoSlug || "proyecto") || "proyecto";
   let id = baseId;
   let n = 2;
@@ -3410,6 +3685,19 @@ $("game-list").addEventListener("submit", async (event) => {
   renderGameList();
   try {
     const res = await checkWatcherForNewEntries(nextWatcher, { seedOnly: true });
+    const repoLower = String(repoSlug || "").toLowerCase();
+    const sourceLower = String(nextWatcher.sourceUrl || "").replace(/\/+$/, "").toLowerCase();
+    watchersState.dismissedDefaults = (watchersState.dismissedDefaults || []).filter((defId) => {
+      const def = DEFAULT_PROJECT_WATCHERS.find((d) => d.id === defId);
+      const defRepoLower = String(def?.repoSlug || "").toLowerCase();
+      const defSourceLower = String(def?.sourceUrl || "").replace(/\/+$/, "").toLowerCase();
+      return !(
+        def &&
+        (def.id === id ||
+          (repoLower && defRepoLower === repoLower) ||
+          (sourceLower && defSourceLower === sourceLower))
+      );
+    });
     watchersState.watchers.push(nextWatcher);
     watchersState.addFormOpen = false;
     await enqueueWatchersSave(true);
@@ -3476,6 +3764,12 @@ $("game-list").addEventListener("click", (event) => {
     const watcher = watchersState.watchers.find((w) => w.id === targetId);
     if (!watcher || !confirm(`¿Dejar de monitorear «${watcher.name}»?`)) return;
     watchersState.watchers = watchersState.watchers.filter((w) => w.id !== targetId);
+    if (DEFAULT_PROJECT_WATCHERS.some((d) => d.id === targetId)) {
+      watchersState.dismissedDefaults = normalizeDismissedDefaults([
+        ...(watchersState.dismissedDefaults || []),
+        targetId,
+      ]);
+    }
     renderGameList();
     void enqueueWatchersSave(true);
     notice(`Proyecto «${watcher.name}» eliminado de Novedades.`, "success");

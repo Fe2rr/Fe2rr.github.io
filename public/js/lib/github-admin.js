@@ -10,6 +10,7 @@
  */
 
 import {
+    parseGiteaRepo,
     parseGithubRepo,
     parseGitlabProject,
 } from "./source-parsers.js";
@@ -1722,6 +1723,9 @@ export async function saveProjectWatchers(
         version: 1,
         updatedAt: new Date().toISOString(),
         watchers: Array.isArray(doc?.watchers) ? doc.watchers : [],
+        dismissedDefaults: Array.isArray(doc?.dismissedDefaults)
+            ? [...new Set(doc.dismissedDefaults.map((id) => String(id || "").trim()).filter(Boolean))]
+            : [],
     };
     const { commitSha } = await commitRepoFiles(
         [
@@ -1741,6 +1745,33 @@ export async function saveProjectWatchers(
         commitSha,
         data: nextDoc,
     };
+}
+
+export async function readGithubRepoFile(repoSlug, filePath, { pat } = {}) {
+    const clean = String(repoSlug || "").trim().replace(/^\/+|\/+$/g, "");
+    if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(clean)) {
+        throw new Error("Repositorio de GitHub inválido.");
+    }
+    const cleanPath = String(filePath || "").trim().replace(/^\/+/, "");
+    if (!cleanPath) {
+        throw new Error("Ruta de archivo inválida.");
+    }
+    const encodedPath = cleanPath.split("/").map(encodeURIComponent).join("/");
+    const token = pat || getStoredGithubPat();
+    if (token) {
+        const { text } = await githubApi(`/repos/${clean}/contents/${encodedPath}`, {
+            pat: token,
+            raw: true,
+        });
+        return text;
+    }
+    const res = await fetch(`https://raw.githubusercontent.com/${clean}/HEAD/${encodedPath}`, {
+        cache: "no-store",
+    });
+    if (!res.ok) {
+        throw new Error(`GitHub HTTP ${res.status} al leer ${cleanPath} de ${clean}`);
+    }
+    return res.text();
 }
 
 export async function readGithubRepoReadme(repoSlug, { pat } = {}) {
@@ -1764,6 +1795,120 @@ export async function readGithubRepoReadme(repoSlug, { pat } = {}) {
         throw new Error(`GitHub HTTP ${res.status} al leer README de ${clean}`);
     }
     return res.text();
+}
+
+export async function readRemoteWatcherText(rawUrl, { pat } = {}) {
+    const cleanUrl = String(rawUrl || "").trim();
+    if (!cleanUrl) {
+        throw new Error("Falta la URL del proyecto.");
+    }
+
+    const gitea = parseGiteaRepo(cleanUrl, { allowAnyHost: false });
+    if (gitea) {
+        // Try direct browser fetch first (works when Gitea/Forgejo exposes CORS like codeberg.org)
+        try {
+            const repoRes = await fetch(
+                `${gitea.origin}/api/v1/repos/${encodeURIComponent(gitea.owner)}/${encodeURIComponent(gitea.repo)}`,
+                { headers: { Accept: "application/json" }, cache: "no-store" }
+            );
+            if (repoRes.ok) {
+                const repoData = await repoRes.json().catch(() => null);
+                const canonFull = String(repoData?.full_name || gitea.fullName);
+                const branch = encodeURIComponent(String(repoData?.default_branch || "main"));
+                for (const filePath of [".github/README.md", "README.md", "readme.md"]) {
+                    try {
+                        const rawRes = await fetch(
+                            `${gitea.origin}/${canonFull}/raw/branch/${branch}/${filePath}`,
+                            { cache: "no-store" }
+                        );
+                        if (rawRes.ok) {
+                            const text = await rawRes.text();
+                            if (text.trim()) return { text, urlHint: filePath };
+                        }
+                    } catch {
+                        // Try next candidate
+                    }
+                }
+            }
+        } catch {
+            // Direct CORS blocked (e.g. git.eden-emu.dev) — fall back to NAPL backend / Actions
+        }
+
+        const proxyRes = await runGithubLookup("watcher_source", gitea.repoUrl, {
+            pat,
+            bypassCache: true,
+            timeoutMs: 180_000,
+            pollIntervalMs: 1000,
+        });
+        const text = String(proxyRes?.text || "");
+        if (!text.trim()) {
+            throw new Error(`No se pudo leer el README de ${gitea.fullName}.`);
+        }
+        return { text, urlHint: String(proxyRes?.urlHint || "README.md") };
+    }
+
+    const gitlab = parseGitlabProject(cleanUrl);
+    if (gitlab && new URL(cleanUrl).pathname.replace(/^\/+|\/+$/g, "").split("/").length <= 2) {
+        try {
+            const encoded = encodeURIComponent(gitlab.projectPath);
+            const projRes = await fetch(`${gitlab.origin}/api/v4/projects/${encoded}`, {
+                headers: { Accept: "application/json" },
+                cache: "no-store",
+            });
+            if (projRes.ok) {
+                const projData = await projRes.json().catch(() => null);
+                const canonPath = String(projData?.path_with_namespace || gitlab.projectPath);
+                const branch = encodeURIComponent(String(projData?.default_branch || "main"));
+                for (const filePath of ["README.md", ".github/README.md", "readme.md"]) {
+                    try {
+                        const rawRes = await fetch(
+                            `${gitlab.origin}/${canonPath}/-/raw/${branch}/${filePath}`,
+                            { cache: "no-store" }
+                        );
+                        if (rawRes.ok) {
+                            const text = await rawRes.text();
+                            if (text.trim()) return { text, urlHint: filePath };
+                        }
+                    } catch {
+                        // Try next candidate
+                    }
+                }
+            }
+        } catch {
+            // Fall back to NAPL backend / Actions
+        }
+        const proxyRes = await runGithubLookup("watcher_source", gitlab.webUrl, {
+            pat,
+            bypassCache: true,
+            timeoutMs: 180_000,
+            pollIntervalMs: 1000,
+        });
+        const text = String(proxyRes?.text || "");
+        if (!text.trim()) {
+            throw new Error(`No se pudo leer el README de ${gitlab.projectPath}.`);
+        }
+        return { text, urlHint: String(proxyRes?.urlHint || "README.md") };
+    }
+
+    try {
+        const res = await fetch(cleanUrl, { cache: "no-store" });
+        if (!res.ok) throw new Error(`HTTP ${res.status} al leer ${cleanUrl}`);
+        return { text: await res.text(), urlHint: cleanUrl };
+    } catch (directError) {
+        const token = pat || getStoredGithubPat();
+        if (!token && !isLocalPreviewOrigin()) {
+            throw directError;
+        }
+        const proxyRes = await runGithubLookup("watcher_source", cleanUrl, {
+            pat: token,
+            bypassCache: true,
+            timeoutMs: 180_000,
+            pollIntervalMs: 1000,
+        });
+        const text = String(proxyRes?.text || "");
+        if (!text.trim()) throw directError;
+        return { text, urlHint: String(proxyRes?.urlHint || cleanUrl) };
+    }
 }
 
 export async function fetchCommunityAdminDashboard({ pat, configOverrides = {} } = {}) {

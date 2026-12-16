@@ -11,6 +11,7 @@ import {
   inspectItchPage,
   inspectPortSource,
   importRemoteCoverImage,
+  fetchWatcherSourceText,
 } from "./lib/catalog-core.mjs";
 
 const __filename = fileURLToPath(import.meta.url);
@@ -584,6 +585,8 @@ async function handleLookupMetadata(req, res) {
       data = await inspectItchPage(url);
     } else if (mode === "cover_import") {
       data = await importRemoteCoverImage(url);
+    } else if (mode === "watcher_source") {
+      data = await fetchWatcherSourceText(url, env);
     } else if (mode === "port_source" || mode === "source") {
       data = await inspectPortSource(url, env);
     } else {
