@@ -199,7 +199,7 @@ let gameViewControllerPromise = null;
 function getGameViewController() {
     if (gameViewController) return Promise.resolve(gameViewController);
     if (!gameViewControllerPromise) {
-        gameViewControllerPromise = import("./ui/game-view.js?v=2")
+        gameViewControllerPromise = import("./ui/game-view.js?v=5")
             .then(({ createGameViewController }) => {
                 gameViewController = createGameViewController();
                 return gameViewController;

@@ -88,10 +88,14 @@ const POPOVER_GROUPS = [
         trigger: ".port-rating-trigger",
     },
     {
-        container: ".port-compat",
+        container: ".port-compat-trigger",
         popover: ".port-compat-popover",
         button: ".port-compat-button",
-        trigger: ".port-compat-trigger",
+    },
+    {
+        container: ".port-compat-list-trigger",
+        popover: ".port-compat-list-popover",
+        button: ".port-compat-toggle",
     },
     {
         container: ".port-report-link-trigger",
@@ -507,10 +511,37 @@ function createPortCompatibility(
     const actionsGroup = document.createElement("div");
     actionsGroup.className = "port-compat-actions";
 
+    const listTrigger = document.createElement("div");
+    listTrigger.className = "port-compat-list-trigger";
+
     const toggleListButton = document.createElement("button");
     toggleListButton.type = "button";
     toggleListButton.className = "port-compat-toggle";
+    toggleListButton.setAttribute("aria-haspopup", "dialog");
     toggleListButton.setAttribute("aria-expanded", "false");
+
+    const listPopover = document.createElement("div");
+    listPopover.className = "port-compat-list-popover";
+    listPopover.setAttribute("role", "dialog");
+    listPopover.setAttribute("aria-label", "Tested devices");
+    listPopover.hidden = true;
+
+    const listPopoverTitle = document.createElement("h4");
+    listPopoverTitle.className = "port-rating-popover-title";
+    listPopoverTitle.textContent = "Tested devices";
+
+    const listPopoverDesc = document.createElement("p");
+    listPopoverDesc.className = "port-rating-popover-description";
+
+    const listScroll = document.createElement("div");
+    listScroll.className = "port-compat-list-scroll";
+
+    const listFooter = document.createElement("p");
+    listFooter.className = "port-compat-list-footer";
+    listFooter.hidden = true;
+
+    listPopover.append(listPopoverTitle, listPopoverDesc, listScroll, listFooter);
+    listTrigger.append(toggleListButton, listPopover);
 
     const meter = document.createElement("div");
     meter.className = "port-compat-meter";
@@ -530,10 +561,6 @@ function createPortCompatibility(
 
     meter.append(meter60, meter30, meterLow, meterCrash);
 
-    const listElement = document.createElement("div");
-    listElement.className = "port-compat-list";
-    listElement.hidden = true;
-
     function renderCompatibilitySummary(nextSummary) {
         summary = normalizeCompatSummary(nextSummary);
         const { counts, total, reports } = summary;
@@ -547,6 +574,7 @@ function createPortCompatibility(
             meterLow.style.width = "0%";
             meterCrash.style.width = "0%";
             meter.setAttribute("aria-label", "No compatibility reports yet");
+            listPopoverDesc.textContent = "No reports yet";
         } else {
             const playablePct = Math.round(
                 ((counts.playable_60 + counts.playable_30) / total) * 100
@@ -566,20 +594,21 @@ function createPortCompatibility(
                 "aria-label",
                 `${playablePct}% playable (${parts.join(", ")})`
             );
+            listPopoverDesc.textContent = `${playablePct}% playable · ${parts.join(" · ")}`;
         }
 
         if (reports.length === 0) {
-            toggleListButton.hidden = true;
-            listElement.hidden = true;
-            toggleListButton.setAttribute("aria-expanded", "false");
-            listElement.replaceChildren();
+            listTrigger.hidden = true;
+            closePopoverGroup(listTrigger);
+            listScroll.replaceChildren();
+            listFooter.hidden = true;
         } else {
-            toggleListButton.hidden = false;
+            listTrigger.hidden = false;
             toggleListButton.textContent = `Devices (${reports.length})`;
-            listElement.replaceChildren();
+            listScroll.replaceChildren();
 
             const groupedReports = groupIdenticalCompatReports(reports);
-            for (const item of groupedReports.slice(0, 15)) {
+            for (const item of groupedReports) {
                 const row = document.createElement("div");
                 row.className = "port-compat-row";
 
@@ -597,7 +626,7 @@ function createPortCompatibility(
                 if (item.soc) {
                     const socLabel = document.createElement("span");
                     socLabel.className = "port-compat-soc";
-                    socLabel.textContent = ` · ${item.soc}`;
+                    socLabel.textContent = item.soc;
                     nameWrap.appendChild(socLabel);
                 }
 
@@ -607,18 +636,37 @@ function createPortCompatibility(
                 status.textContent = tier.label;
 
                 row.append(nameWrap, status);
-                listElement.appendChild(row);
+                listScroll.appendChild(row);
+            }
+
+            if (groupedReports.length > 20) {
+                listFooter.textContent = `${groupedReports.length} devices · Scroll to see more`;
+                listFooter.hidden = false;
+            } else {
+                listFooter.hidden = true;
             }
         }
     }
 
-    toggleListButton.addEventListener("click", () => {
-        const nextHidden = !listElement.hidden;
-        listElement.hidden = nextHidden;
-        toggleListButton.setAttribute(
-            "aria-expanded",
-            nextHidden ? "false" : "true"
-        );
+    toggleListButton.addEventListener("click", (event) => {
+        event.stopPropagation();
+
+        if (!listPopover.hidden) {
+            closePopoverGroup(listTrigger);
+            return;
+        }
+
+        closeAllPopovers(listTrigger);
+
+        listPopover.style.right = "";
+        listPopover.hidden = false;
+        listTrigger.classList.add("is-open");
+        toggleListButton.setAttribute("aria-expanded", "true");
+
+        const rect = listPopover.getBoundingClientRect();
+        if (rect.left < 12) {
+            listPopover.style.right = `${Math.round(rect.left - 12)}px`;
+        }
     });
 
     const reportButton = document.createElement("button");
@@ -867,7 +915,7 @@ function createPortCompatibility(
 
             setCompatFeedback("Report saved!", "success");
             setTimeout(() => {
-                closePopoverGroup(container);
+                closePopoverGroup(trigger);
             }, 800);
         } catch (error) {
             setCompatFeedback(
@@ -888,11 +936,11 @@ function createPortCompatibility(
         event.stopPropagation();
 
         if (!popover.hidden) {
-            closePopoverGroup(container);
+            closePopoverGroup(trigger);
             return;
         }
 
-        closeAllPopovers(container);
+        closeAllPopovers(trigger);
 
         popover.hidden = false;
         trigger.classList.add("is-open");
@@ -913,9 +961,9 @@ function createPortCompatibility(
     });
 
     mainGroup.append(summaryGroup, meter);
-    actionsGroup.append(toggleListButton, trigger);
+    actionsGroup.append(listTrigger, trigger);
     bar.append(mainGroup, actionsGroup);
-    container.append(bar, listElement);
+    container.append(bar);
 
     renderCompatibilitySummary(summary);
     return container;
