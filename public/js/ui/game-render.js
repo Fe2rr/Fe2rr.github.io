@@ -29,15 +29,18 @@ import {
 } from "./multi-game-apps.js";
 import {
     COMPAT_STATUSES,
+    COMPAT_INPUT_METHODS,
     getCompatStatusMeta,
     normalizeCompatSummary,
+    normalizeCompatPortVersion,
+    normalizeCompatInputMethods,
     loadDevices,
     searchDevices,
     getStoredUserDevice,
     setStoredUserDevice,
     parseDeviceDisplayParts,
     groupIdenticalCompatReports,
-} from "../lib/compatibility-api.js";
+} from "../lib/compatibility-api.js?v=3";
 
 
 let ratingPopoverEventsInitialized = false;
@@ -479,11 +482,19 @@ function createPortRating(port, ratings, ratingActions, onRatingUpdated = null) 
     return container;
 }
 
+function formatCompatReportDate(isoString) {
+    if (!isoString) return "—";
+    const ts = Date.parse(String(isoString));
+    if (!Number.isFinite(ts)) return "—";
+    return new Date(ts).toISOString().slice(0, 10);
+}
+
 function createPortCompatibility(
     port,
     compatibility,
     compatibilityActions,
-    onCompatibilityUpdated = null
+    onCompatibilityUpdated = null,
+    onSummaryRendered = null
 ) {
     if (!port.portId) return null;
 
@@ -609,6 +620,17 @@ function createPortCompatibility(
             toggleListButton.textContent = `Devices (${reports.length})`;
             listScroll.replaceChildren();
 
+            const headRow = document.createElement("div");
+            headRow.className = "port-compat-table-head";
+            headRow.setAttribute("aria-hidden", "true");
+            for (const colLabel of ["Device", "Date", "Version", "Status"]) {
+                const headCell = document.createElement("span");
+                headCell.className = "port-compat-col-head";
+                headCell.textContent = colLabel;
+                headRow.appendChild(headCell);
+            }
+            listScroll.appendChild(headRow);
+
             const groupedReports = groupIdenticalCompatReports(reports);
             for (const item of groupedReports) {
                 const row = document.createElement("div");
@@ -632,12 +654,28 @@ function createPortCompatibility(
                     nameWrap.appendChild(socLabel);
                 }
 
+                const dateCell = document.createElement("span");
+                dateCell.className = "port-compat-date";
+                dateCell.textContent = formatCompatReportDate(item.updatedAt);
+
+                const cleanVersion = normalizeCompatPortVersion(item.portVersion);
+                const versionCell = document.createElement("span");
+                versionCell.className = cleanVersion
+                    ? "port-compat-version"
+                    : "port-compat-version is-empty";
+                versionCell.textContent = cleanVersion || "—";
+                if (cleanVersion) {
+                    versionCell.title = cleanVersion;
+                }
+
                 const tier = getCompatStatusMeta(item.status, item.works);
                 const status = document.createElement("span");
                 status.className = `port-compat-status is-${tier.id.replace(/_/g, "-")}`;
-                status.textContent = tier.label;
+                status.textContent = tier.shortLabel;
+                status.title = tier.label;
+                status.setAttribute("aria-label", tier.label);
 
-                row.append(nameWrap, status);
+                row.append(nameWrap, dateCell, versionCell, status);
                 listScroll.appendChild(row);
             }
 
@@ -648,6 +686,8 @@ function createPortCompatibility(
                 listFooter.hidden = true;
             }
         }
+
+        onSummaryRendered?.(summary);
     }
 
     toggleListButton.addEventListener("click", (event) => {
@@ -735,6 +775,81 @@ function createPortCompatibility(
 
     deviceField.append(deviceLabel, deviceInput, resultsBox, selectedNote);
 
+    const defaultPortVersion = normalizeCompatPortVersion(port.version);
+    const versionField = document.createElement("div");
+    versionField.className = "port-compat-field";
+
+    const versionInputId = `port-compat-version-${createSlug(
+        port.portId || port.project || "port"
+    )}-${Math.random().toString(36).slice(2, 7)}`;
+
+    const versionLabel = document.createElement("label");
+    versionLabel.className = "port-compat-label";
+    versionLabel.htmlFor = versionInputId;
+    versionLabel.textContent = "Port version";
+
+    const versionInput = document.createElement("input");
+    versionInput.id = versionInputId;
+    versionInput.type = "text";
+    versionInput.className = "port-compat-version-input";
+    versionInput.maxLength = 40;
+    versionInput.autocomplete = "off";
+    versionInput.placeholder = "e.g. 1.0.0";
+    versionInput.value = defaultPortVersion;
+
+    versionField.append(versionLabel, versionInput);
+
+    const inputsField = document.createElement("div");
+    inputsField.className = "port-compat-field";
+
+    const inputsLabel = document.createElement("span");
+    inputsLabel.className = "port-compat-label";
+    inputsLabel.textContent = "Supported input methods";
+
+    const inputsGroup = document.createElement("div");
+    inputsGroup.className = "port-compat-inputs-group";
+    inputsGroup.setAttribute("role", "group");
+    inputsGroup.setAttribute("aria-label", "Supported input methods");
+
+    const selectedInputs = new Set();
+    const inputMethodButtons = new Map();
+
+    function syncInputMethodButtonsUI() {
+        for (const [id, btn] of inputMethodButtons.entries()) {
+            const active = selectedInputs.has(id);
+            btn.classList.toggle("selected", active);
+            btn.setAttribute("aria-pressed", active ? "true" : "false");
+        }
+    }
+
+    for (const method of COMPAT_INPUT_METHODS) {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "port-compat-input-choice";
+        btn.dataset.inputMethod = method.id;
+        btn.setAttribute("aria-pressed", "false");
+        btn.appendChild(createInputSvg(method.id));
+
+        const labelSpan = document.createElement("span");
+        labelSpan.textContent = method.label;
+        btn.appendChild(labelSpan);
+
+        btn.addEventListener("click", () => {
+            if (submitting) return;
+            if (selectedInputs.has(method.id)) {
+                selectedInputs.delete(method.id);
+            } else {
+                selectedInputs.add(method.id);
+            }
+            syncInputMethodButtonsUI();
+        });
+
+        inputMethodButtons.set(method.id, btn);
+        inputsGroup.appendChild(btn);
+    }
+
+    inputsField.append(inputsLabel, inputsGroup);
+
     const submitBtn = document.createElement("button");
     submitBtn.type = "button";
     submitBtn.className = "port-rating-submit";
@@ -750,6 +865,8 @@ function createPortCompatibility(
         subtitle,
         tiersGroup,
         deviceField,
+        versionField,
+        inputsField,
         submitBtn,
         feedback
     );
@@ -907,7 +1024,14 @@ function createPortCompatibility(
             const result = await compatibilityActions.submitReport({
                 portId: port.portId,
                 deviceId: selectedDevice.id,
+                deviceName: selectedDevice.name,
+                deviceModel: selectedDevice.model,
+                deviceSoc: selectedDevice.soc,
                 status: selectedStatus,
+                portVersion: versionInput.value,
+                inputMethods: normalizeCompatInputMethods(
+                    Array.from(selectedInputs)
+                ),
             });
 
             if (result?.summary) {
@@ -943,6 +1067,33 @@ function createPortCompatibility(
         }
 
         closeAllPopovers(trigger);
+
+        if (compatibilityActions?.getMyReport) {
+            try {
+                const myReport = await compatibilityActions.getMyReport(port.portId);
+                if (myReport) {
+                    if (myReport.status && statusButtons.has(myReport.status)) {
+                        selectedStatus = myReport.status;
+                        for (const [id, btn] of statusButtons.entries()) {
+                            btn.classList.toggle("selected", id === selectedStatus);
+                        }
+                    }
+                    versionInput.value = myReport.portVersion || defaultPortVersion;
+                    selectedInputs.clear();
+                    for (const methodId of myReport.inputMethods || []) {
+                        selectedInputs.add(methodId);
+                    }
+                    syncInputMethodButtonsUI();
+                    updateCompatSubmitState();
+                } else if (!versionInput.value.trim()) {
+                    versionInput.value = defaultPortVersion;
+                }
+            } catch {
+                // Keep defaults when session report cannot be read.
+            }
+        } else if (!versionInput.value.trim()) {
+            versionInput.value = defaultPortVersion;
+        }
 
         popover.hidden = false;
         trigger.classList.add("is-open");
@@ -1019,36 +1170,78 @@ function createInputSvg(kind) {
     return svg;
 }
 
-function createSupportedInputsValue(rawValue) {
+function createSupportedInputsValue(rawValue, compatSummary = null) {
     const text = String(rawValue || "").trim();
-    if (!text || text === "-") return "-";
-
     const normalized = text.toLowerCase();
-    const hasController = normalized.includes("controller") || normalized.includes("gamepad");
-    const hasTouch = normalized.includes("touch");
+    const hasCatalogController =
+        normalized.includes("controller") || normalized.includes("gamepad");
+    const hasCatalogTouch = normalized.includes("touch");
 
-    if (!hasController && !hasTouch) {
-        return text;
+    const touchCount = Math.max(0, Number(compatSummary?.inputCounts?.touch) || 0);
+    const controllerCount = Math.max(
+        0,
+        Number(compatSummary?.inputCounts?.controller) || 0
+    );
+    const hasReportedInputs = touchCount > 0 || controllerCount > 0;
+
+    if (!hasCatalogController && !hasCatalogTouch && !hasReportedInputs) {
+        return !text || text === "-" ? "-" : text;
+    }
+
+    const showController = hasCatalogController || controllerCount > 0;
+    const showTouch = hasCatalogTouch || touchCount > 0;
+
+    const ariaParts = [];
+    if (showController) {
+        ariaParts.push(
+            hasReportedInputs
+                ? `Controller (${controllerCount} ${controllerCount === 1 ? "report" : "reports"})`
+                : "Controller"
+        );
+    }
+    if (showTouch) {
+        ariaParts.push(
+            hasReportedInputs
+                ? `Touch controls (${touchCount} ${touchCount === 1 ? "report" : "reports"})`
+                : "Touch controls"
+        );
     }
 
     const wrapper = document.createElement("div");
     wrapper.className = "port-detail-value port-inputs-icons";
-    wrapper.setAttribute("aria-label", text);
-    wrapper.title = text;
+    const summaryLabel = ariaParts.join(" · ") || text;
+    wrapper.setAttribute("aria-label", summaryLabel);
+    wrapper.title = summaryLabel;
 
-    if (hasController) {
+    if (showController) {
         const item = document.createElement("span");
         item.className = "port-input-icon";
-        item.title = "Controller";
+        item.title = hasReportedInputs
+            ? `Controller: ${controllerCount} ${controllerCount === 1 ? "report" : "reports"}`
+            : "Controller";
         item.appendChild(createInputSvg("controller"));
+        if (hasReportedInputs) {
+            const countSpan = document.createElement("span");
+            countSpan.className = "port-input-count";
+            countSpan.textContent = String(controllerCount);
+            item.appendChild(countSpan);
+        }
         wrapper.appendChild(item);
     }
 
-    if (hasTouch) {
+    if (showTouch) {
         const item = document.createElement("span");
         item.className = "port-input-icon";
-        item.title = "Touch controls";
+        item.title = hasReportedInputs
+            ? `Touch controls: ${touchCount} ${touchCount === 1 ? "report" : "reports"}`
+            : "Touch controls";
         item.appendChild(createInputSvg("touch"));
+        if (hasReportedInputs) {
+            const countSpan = document.createElement("span");
+            countSpan.className = "port-input-count";
+            countSpan.textContent = String(touchCount);
+            item.appendChild(countSpan);
+        }
         wrapper.appendChild(item);
     }
 
@@ -1978,8 +2171,12 @@ function displayPortCard(
     const details = document.createElement("div");
     details.className = "port-details";
 
+    const initialCompatSummary = normalizeCompatSummary(compatibility?.[port.portId]);
     const lastUpdateDisplay = formatShortDateDisplay(port.lastUpdate);
-    const supportedInputsValue = createSupportedInputsValue(port.controller);
+    const supportedInputsValue = createSupportedInputsValue(
+        port.controller,
+        initialCompatSummary
+    );
     const devDisplay = String(port.developer || "").trim();
     const devKey = normalizeDeveloperName(devDisplay);
     const devGameCount =
@@ -2006,14 +2203,30 @@ function displayPortCard(
         ["Need game files?", port.files, port.dataUrl, null],
     ];
 
+    let supportedInputsDetail = null;
     for (const [label, value, url, linkOptions] of fields) {
         const detail = createPortDetail(label, value, url, linkOptions);
         if (detail) {
             if (isRecentlyUpdated && label === "Last update") {
                 detail.classList.add("is-recent");
             }
+            if (label === "Supported inputs") {
+                supportedInputsDetail = detail;
+            }
             details.appendChild(detail);
         }
+    }
+
+    function updateSupportedInputsDetail(nextSummary) {
+        if (!supportedInputsDetail) return;
+        const nextRow = createPortDetail(
+            "Supported inputs",
+            createSupportedInputsValue(port.controller, nextSummary),
+            "",
+            null
+        );
+        supportedInputsDetail.replaceWith(nextRow);
+        supportedInputsDetail = nextRow;
     }
 
     if (details.childElementCount > 0) {
@@ -2065,7 +2278,8 @@ function displayPortCard(
         port,
         compatibility,
         compatibilityActions,
-        onCompatibilityUpdated
+        onCompatibilityUpdated,
+        updateSupportedInputsDetail
     );
     if (compatSection) {
         card.appendChild(compatSection);

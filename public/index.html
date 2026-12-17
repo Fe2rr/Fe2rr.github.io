@@ -156,7 +156,7 @@
         })();
     </script>
 
-    <link rel="modulepreload" href="js/home.js?v=47">
+    <link rel="modulepreload" href="js/home.js?v=51">
     <link rel="modulepreload" href="js/lib/helpers.js">
     <link rel="modulepreload" href="js/lib/catalog-schema.js">
     <link rel="modulepreload" href="js/lib/data.js">
@@ -168,8 +168,8 @@
     <link rel="stylesheet" href="assets/css/components.css?v=47">
     <link rel="stylesheet" href="assets/css/loading.css?v=7">
     <link rel="stylesheet" href="assets/css/home.css?v=48">
-    <link rel="stylesheet" href="assets/css/game.css?v=57">
-    <link rel="stylesheet" href="assets/css/compatibility.css?v=11">
+    <link rel="stylesheet" href="assets/css/game.css?v=58">
+    <link rel="stylesheet" href="assets/css/compatibility.css?v=15">
     <link rel="stylesheet" href="assets/css/skeleton.css?v=21">
     <!-- Google Tag Manager (deferred to avoid competing with initial paint) -->
     <script>
@@ -1121,6 +1121,9 @@
             <button id="compat-back-button" type="button" class="back-button">
                 ← Back to Catalog
             </button>
+            <button id="compat-my-reports-button" type="button" class="compat-my-reports-btn">
+                My Reports
+            </button>
         </div>
 
         <section class="compat-hero">
@@ -1294,11 +1297,16 @@
         <div id="compat-status" class="compat-status-line" role="status" aria-live="polite"></div>
 
         <section id="compat-empty-prompt" class="compat-empty-prompt">
-            <span class="compat-empty-kicker">Popular Hardware</span>
-            <p class="compat-empty-title">Select a chipset or device to start</p>
-            <p class="compat-empty-description">
-                Jump in with a common processor or handheld below, or type any Android phone, tablet, or SoC above.
-            </p>
+            <div class="compat-empty-top">
+                <div class="compat-empty-heading">
+                    <span class="compat-empty-kicker">Quick Access</span>
+                    <p class="compat-empty-title">Select a chipset or device to start</p>
+                    <p class="compat-empty-description">
+                        Your saved and reported hardware appear first in each list, followed by popular chipsets and devices.
+                    </p>
+                </div>
+                <div id="compat-empty-actions" class="compat-empty-actions"></div>
+            </div>
             <div id="compat-quick-presets" class="compat-quick-presets"></div>
         </section>
 
@@ -1326,7 +1334,7 @@
     </svg>
 </button>
 
-<script type="module" src="js/home.js?v=47"></script>
+<script type="module" src="js/home.js?v=51"></script>
 
 
 </body>

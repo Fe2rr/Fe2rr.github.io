@@ -72,6 +72,33 @@ async function hashToken(token: string): Promise<string> {
     .join("");
 }
 
+const VALID_INPUT_METHODS = new Set(["touch", "controller"]);
+
+function sanitizePortVersion(value: unknown): string {
+  if (typeof value !== "string") return "";
+  const cleaned = value
+    .replace(/[\u0000-\u001f\u007f]/g, "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 40);
+  if (!cleaned || cleaned === "-" || cleaned === "—" || /^n\/?a$/i.test(cleaned)) {
+    return "";
+  }
+  return cleaned;
+}
+
+function sanitizeInputMethods(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  const selected = new Set<string>();
+  for (const item of value) {
+    const clean = String(item || "").trim().toLowerCase();
+    if (VALID_INPUT_METHODS.has(clean)) {
+      selected.add(clean);
+    }
+  }
+  return ["touch", "controller"].filter((id) => selected.has(id));
+}
+
 Deno.serve(async (request: Request) => {
   if (request.method === "OPTIONS") {
     return new Response(null, { status: 204, headers: corsHeaders });
@@ -210,6 +237,8 @@ Deno.serve(async (request: Request) => {
       }
 
       const works = resolvedStatus === "playable_30" || resolvedStatus === "playable_60";
+      const portVersion = sanitizePortVersion(body.port_version);
+      const inputMethods = sanitizeInputMethods(body.input_methods);
       const tokenHash = await hashToken(token);
       const saved = await rpc("upsert_compatibility_report", {
         p_port_id: portId,
@@ -217,6 +246,8 @@ Deno.serve(async (request: Request) => {
         p_device_id: deviceId,
         p_works: works,
         p_status: resolvedStatus,
+        p_port_version: portVersion,
+        p_input_methods: inputMethods,
       }) as { report?: unknown; summary?: unknown } | null;
 
       return json({

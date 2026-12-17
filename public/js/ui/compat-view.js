@@ -10,23 +10,58 @@ import { loadOptimizedCoverImage } from "../lib/cover-fallback.js";
 import {
     COMPAT_STATUSES,
     getCompatStatusMeta,
+    normalizeCompatPortVersion,
     loadDevices,
     buildHardwareIndex,
     searchHardwareCatalog,
     searchCompatibilityByHardware,
     groupIdenticalCompatReports,
-} from "../lib/compatibility-api.js";
+    getStoredUserDevice,
+    getMyCompatReportsList,
+    getPopularHardwarePresets,
+} from "../lib/compatibility-api.js?v=3";
 import { createPlatformIcon } from "./platform-icons.js";
 
-const QUICK_HARDWARE_PRESETS = [
-    { type: "soc", value: "Snapdragon 8 Gen 2" },
-    { type: "soc", value: "Snapdragon 8 Elite" },
-    { type: "soc", value: "Snapdragon 865" },
+const FALLBACK_POPULAR_SOCS = [
     { type: "soc", value: "MediaTek Helio G99" },
-    { type: "soc", value: "Unisoc T820" },
+    { type: "soc", value: "Snapdragon 8 Gen 2" },
+    { type: "soc", value: "MediaTek Dimensity 7300" },
+    { type: "soc", value: "MediaTek Dimensity 8300" },
+    { type: "soc", value: "MediaTek Dimensity 8400" },
+    { type: "soc", value: "Snapdragon 8s Gen 3" },
+    { type: "soc", value: "Snapdragon 8 Gen 3" },
+    { type: "soc", value: "Snapdragon 865" },
+    { type: "soc", value: "Snapdragon 870" },
+    { type: "soc", value: "Snapdragon 695" },
+    { type: "soc", value: "Snapdragon 7+ Gen 2" },
+    { type: "soc", value: "Snapdragon 8 Gen 1" },
+    { type: "soc", value: "MediaTek Dimensity 1100" },
+    { type: "soc", value: "Snapdragon 7s Gen 2" },
+    { type: "soc", value: "Unisoc T618" },
+    { type: "soc", value: "Snapdragon G3x Gen 2" },
+    { type: "soc", value: "MediaTek Helio G85" },
+    { type: "soc", value: "Exynos 2200" },
+];
+
+const FALLBACK_POPULAR_DEVICES = [
+    { type: "device", value: "AYN Thor" },
+    { type: "device", value: "POCO X7 Pro" },
+    { type: "device", value: "POCO X6 Pro 5G" },
+    { type: "device", value: "POCO F6" },
+    { type: "device", value: "CMF by Nothing Phone 1" },
     { type: "device", value: "AYN Odin 2" },
     { type: "device", value: "Retroid Pocket 5" },
+    { type: "device", value: "Retroid Pocket 4 Pro" },
+    { type: "device", value: "POCO F5" },
     { type: "device", value: "Logitech G Cloud" },
+    { type: "device", value: "Anbernic RG556" },
+    { type: "device", value: "Xiaomi Pad 6" },
+    { type: "device", value: "Galaxy S23 Ultra" },
+    { type: "device", value: "Retroid Pocket Flip 2" },
+    { type: "device", value: "AYANEO Pocket S" },
+    { type: "device", value: "POCO X3 Pro" },
+    { type: "device", value: "Redmi Note 13 Pro" },
+    { type: "device", value: "Steam Deck (Android)" },
 ];
 
 export function createCompatViewController() {
@@ -37,6 +72,7 @@ export function createCompatViewController() {
     const activeLabel = document.getElementById("hardware-active-label");
     const activeMeta = document.getElementById("hardware-active-meta");
     const clearHardwareBtn = document.getElementById("hardware-clear-button");
+    const myReportsTopBtn = document.getElementById("compat-my-reports-button");
 
     const resultsToolbar = document.getElementById("results-toolbar");
     const filterInput = document.getElementById("results-filter-input");
@@ -52,6 +88,7 @@ export function createCompatViewController() {
 
     const statusLine = document.getElementById("compat-status");
     const emptyPrompt = document.getElementById("compat-empty-prompt");
+    const emptyActionsBox = document.getElementById("compat-empty-actions");
     const quickPresetsBox = document.getElementById("compat-quick-presets");
     const resultsContainer = document.getElementById("compat-results");
 
@@ -60,6 +97,8 @@ export function createCompatViewController() {
         portMap: new Map(),
         hardwareIndex: null,
         devicesPromise: null,
+        popularPresets: null,
+        popularPresetsPromise: null,
         selection: null,
         rawReports: [],
         filterQuery: "",
@@ -149,7 +188,9 @@ export function createCompatViewController() {
         url.searchParams.set("page", "compatibility");
 
         if (state.selection) {
-            if (state.selection.type === "device" && state.selection.device) {
+            if (state.selection.type === "my_reports") {
+                url.searchParams.set("mine", "1");
+            } else if (state.selection.type === "device" && state.selection.device) {
                 url.searchParams.set("device", state.selection.device.id);
             } else if (state.selection.type === "soc" && state.selection.soc) {
                 url.searchParams.set("soc", state.selection.soc);
@@ -168,7 +209,17 @@ export function createCompatViewController() {
         }
     }
 
+    function updateMyReportsButtonUI() {
+        if (!myReportsTopBtn) return;
+        const count = getMyCompatReportsList().length;
+        const isActive = state.selection?.type === "my_reports";
+        myReportsTopBtn.classList.toggle("is-active", isActive);
+        myReportsTopBtn.setAttribute("aria-pressed", isActive ? "true" : "false");
+        myReportsTopBtn.textContent = count > 0 ? `My Reports (${count})` : "My Reports";
+    }
+
     function renderActiveSelectionBar() {
+        updateMyReportsButtonUI();
         if (!activeBar || !activeLabel || !activeMeta) return;
 
         if (!state.selection) {
@@ -178,7 +229,10 @@ export function createCompatViewController() {
 
         activeBar.hidden = false;
 
-        if (state.selection.type === "device" && state.selection.device) {
+        if (state.selection.type === "my_reports") {
+            activeLabel.textContent = "My Reports";
+            activeMeta.textContent = "Compatibility reports submitted from this browser";
+        } else if (state.selection.type === "device" && state.selection.device) {
             const device = state.selection.device;
             activeLabel.textContent = device.model || device.name;
             activeMeta.textContent = [device.soc, device.deviceType]
@@ -505,6 +559,15 @@ export function createCompatViewController() {
         resultsContainer.replaceChildren();
 
         if (state.rawReports.length === 0) {
+            if (state.selection.type === "my_reports") {
+                setStatusMessage("0 personal reports saved in this browser.");
+                const empty = document.createElement("div");
+                empty.className = "no-results";
+                empty.textContent =
+                    "You haven't submitted any compatibility reports from this browser yet. Open any game port page and tap Works? to add your first report.";
+                resultsContainer.appendChild(empty);
+                return;
+            }
             setStatusMessage("0 reports found for this hardware.");
             const empty = document.createElement("div");
             empty.className = "no-results";
@@ -806,6 +869,15 @@ export function createCompatViewController() {
                     const right = document.createElement("div");
                     right.className = "compat-report-right";
 
+                    const cleanVersion = normalizeCompatPortVersion(item.portVersion);
+                    if (cleanVersion) {
+                        const versionEl = document.createElement("span");
+                        versionEl.className = "compat-report-version";
+                        versionEl.textContent = cleanVersion;
+                        versionEl.title = `Tested on port version ${cleanVersion}`;
+                        right.appendChild(versionEl);
+                    }
+
                     const dateText = formatReportDate(item.updatedAt);
                     if (dateText) {
                         const dateEl = document.createElement("span");
@@ -839,6 +911,41 @@ export function createCompatViewController() {
     async function fetchReportsForSelection() {
         if (!state.selection) {
             state.rawReports = [];
+            renderGroupedResults();
+            return;
+        }
+
+        if (state.selection.type === "my_reports") {
+            const deviceLookup = new Map();
+            for (const dev of state.hardwareIndex?.devices || []) {
+                if (dev?.id) deviceLookup.set(dev.id, dev);
+            }
+
+            const myReports = getMyCompatReportsList().map((report) => {
+                const catalogDevice = report.deviceId
+                    ? deviceLookup.get(report.deviceId)
+                    : null;
+                return {
+                    portId: report.portId,
+                    deviceId: report.deviceId,
+                    deviceName:
+                        catalogDevice?.model ||
+                        catalogDevice?.name ||
+                        report.model ||
+                        report.deviceName ||
+                        report.deviceId,
+                    deviceSoc: report.soc || catalogDevice?.soc || "",
+                    deviceType: catalogDevice?.deviceType || "phone",
+                    status: report.status,
+                    works: report.works,
+                    portVersion: report.portVersion || "",
+                    inputMethods: report.inputMethods || [],
+                    updatedAt: report.updatedAt || "",
+                };
+            });
+
+            state.rawReports = myReports;
+            state.loadingReports = false;
             renderGroupedResults();
             return;
         }
@@ -915,48 +1022,402 @@ export function createCompatViewController() {
         fetchReportsForSelection();
     }
 
+    function createPresetTypeIcon(kind) {
+        const svgNS = "http://www.w3.org/2000/svg";
+        const svg = document.createElementNS(svgNS, "svg");
+        svg.setAttribute("viewBox", "0 0 24 24");
+        svg.setAttribute("width", "14");
+        svg.setAttribute("height", "14");
+        svg.setAttribute("fill", "none");
+        svg.setAttribute("stroke", "currentColor");
+        svg.setAttribute("stroke-width", "2");
+        svg.setAttribute("stroke-linecap", "round");
+        svg.setAttribute("stroke-linejoin", "round");
+        svg.setAttribute("class", "compat-preset-icon");
+        svg.setAttribute("aria-hidden", "true");
+
+        const appendPath = (d) => {
+            const p = document.createElementNS(svgNS, "path");
+            p.setAttribute("d", d);
+            svg.appendChild(p);
+        };
+        const appendRect = (attrs) => {
+            const r = document.createElementNS(svgNS, "rect");
+            for (const [k, v] of Object.entries(attrs)) r.setAttribute(k, v);
+            svg.appendChild(r);
+        };
+
+        if (kind === "my_reports") {
+            appendRect({ x: "8", y: "2", width: "8", height: "4", rx: "1", ry: "1" });
+            appendPath("M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2");
+            appendPath("M9 12h6");
+            appendPath("M9 16h4");
+            return svg;
+        }
+
+        if (kind === "soc") {
+            appendRect({ x: "4", y: "4", width: "16", height: "16", rx: "2" });
+            appendRect({ x: "9", y: "9", width: "6", height: "6" });
+            appendPath("M15 2v2M15 20v2M2 15h2M2 9h2M20 15h2M20 9h2M9 2v2M9 20v2");
+            return svg;
+        }
+
+        // Default: Android device
+        appendRect({ x: "5", y: "2", width: "14", height: "20", rx: "2", ry: "2" });
+        appendPath("M12 18h.01");
+        return svg;
+    }
+
+    function createPresetButton({
+        label,
+        kind = "device",
+        count = null,
+        metaTag = "",
+        title = "",
+        isUser = false,
+        isMyReports = false,
+        isListItem = false,
+        onClick,
+    }) {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "compat-preset-button";
+        if (isUser) btn.classList.add("is-user");
+        if (isMyReports) btn.classList.add("is-my-reports");
+        if (isListItem) btn.classList.add("is-list-item");
+        if (title) btn.title = title;
+
+        const lead = document.createElement("span");
+        lead.className = "compat-preset-lead";
+        lead.appendChild(createPresetTypeIcon(kind));
+
+        const textSpan = document.createElement("span");
+        textSpan.className = "compat-preset-label";
+        textSpan.textContent = label;
+        lead.appendChild(textSpan);
+
+        btn.appendChild(lead);
+
+        const hasCount = Number.isFinite(count) && count > 0;
+        if (metaTag || hasCount) {
+            const trail = document.createElement("span");
+            trail.className = "compat-preset-trail";
+
+            if (metaTag) {
+                const tagSpan = document.createElement("span");
+                tagSpan.className = "compat-preset-mine";
+                tagSpan.textContent = metaTag;
+                trail.appendChild(tagSpan);
+            }
+
+            if (hasCount) {
+                const countSpan = document.createElement("span");
+                countSpan.className = "compat-preset-count";
+                countSpan.textContent = String(count);
+                trail.appendChild(countSpan);
+            }
+
+            btn.appendChild(trail);
+        }
+
+        btn.addEventListener("click", onClick);
+        return btn;
+    }
+
+    function selectPresetItem(preset) {
+        if (preset.type === "my_reports") {
+            selectHardware({ type: "my_reports" });
+            return;
+        }
+
+        if (preset.device) {
+            selectHardware({ type: "device", device: preset.device });
+            return;
+        }
+
+        if (!state.hardwareIndex) {
+            if (preset.type === "device" && preset.deviceId) {
+                selectHardware({
+                    type: "device",
+                    device: {
+                        id: preset.deviceId,
+                        name: preset.value,
+                        model: preset.value,
+                        soc: preset.soc || "",
+                        deviceType: "phone",
+                    },
+                });
+            } else {
+                selectHardware(
+                    preset.type === "soc"
+                        ? { type: "soc", soc: preset.value }
+                        : { type: "query", query: preset.value }
+                );
+            }
+            return;
+        }
+
+        if (preset.type === "soc") {
+            const match = state.hardwareIndex.socs.find(
+                (s) => s.soc.toLowerCase() === preset.value.toLowerCase()
+            );
+            selectHardware({
+                type: "soc",
+                soc: match ? match.soc : preset.value,
+            });
+            return;
+        }
+
+        const byId = preset.deviceId
+            ? state.hardwareIndex.devices.find((d) => d.id === preset.deviceId)
+            : null;
+        if (byId) {
+            selectHardware({ type: "device", device: byId });
+            return;
+        }
+
+        const matches = searchHardwareCatalog(
+            state.hardwareIndex,
+            preset.value,
+            { socLimit: 0, deviceLimit: 1 }
+        ).devices;
+        if (matches.length > 0) {
+            selectHardware({ type: "device", device: matches[0] });
+        } else {
+            selectHardware({ type: "query", query: preset.value });
+        }
+    }
+
     function renderQuickPresets() {
         if (!quickPresetsBox) return;
         quickPresetsBox.replaceChildren();
 
-        for (const preset of QUICK_HARDWARE_PRESETS) {
-            const btn = document.createElement("button");
-            btn.type = "button";
-            btn.className = "compat-preset-button";
-            btn.textContent = preset.value;
-            btn.addEventListener("click", () => {
-                if (!state.hardwareIndex) {
-                    selectHardware(
-                        preset.type === "soc"
-                            ? { type: "soc", soc: preset.value }
-                            : { type: "query", query: preset.value }
-                    );
-                    return;
-                }
+        const myReports = getMyCompatReportsList();
+        const storedDevice = getStoredUserDevice();
 
-                if (preset.type === "soc") {
-                    const match = state.hardwareIndex.socs.find(
-                        (s) => s.soc.toLowerCase() === preset.value.toLowerCase()
-                    );
-                    selectHardware({
-                        type: "soc",
-                        soc: match ? match.soc : preset.value,
-                    });
-                } else {
-                    const matches = searchHardwareCatalog(
-                        state.hardwareIndex,
-                        preset.value,
-                        { socLimit: 0, deviceLimit: 1 }
-                    ).devices;
-                    if (matches.length > 0) {
-                        selectHardware({ type: "device", device: matches[0] });
-                    } else {
-                        selectHardware({ type: "query", query: preset.value });
-                    }
-                }
-            });
-            quickPresetsBox.appendChild(btn);
+        if (emptyActionsBox) {
+            emptyActionsBox.replaceChildren(
+                createPresetButton({
+                    label: "My Reports",
+                    kind: "my_reports",
+                    count: myReports.length,
+                    title:
+                        myReports.length > 0
+                            ? `View your ${myReports.length} submitted report${myReports.length === 1 ? "" : "s"}`
+                            : "View compatibility reports submitted from this browser",
+                    isUser: true,
+                    isMyReports: true,
+                    onClick: () => selectHardware({ type: "my_reports" }),
+                })
+            );
         }
+
+        const catalogById = new Map();
+        for (const dev of state.hardwareIndex?.devices || []) {
+            if (dev?.id) catalogById.set(dev.id, dev);
+        }
+
+        const popularSocCounts = new Map();
+        for (const s of state.popularPresets?.socs || []) {
+            if (s?.value) popularSocCounts.set(s.value.toLowerCase(), s.count || 0);
+        }
+
+        const popularDeviceCountsById = new Map();
+        const popularDeviceCountsByName = new Map();
+        for (const d of state.popularPresets?.devices || []) {
+            if (d?.deviceId) {
+                popularDeviceCountsById.set(d.deviceId.toLowerCase(), d.count || 0);
+            }
+            if (d?.value) {
+                popularDeviceCountsByName.set(d.value.toLowerCase(), d.count || 0);
+            }
+        }
+
+        const userDevices = [];
+        const userSocs = [];
+        const seenKeys = new Set();
+
+        const addHardwareKey = (type, key) => {
+            const clean = String(key || "").trim().toLowerCase();
+            if (!clean) return false;
+            const fullKey = `${type}:${clean}`;
+            if (seenKeys.has(fullKey)) return false;
+            seenKeys.add(fullKey);
+            return true;
+        };
+
+        const addUserDevice = (rawDev) => {
+            if (!rawDev || userDevices.length >= 12) return;
+            const devId = String(rawDev.deviceId || rawDev.id || "").trim();
+            const cat = devId ? catalogById.get(devId) : null;
+            const label = String(
+                cat?.model || rawDev.model || rawDev.deviceName || rawDev.name || ""
+            ).trim();
+            const soc = String(cat?.soc || rawDev.soc || "").trim();
+            if (!label && !devId) return;
+            const keyAdded = addHardwareKey("device", label || devId);
+            if (devId) addHardwareKey("deviceId", devId);
+            if (!keyAdded) return;
+
+            const communityCount =
+                (devId && popularDeviceCountsById.get(devId.toLowerCase())) ||
+                popularDeviceCountsByName.get(label.toLowerCase()) ||
+                null;
+
+            userDevices.push({
+                type: "device",
+                deviceId: devId,
+                value: label,
+                soc,
+                count: communityCount,
+                isUser: true,
+                metaTag: "Yours",
+                device: cat || (devId ? {
+                    id: devId,
+                    name: rawDev.deviceName || rawDev.name || label,
+                    model: label,
+                    soc,
+                    deviceType: rawDev.deviceType || "phone",
+                } : null),
+                title: soc ? `Your device: ${label} · ${soc}` : `Your device: ${label}`,
+            });
+        };
+
+        const addUserSoc = (rawSoc) => {
+            const soc = String(rawSoc || "").trim();
+            if (!soc || userSocs.length >= 12 || !addHardwareKey("soc", soc)) return;
+            const communityCount = popularSocCounts.get(soc.toLowerCase()) || null;
+            userSocs.push({
+                type: "soc",
+                value: soc,
+                count: communityCount,
+                isUser: true,
+                metaTag: "Yours",
+                title: `Your chipset: ${soc}`,
+            });
+        };
+
+        if (storedDevice) {
+            addUserDevice(storedDevice);
+            const cat = storedDevice.id ? catalogById.get(storedDevice.id) : null;
+            addUserSoc(storedDevice.soc || cat?.soc);
+        }
+
+        for (const report of myReports) {
+            addUserDevice(report);
+            const cat = report.deviceId ? catalogById.get(report.deviceId) : null;
+            addUserSoc(report.soc || cat?.soc);
+        }
+
+        const MAX_POPULAR_PER_LIST = 30;
+        const popularSocs = [];
+        const popularDevices = [];
+
+        const pushUniqueSoc = (preset) => {
+            if (popularSocs.length >= MAX_POPULAR_PER_LIST) return;
+            if (!addHardwareKey("soc", preset.value)) return;
+            popularSocs.push(preset);
+        };
+
+        const pushUniqueDevice = (preset) => {
+            if (popularDevices.length >= MAX_POPULAR_PER_LIST) return;
+            if (preset.deviceId && seenKeys.has(`deviceId:${preset.deviceId.toLowerCase()}`)) {
+                return;
+            }
+            if (!addHardwareKey("device", preset.value)) return;
+            popularDevices.push(preset);
+        };
+
+        for (const soc of state.popularPresets?.socs || []) pushUniqueSoc(soc);
+        for (const fallback of FALLBACK_POPULAR_SOCS) pushUniqueSoc(fallback);
+
+        for (const dev of state.popularPresets?.devices || []) pushUniqueDevice(dev);
+        for (const fallback of FALLBACK_POPULAR_DEVICES) pushUniqueDevice(fallback);
+
+        const combinedSocs = [...userSocs, ...popularSocs];
+        const combinedDevices = [...userDevices, ...popularDevices];
+
+        const buildHardwareColumn = (headingText, kind, items) => {
+            const col = document.createElement("div");
+            col.className = "compat-presets-section compat-popular-column";
+
+            const header = document.createElement("div");
+            header.className = "compat-popular-column-header";
+
+            const heading = document.createElement("span");
+            heading.className = "compat-presets-group-label";
+            heading.textContent = headingText;
+
+            const total = document.createElement("span");
+            total.className = "compat-popular-column-count";
+            total.textContent = `${items.length}`;
+
+            header.append(heading, total);
+
+            const list = document.createElement("div");
+            list.className = "compat-popular-list";
+
+            for (const preset of items) {
+                list.appendChild(
+                    createPresetButton({
+                        label: preset.value,
+                        kind,
+                        count: preset.count || null,
+                        metaTag: preset.metaTag || "",
+                        title: preset.isUser
+                            ? preset.title
+                            : preset.count
+                            ? `${preset.value} — ${preset.count} report${preset.count === 1 ? "" : "s"}`
+                            : preset.value,
+                        isUser: Boolean(preset.isUser),
+                        isListItem: true,
+                        onClick: () => selectPresetItem(preset),
+                    })
+                );
+            }
+
+            col.append(header, list);
+            return col;
+        };
+
+        if (combinedSocs.length > 0 || combinedDevices.length > 0) {
+            const grid = document.createElement("div");
+            grid.className = "compat-popular-grid";
+
+            if (combinedSocs.length > 0) {
+                grid.appendChild(
+                    buildHardwareColumn("Chipsets (SoC)", "soc", combinedSocs)
+                );
+            }
+            if (combinedDevices.length > 0) {
+                grid.appendChild(
+                    buildHardwareColumn("Devices", "device", combinedDevices)
+                );
+            }
+
+            quickPresetsBox.appendChild(grid);
+        }
+
+        updateMyReportsButtonUI();
+    }
+
+    async function ensurePopularPresetsLoaded() {
+        if (state.popularPresets) return state.popularPresets;
+        if (!state.popularPresetsPromise) {
+            state.popularPresetsPromise = getPopularHardwarePresets({
+                socLimit: 30,
+                deviceLimit: 30,
+            })
+                .then((presets) => {
+                    state.popularPresets = presets;
+                    if (state.active) {
+                        renderQuickPresets();
+                    }
+                    return presets;
+                })
+                .catch(() => ({ socs: [], devices: [] }));
+        }
+        return state.popularPresetsPromise;
     }
 
     function bindEventsOnce() {
@@ -966,6 +1427,16 @@ export function createCompatViewController() {
         updateSortDirectionUI();
         syncSortDropdownUI();
         renderQuickPresets();
+
+        myReportsTopBtn?.addEventListener("click", () => {
+            if (state.selection?.type === "my_reports") {
+                state.filterQuery = "";
+                if (filterInput) filterInput.value = "";
+                selectHardware(null);
+            } else {
+                selectHardware({ type: "my_reports" });
+            }
+        });
 
         let hardwareInputTimer = 0;
         hardwareInput?.addEventListener("input", () => {
@@ -1173,6 +1644,8 @@ export function createCompatViewController() {
         document.title = "Check Compatibility — NAPL";
         bindEventsOnce();
         syncCatalog(catalog);
+        renderQuickPresets();
+        ensurePopularPresetsLoaded();
 
         try {
             await ensureDevicesLoaded();
@@ -1181,11 +1654,18 @@ export function createCompatViewController() {
         }
 
         if (!state.active) return;
+        renderQuickPresets();
         if (!state.selection) setStatusMessage("");
 
+        const paramMine = params.get("mine")?.trim();
         const paramDevice = params.get("device")?.trim();
         const paramSoc = params.get("soc")?.trim();
         const paramQuery = params.get("q")?.trim();
+
+        if (paramMine === "1" || paramMine === "true") {
+            selectHardware({ type: "my_reports" }, { syncUrl: false });
+            return;
+        }
 
         if (paramDevice && state.hardwareIndex) {
             const matched = state.hardwareIndex.devices.find(
@@ -1216,6 +1696,8 @@ export function createCompatViewController() {
         if (!state.selection) {
             renderActiveSelectionBar();
             renderGroupedResults();
+        } else if (state.selection.type === "my_reports") {
+            fetchReportsForSelection();
         }
     }
 

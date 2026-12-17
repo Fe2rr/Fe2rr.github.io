@@ -487,7 +487,7 @@ let gameViewControllerPromise = null;
 function getGameViewController() {
     if (gameViewController) return Promise.resolve(gameViewController);
     if (!gameViewControllerPromise) {
-        gameViewControllerPromise = import("./ui/game-view.js?v=16")
+        gameViewControllerPromise = import("./ui/game-view.js?v=18")
             .then(({ createGameViewController }) => {
                 gameViewController = createGameViewController();
                 return gameViewController;
@@ -505,7 +505,7 @@ let compatViewControllerPromise = null;
 function getCompatViewController() {
     if (compatViewController) return Promise.resolve(compatViewController);
     if (!compatViewControllerPromise) {
-        compatViewControllerPromise = import("./ui/compat-view.js?v=3")
+        compatViewControllerPromise = import("./ui/compat-view.js?v=7")
             .then(({ createCompatViewController }) => {
                 compatViewController = createCompatViewController();
                 if (state.catalog) {

@@ -24,6 +24,7 @@ const COMPATIBILITY_CACHE_TTL = 60 * 60_000;
 const COMPAT_OVERRIDES_STORAGE_KEY = "napl_compat_overrides_v1";
 const COMPAT_OVERRIDES_TTL_MS = 6 * 60 * 60_000;
 const SESSION_COMPAT_REPORTS_KEY = "napl_session_compat_reports_v1";
+const MY_COMPAT_REPORTS_STORAGE_KEY = "napl_my_compat_reports_v1";
 
 let sessionCompatReportsCache = null;
 let sessionCompatReportsFp = "";
@@ -71,6 +72,56 @@ function normalizeCompatStatus(rawStatus, fallbackWorks = null) {
     return "crash";
 }
 
+export const COMPAT_INPUT_METHODS = [
+    { id: "touch", label: "Touch" },
+    { id: "controller", label: "Controller" },
+];
+
+const COMPAT_INPUT_METHOD_SET = new Set(COMPAT_INPUT_METHODS.map((item) => item.id));
+
+export function normalizeCompatPortVersion(rawValue) {
+    const clean = String(rawValue ?? "")
+        .replace(/[\u0000-\u001f\u007f]/g, "")
+        .replace(/\s+/g, " ")
+        .trim()
+        .slice(0, 40);
+    if (!clean || clean === "-" || clean === "—" || /^n\/?a$/i.test(clean)) {
+        return "";
+    }
+    return clean;
+}
+
+export function normalizeCompatInputMethods(rawValue) {
+    const list = Array.isArray(rawValue)
+        ? rawValue
+        : typeof rawValue === "string"
+        ? rawValue.split(",")
+        : [];
+    const selected = new Set();
+    for (const item of list) {
+        const clean = String(item || "").trim().toLowerCase();
+        if (COMPAT_INPUT_METHOD_SET.has(clean)) {
+            selected.add(clean);
+        }
+    }
+    return COMPAT_INPUT_METHODS.map((item) => item.id).filter((id) =>
+        selected.has(id)
+    );
+}
+
+function computeInputCountsFromReports(reports) {
+    let touch = 0;
+    let controller = 0;
+    for (const report of reports || []) {
+        const methods = normalizeCompatInputMethods(
+            report?.inputMethods ?? report?.input_methods
+        );
+        if (methods.includes("touch")) touch += 1;
+        if (methods.includes("controller")) controller += 1;
+    }
+    return { touch, controller };
+}
+
 export function getCompatStatusMeta(rawStatus, fallbackWorks = null) {
     return COMPAT_STATUS_MAP[normalizeCompatStatus(rawStatus, fallbackWorks)];
 }
@@ -79,7 +130,17 @@ export function normalizeCompatSummary(summary) {
     const reports = Array.isArray(summary?.reports)
         ? summary.reports.map((report) => {
               const meta = getCompatStatusMeta(report?.status, report?.works);
-              return { ...report, status: meta.id, works: meta.works };
+              return {
+                  ...report,
+                  status: meta.id,
+                  works: meta.works,
+                  portVersion: normalizeCompatPortVersion(
+                      report?.portVersion ?? report?.port_version
+                  ),
+                  inputMethods: normalizeCompatInputMethods(
+                      report?.inputMethods ?? report?.input_methods
+                  ),
+              };
           })
         : [];
 
@@ -105,6 +166,18 @@ export function normalizeCompatSummary(summary) {
               crash: Number(summary?.no) || 0,
           };
 
+    const rawInputCounts = summary?.inputCounts || summary?.input_counts;
+    const hasExplicitInputCounts =
+        rawInputCounts &&
+        (rawInputCounts.touch !== undefined ||
+            rawInputCounts.controller !== undefined);
+    const inputCounts = hasExplicitInputCounts
+        ? {
+              touch: Math.max(0, Number(rawInputCounts.touch) || 0),
+              controller: Math.max(0, Number(rawInputCounts.controller) || 0),
+          }
+        : computeInputCountsFromReports(reports);
+
     const playableCount = counts.playable_60 + counts.playable_30;
     const unplayableCount = counts.low_fps + counts.crash;
 
@@ -113,6 +186,7 @@ export function normalizeCompatSummary(summary) {
         no: unplayableCount,
         total: playableCount + unplayableCount,
         counts,
+        inputCounts,
         reports,
     };
 }
@@ -242,8 +316,9 @@ function getCompatTokenFingerprint(token) {
     return typeof token === "string" ? token.slice(0, 16) : "";
 }
 
-function normalizeMyCompatReportEntry(entry) {
+function normalizeMyCompatReportEntry(entry, portId = "") {
     if (!entry || typeof entry !== "object") return null;
+    const cleanPortId = String(portId || entry.portId || entry.port_id || "").trim();
     const deviceId = String(entry.deviceId || entry.device_id || "").trim();
     const rawName = String(entry.deviceName || entry.device_name || "").trim();
     const explicitSoc = String(entry.deviceSoc || entry.soc || "").trim();
@@ -253,55 +328,83 @@ function normalizeMyCompatReportEntry(entry) {
     const meta = getCompatStatusMeta(entry.status, entry.works);
     if (!meta?.id) return null;
     return {
+        portId: cleanPortId,
         deviceId,
         deviceName: rawName || model,
         model: model || rawName,
         soc,
         status: meta.id,
         works: meta.works,
+        portVersion: normalizeCompatPortVersion(
+            entry.portVersion ?? entry.port_version
+        ),
+        inputMethods: normalizeCompatInputMethods(
+            entry.inputMethods ?? entry.input_methods
+        ),
         updatedAt: String(entry.updatedAt || entry.updated_at || ""),
     };
+}
+
+function parseStoredMyCompatMap(raw, token) {
+    if (!raw || !token) return null;
+    const parsed = JSON.parse(raw);
+    if (
+        !parsed ||
+        parsed.fp !== getCompatTokenFingerprint(token) ||
+        !parsed.reports ||
+        typeof parsed.reports !== "object" ||
+        Array.isArray(parsed.reports)
+    ) {
+        return null;
+    }
+    const normalized = {};
+    for (const [portId, entry] of Object.entries(parsed.reports)) {
+        const clean = normalizeMyCompatReportEntry(entry, portId);
+        if (portId && clean) normalized[portId] = clean;
+    }
+    return normalized;
 }
 
 function readSessionCompatReports(token) {
     if (!token) return {};
     try {
-        const raw = sessionStorage.getItem(SESSION_COMPAT_REPORTS_KEY);
-        if (!raw) return {};
-        const parsed = JSON.parse(raw);
-        if (
-            !parsed ||
-            parsed.fp !== getCompatTokenFingerprint(token) ||
-            !parsed.reports ||
-            typeof parsed.reports !== "object" ||
-            Array.isArray(parsed.reports)
-        ) {
+        const sessionRaw = sessionStorage.getItem(SESSION_COMPAT_REPORTS_KEY);
+        if (sessionRaw) {
+            const parsedSession = parseStoredMyCompatMap(sessionRaw, token);
+            if (parsedSession) return parsedSession;
             sessionStorage.removeItem(SESSION_COMPAT_REPORTS_KEY);
-            return {};
         }
-        const normalized = {};
-        for (const [portId, entry] of Object.entries(parsed.reports)) {
-            const clean = normalizeMyCompatReportEntry(entry);
-            if (portId && clean) normalized[portId] = clean;
-        }
-        return normalized;
     } catch {
-        return {};
+        // Fall through to persistent storage.
     }
+    try {
+        const localRaw = localStorage.getItem(MY_COMPAT_REPORTS_STORAGE_KEY);
+        if (localRaw) {
+            const parsedLocal = parseStoredMyCompatMap(localRaw, token);
+            if (parsedLocal) return parsedLocal;
+            localStorage.removeItem(MY_COMPAT_REPORTS_STORAGE_KEY);
+        }
+    } catch {
+        // Ignore storage read errors.
+    }
+    return {};
 }
 
 function writeSessionCompatReports(token, reports) {
     if (!token) return;
+    const payload = JSON.stringify({
+        fp: getCompatTokenFingerprint(token),
+        reports,
+    });
     try {
-        sessionStorage.setItem(
-            SESSION_COMPAT_REPORTS_KEY,
-            JSON.stringify({
-                fp: getCompatTokenFingerprint(token),
-                reports,
-            })
-        );
+        sessionStorage.setItem(SESSION_COMPAT_REPORTS_KEY, payload);
     } catch {
-        // Ignore storage write errors.
+        // Ignore sessionStorage write errors.
+    }
+    try {
+        localStorage.setItem(MY_COMPAT_REPORTS_STORAGE_KEY, payload);
+    } catch {
+        // Ignore localStorage write errors.
     }
 }
 
@@ -318,6 +421,95 @@ function getSessionCompatReports() {
         sessionCompatReportsFp = fp;
     }
     return sessionCompatReportsCache;
+}
+
+export function getMyCompatReportsList() {
+    const map = getSessionCompatReports();
+    return Object.entries(map)
+        .map(([portId, entry]) => normalizeMyCompatReportEntry(entry, portId))
+        .filter((item) => item && item.portId)
+        .sort(
+            (a, b) =>
+                (Date.parse(b.updatedAt || "") || 0) -
+                (Date.parse(a.updatedAt || "") || 0)
+        );
+}
+
+export async function getPopularHardwarePresets({
+    socLimit = 30,
+    deviceLimit = 30,
+} = {}) {
+    try {
+        const snapshot = await loadCommunitySummary();
+        const compatibility = snapshot?.compatibility;
+        if (!compatibility || typeof compatibility !== "object") {
+            return { socs: [], devices: [] };
+        }
+
+        const overrides = readCompatOverrides();
+        const merged = { ...compatibility, ...overrides };
+
+        const socMap = new Map();
+        const deviceMap = new Map();
+
+        for (const summary of Object.values(merged)) {
+            const reports = Array.isArray(summary?.reports) ? summary.reports : [];
+            for (const report of reports) {
+                if (!report || typeof report !== "object") continue;
+
+                const rawSoc = String(report.deviceSoc || "").trim();
+                const parsed = parseDeviceDisplayParts(
+                    report.deviceName || report.deviceId,
+                    rawSoc
+                );
+                const cleanSoc = rawSoc || parsed.soc;
+                if (cleanSoc) {
+                    const socKey = cleanSoc.toLowerCase();
+                    const prev = socMap.get(socKey);
+                    if (prev) {
+                        prev.count += 1;
+                    } else {
+                        socMap.set(socKey, {
+                            type: "soc",
+                            value: cleanSoc,
+                            count: 1,
+                        });
+                    }
+                }
+
+                const cleanModel = String(parsed.model || report.deviceName || "").trim();
+                const deviceId = String(report.deviceId || "").trim();
+                if (cleanModel) {
+                    const devKey = deviceId
+                        ? `id:${deviceId.toLowerCase()}`
+                        : `name:${cleanModel.toLowerCase()}`;
+                    const prev = deviceMap.get(devKey);
+                    if (prev) {
+                        prev.count += 1;
+                    } else {
+                        deviceMap.set(devKey, {
+                            type: "device",
+                            deviceId,
+                            value: cleanModel,
+                            soc: cleanSoc,
+                            count: 1,
+                        });
+                    }
+                }
+            }
+        }
+
+        const socs = Array.from(socMap.values())
+            .sort((a, b) => b.count - a.count || a.value.localeCompare(b.value, "en"))
+            .slice(0, socLimit);
+        const devices = Array.from(deviceMap.values())
+            .sort((a, b) => b.count - a.count || a.value.localeCompare(b.value, "en"))
+            .slice(0, deviceLimit);
+
+        return { socs, devices };
+    } catch {
+        return { socs: [], devices: [] };
+    }
 }
 
 async function searchSnapshotCompatibility({ deviceId, soc, query, limit }) {
@@ -378,6 +570,12 @@ async function searchSnapshotCompatibility({ deviceId, soc, query, limit }) {
                 deviceType: repDeviceType,
                 status: meta.id,
                 works: meta.works,
+                portVersion: normalizeCompatPortVersion(
+                    report.portVersion ?? report.port_version
+                ),
+                inputMethods: normalizeCompatInputMethods(
+                    report.inputMethods ?? report.input_methods
+                ),
                 updatedAt: String(report.updatedAt || ""),
             });
         }
@@ -421,24 +619,41 @@ export function groupIdenticalCompatReports(reports) {
             item.deviceName || item.deviceId,
             item.deviceSoc || item.soc || ""
         );
+        const portVersion = normalizeCompatPortVersion(
+            item.portVersion ?? item.port_version
+        );
+        const inputMethods = normalizeCompatInputMethods(
+            item.inputMethods ?? item.input_methods
+        );
         const deviceKey = String(item.deviceId || model || "")
             .trim()
             .toLowerCase();
-        const key = `${deviceKey}::${tier.id}`;
+        const versionKey = portVersion.toLowerCase();
+        const key = `${deviceKey}::${tier.id}::${versionKey}`;
 
         const existing = grouped.get(key);
         if (existing) {
             existing.count += 1;
+            const mergedInputs = new Set([
+                ...(existing.inputMethods || []),
+                ...inputMethods,
+            ]);
+            existing.inputMethods = COMPAT_INPUT_METHODS.map((m) => m.id).filter(
+                (id) => mergedInputs.has(id)
+            );
             const prevTs = Date.parse(existing.updatedAt || "") || 0;
             const nextTs = Date.parse(item.updatedAt || "") || 0;
             if (nextTs > prevTs) {
                 existing.updatedAt = item.updatedAt;
+                if (portVersion) existing.portVersion = portVersion;
             }
         } else {
             grouped.set(key, {
                 ...item,
                 status: tier.id,
                 works: tier.works,
+                portVersion,
+                inputMethods,
                 model,
                 soc,
                 count: 1,
@@ -747,6 +962,12 @@ export async function searchCompatibilityByHardware({
                 deviceType: String(report?.deviceType || "phone").trim() || "phone",
                 status: meta.id,
                 works: meta.works,
+                portVersion: normalizeCompatPortVersion(
+                    report?.portVersion ?? report?.port_version
+                ),
+                inputMethods: normalizeCompatInputMethods(
+                    report?.inputMethods ?? report?.input_methods
+                ),
                 updatedAt: String(report?.updatedAt || ""),
             };
         });
@@ -883,6 +1104,10 @@ export async function loadGameCompatibility(portIds, fresh = false) {
                                   low_fps: 0,
                                   crash: 0,
                               },
+                              inputCounts: {
+                                  touch: 0,
+                                  controller: 0,
+                              },
                               reports: [],
                           };
                 }
@@ -921,8 +1146,12 @@ export async function loadGameCompatibility(portIds, fresh = false) {
             return cached;
         }
 
-        writeCachedCompatibility(data.compatibility);
-        return { ...cached, ...data.compatibility };
+        const normalizedMap = {};
+        for (const [id, summaryValue] of Object.entries(data.compatibility)) {
+            normalizedMap[id] = normalizeCompatSummary(summaryValue);
+        }
+        writeCachedCompatibility(normalizedMap);
+        return { ...cached, ...normalizedMap };
     } catch (error) {
         console.warn("NAPL: could not load compatibility reports.", error);
         return cached;
@@ -942,9 +1171,21 @@ export function createCompatibilityActions() {
             return reports[portId] || null;
         },
 
-        async submitReport({ portId, deviceId, deviceName = "", deviceModel = "", deviceSoc = "", status, works }) {
+        async submitReport({
+            portId,
+            deviceId,
+            deviceName = "",
+            deviceModel = "",
+            deviceSoc = "",
+            status,
+            works,
+            portVersion = "",
+            inputMethods = [],
+        }) {
             const token = await getRatingToken();
             const meta = getCompatStatusMeta(status, works);
+            const cleanPortVersion = normalizeCompatPortVersion(portVersion);
+            const cleanInputMethods = normalizeCompatInputMethods(inputMethods);
 
             const response = await fetch(COMPATIBILITY_API_URL, {
                 method: "POST",
@@ -957,6 +1198,8 @@ export function createCompatibilityActions() {
                     device_id: deviceId,
                     status: meta.id,
                     works: meta.works,
+                    port_version: cleanPortVersion,
+                    input_methods: cleanInputMethods,
                 }),
                 cache: "no-store",
             });
@@ -978,6 +1221,7 @@ export function createCompatibilityActions() {
                 );
             }
 
+            const nowIso = new Date().toISOString();
             const reports = getSessionCompatReports();
             reports[portId] = normalizeMyCompatReportEntry({
                 deviceId,
@@ -986,7 +1230,9 @@ export function createCompatibilityActions() {
                 soc: deviceSoc,
                 status: meta.id,
                 works: meta.works,
-                updatedAt: new Date().toISOString(),
+                portVersion: cleanPortVersion,
+                inputMethods: cleanInputMethods,
+                updatedAt: nowIso,
             });
             writeSessionCompatReports(token, reports);
 
@@ -994,8 +1240,75 @@ export function createCompatibilityActions() {
             compatibilitySearchPromises.clear();
             clearHardwareSearchStorageCache();
 
+            const reconcileSummary = (rawSummary) => {
+                if (!rawSummary || typeof rawSummary !== "object") return null;
+                const serverAware =
+                    rawSummary.inputCounts !== undefined ||
+                    rawSummary.input_counts !== undefined ||
+                    data.report?.portVersion !== undefined ||
+                    data.report?.port_version !== undefined;
+
+                if (serverAware) {
+                    return normalizeCompatSummary(rawSummary);
+                }
+
+                // Remote Edge Function has not been redeployed with version/inputs yet:
+                // attach the submitted fields onto the matching fresh report locally
+                // so the UI and session reloads reflect them immediately.
+                const previousCached =
+                    readCompatOverrides()[portId] ||
+                    readCachedCompatibility(portId);
+                const nextReports = Array.isArray(rawSummary.reports)
+                    ? rawSummary.reports.map((entry) => ({ ...entry }))
+                    : [];
+
+                let patched = false;
+                for (let i = 0; i < nextReports.length; i += 1) {
+                    const entry = nextReports[i];
+                    if (
+                        !patched &&
+                        String(entry?.deviceId || "").trim() === String(deviceId).trim() &&
+                        getCompatStatusMeta(entry?.status, entry?.works).id === meta.id
+                    ) {
+                        nextReports[i] = {
+                            ...entry,
+                            portVersion: cleanPortVersion,
+                            inputMethods: cleanInputMethods,
+                            updatedAt: entry.updatedAt || nowIso,
+                        };
+                        patched = true;
+                        continue;
+                    }
+                    const prevMatch = previousCached?.reports?.find(
+                        (prev) =>
+                            String(prev?.deviceId || "").trim() ===
+                                String(entry?.deviceId || "").trim() &&
+                            String(prev?.updatedAt || "") ===
+                                String(entry?.updatedAt || "")
+                    );
+                    if (prevMatch) {
+                        nextReports[i] = {
+                            ...entry,
+                            portVersion:
+                                normalizeCompatPortVersion(entry?.portVersion) ||
+                                prevMatch.portVersion ||
+                                "",
+                            inputMethods:
+                                normalizeCompatInputMethods(entry?.inputMethods).length > 0
+                                    ? entry.inputMethods
+                                    : prevMatch.inputMethods || [],
+                        };
+                    }
+                }
+
+                return normalizeCompatSummary({
+                    ...rawSummary,
+                    reports: nextReports,
+                });
+            };
+
             if (data.summary && typeof data.summary === "object") {
-                const normalizedSummary = normalizeCompatSummary(data.summary);
+                const normalizedSummary = reconcileSummary(data.summary);
                 writeCachedCompatibility({ [portId]: normalizedSummary });
                 saveCompatOverride(portId, normalizedSummary);
                 return {
@@ -1006,8 +1319,9 @@ export function createCompatibilityActions() {
             }
 
             const refreshed = await loadGameCompatibility([portId], true);
-            const fallbackSummary = refreshed[portId] || null;
+            const fallbackSummary = reconcileSummary(refreshed[portId]);
             if (fallbackSummary) {
+                writeCachedCompatibility({ [portId]: fallbackSummary });
                 saveCompatOverride(portId, fallbackSummary);
             }
             return {
