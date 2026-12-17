@@ -1021,27 +1021,12 @@ html[data-theme="light"] #side-menu {
   opacity: 1;
 }
 
-.side-menu-compat-link {
-  background: var(--surface-1);
-  border-color: var(--border-subtle);
-}
-
-.side-menu-compat-link:hover {
-  background: var(--surface-2);
-  border-color: var(--border-medium);
-}
-
-.platform-button-favorites {
-  background: var(--surface-1);
-  border-color: var(--border-subtle);
-}
-
 .platform-button-favorites-icon {
   color: #f43f5e;
 }
 
 .platform-button-favorites:hover {
-  background: var(--surface-2);
+  background: var(--surface-1);
   border-color: rgba(244, 63, 94, 0.42);
   color: var(--text-strong);
 }
@@ -1511,8 +1496,6 @@ a.side-menu-community-link:focus-visible .side-menu-community-arrow {
 
 html[data-theme="light"] #side-menu #theme-toggle,
 html[data-theme="light"] #side-menu #menu-close,
-html[data-theme="light"] #side-menu .platform-button-favorites,
-html[data-theme="light"] #side-menu .side-menu-compat-link,
 html[data-theme="light"] #side-menu .platform-group.is-open,
 html[data-theme="light"] #side-menu .side-menu-community-icon {
   background: var(--surface-2);
