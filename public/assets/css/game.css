@@ -649,6 +649,10 @@ html[data-theme="light"] .game-share-platform.is-x .game-share-platform-icon {
   min-width: 0;
 }
 
+.game-summary-fact.is-platform {
+  flex: 1 0 100%;
+}
+
 .game-summary-fact-label {
   font-family: var(--font-mono);
   font-size: 10.5px;
@@ -746,16 +750,11 @@ html[data-theme="light"] .game-summary-platform-link:focus-visible .game-summary
   display: inline;
 }
 
-.game-summary-year,
-.game-summary-ports-count {
+.game-summary-year {
   font-family: var(--font-mono);
   font-size: 13px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
-}
-
-.game-summary-ports-count {
-  color: var(--accent);
 }
 
 .game-summary-meta-link {

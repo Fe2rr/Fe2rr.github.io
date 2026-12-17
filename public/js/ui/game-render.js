@@ -1804,16 +1804,6 @@ function displayGameSummary(game, parentElement) {
         appendFact("Genre", genreWrap, "is-genre");
     }
 
-    const totalPorts = Array.isArray(game.ports) ? game.ports.length : 0;
-    if (totalPorts > 0) {
-        const portsValue = document.createElement("span");
-        portsValue.className = "game-summary-ports-count";
-        portsValue.textContent = `${totalPorts} ${
-            totalPorts === 1 ? "build" : "builds"
-        }`;
-        appendFact("Native ports", portsValue, "is-ports");
-    }
-
     const heroBody = document.createElement("div");
     heroBody.className = "game-hero-body";
     if (game.description) {

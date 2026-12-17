@@ -18,7 +18,9 @@ import {
     getLatestUpdate,
     getDateAdded,
     filterAndSortByQuery,
+    isRenderableCoverUrl,
 } from "../lib/helpers.js";
+import { loadOptimizedCoverImage } from "../lib/cover-fallback.js";
 import {
     ensurePopularPeriod,
     getPopularVisits,
@@ -34,7 +36,7 @@ import {
     getMultiGameApps,
     sortMultiGameApps,
     createGamesUsingAppSection,
-} from "./multi-game-apps.js";
+} from "./multi-game-apps.js?v=2";
 import {
     isFavoriteGame,
     subscribeFavorites,
@@ -1214,39 +1216,311 @@ export function createCategoryController(state, options = {}) {
         return createHomeGameCard(game, port, { returnUrl, loading });
     }
 
+    const APP_CARD_REDUCED_MOTION =
+        typeof window !== "undefined"
+            ? window.matchMedia?.("(prefers-reduced-motion: reduce)")
+            : null;
+
+    function buildAppMonogramInitials(name) {
+        const words = String(name || "")
+            .replace(/[^\p{L}\p{N}\s-]+/gu, " ")
+            .trim()
+            .split(/[\s-]+/)
+            .filter(Boolean);
+        if (words.length >= 2) {
+            return (words[0][0] + words[1][0]).toUpperCase();
+        }
+        return String(words[0] || "NA").slice(0, 2).toUpperCase();
+    }
+
+    function attachCardSpotlight(element) {
+        let cachedRect = null;
+        let spotRafId = 0;
+        let pendingSpotX = 0;
+        let pendingSpotY = 0;
+
+        element.addEventListener("pointerenter", (event) => {
+            if (APP_CARD_REDUCED_MOTION?.matches) return;
+            if (event.pointerType && event.pointerType !== "mouse") return;
+            cachedRect = element.getBoundingClientRect();
+        });
+
+        element.addEventListener("pointermove", (event) => {
+            if (APP_CARD_REDUCED_MOTION?.matches) return;
+            if (event.pointerType && event.pointerType !== "mouse") return;
+            const rect = cachedRect || (cachedRect = element.getBoundingClientRect());
+            if (!rect.width || !rect.height) return;
+            pendingSpotX = ((event.clientX - rect.left) / rect.width) * 100;
+            pendingSpotY = ((event.clientY - rect.top) / rect.height) * 100;
+            if (!spotRafId) {
+                spotRafId = requestAnimationFrame(() => {
+                    spotRafId = 0;
+                    element.style.setProperty("--spot-x", `${pendingSpotX.toFixed(1)}%`);
+                    element.style.setProperty("--spot-y", `${pendingSpotY.toFixed(1)}%`);
+                });
+            }
+        });
+
+        element.addEventListener("pointerleave", () => {
+            cachedRect = null;
+            if (spotRafId) {
+                cancelAnimationFrame(spotRafId);
+                spotRafId = 0;
+            }
+            element.style.removeProperty("--spot-x");
+            element.style.removeProperty("--spot-y");
+        });
+    }
+
     function buildMultiGameAppElement(app) {
         const element = document.createElement("article");
         element.className = "game multi-game-app-card";
+        attachCardSpotlight(element);
 
-        const header = document.createElement("div");
-        header.className = "multi-game-app-header";
+        const attachCompleteCheck = (imgEl, onLoaded) => {
+            if (imgEl.complete && imgEl.naturalWidth > 0) {
+                onLoaded();
+            } else if (typeof imgEl.decode === "function") {
+                imgEl.decode().then(onLoaded).catch(() => {});
+            }
+        };
+
+        const backdropUrl = String(app.backdropUrl || "").trim();
+        if (isRenderableCoverUrl(backdropUrl)) {
+            const backdropLayer = document.createElement("div");
+            backdropLayer.className = "multi-game-app-backdrop-layer";
+            backdropLayer.setAttribute("aria-hidden", "true");
+
+            const backdropImg = document.createElement("img");
+            backdropImg.className = "multi-game-app-backdrop";
+            backdropImg.alt = "";
+            backdropImg.loading = "lazy";
+            backdropImg.decoding = "async";
+            backdropImg.referrerPolicy = "no-referrer";
+            const markBackdropLoaded = () => {
+                backdropImg.classList.add("is-loaded");
+            };
+            backdropImg.addEventListener("load", markBackdropLoaded, { once: true });
+            backdropLayer.appendChild(backdropImg);
+            element.appendChild(backdropLayer);
+
+            loadOptimizedCoverImage(
+                backdropImg,
+                backdropUrl,
+                () => {
+                    backdropImg.remove();
+                },
+                120
+            );
+            attachCompleteCheck(backdropImg, markBackdropLoaded);
+        }
+
+        const top = document.createElement("div");
+        top.className = "multi-game-app-top";
+
+        const visual = document.createElement("div");
+        visual.className = "multi-game-app-visual";
+
+        const renderMonogramFallback = () => {
+            visual.replaceChildren();
+            visual.className = "multi-game-app-visual is-fallback";
+            const monogram = document.createElement("span");
+            monogram.className = "multi-game-app-monogram";
+            monogram.textContent = buildAppMonogramInitials(app.name);
+            visual.appendChild(monogram);
+        };
+
+        const renderCoversMosaic = () => {
+            const covers = Array.isArray(app.previewCovers)
+                ? app.previewCovers.filter((u) => isRenderableCoverUrl(u)).slice(0, 4)
+                : [];
+            if (covers.length === 0) {
+                renderMonogramFallback();
+                return;
+            }
+            visual.replaceChildren();
+            visual.className = `multi-game-app-visual is-mosaic is-mosaic-${covers.length}`;
+            let loadedCount = 0;
+            let failedCount = 0;
+
+            covers.forEach((coverUrl, idx) => {
+                const tile = document.createElement("div");
+                tile.className = "multi-game-app-mosaic-tile";
+                const img = document.createElement("img");
+                img.className = "multi-game-app-mosaic-img";
+                img.alt = idx === 0 ? `${app.name} featured cover` : "";
+                img.loading = "lazy";
+                img.decoding = "async";
+                img.referrerPolicy = "no-referrer";
+                let tileMarkedLoaded = false;
+                const markTileLoaded = () => {
+                    if (tileMarkedLoaded) return;
+                    tileMarkedLoaded = true;
+                    loadedCount++;
+                    tile.classList.add("is-loaded");
+                };
+                img.addEventListener("load", markTileLoaded, { once: true });
+                tile.appendChild(img);
+                visual.appendChild(tile);
+
+                loadOptimizedCoverImage(
+                    img,
+                    coverUrl,
+                    () => {
+                        failedCount++;
+                        img.remove();
+                        tile.classList.add("is-missing");
+                        if (failedCount >= covers.length && loadedCount === 0) {
+                            renderMonogramFallback();
+                        }
+                    },
+                    160
+                );
+                attachCompleteCheck(img, markTileLoaded);
+            });
+        };
+
+        const appCoverUrl = String(app.coverUrl || "").trim();
+        if (isRenderableCoverUrl(appCoverUrl)) {
+            visual.classList.add("is-icon");
+            const iconImg = document.createElement("img");
+            iconImg.className = "multi-game-app-icon";
+            iconImg.alt = `${app.name} icon`;
+            iconImg.loading = "lazy";
+            iconImg.decoding = "async";
+            iconImg.referrerPolicy = "no-referrer";
+            const markIconLoaded = () => {
+                visual.classList.add("is-loaded");
+            };
+            iconImg.addEventListener("load", markIconLoaded, { once: true });
+            visual.appendChild(iconImg);
+
+            loadOptimizedCoverImage(
+                iconImg,
+                appCoverUrl,
+                () => {
+                    iconImg.remove();
+                    renderCoversMosaic();
+                },
+                180
+            );
+            attachCompleteCheck(iconImg, markIconLoaded);
+        } else {
+            renderCoversMosaic();
+        }
+
+        const info = document.createElement("div");
+        info.className = "multi-game-app-info";
+
+        const titleRow = document.createElement("div");
+        titleRow.className = "multi-game-app-title-row";
 
         const name = document.createElement("h2");
         name.className = "game-name";
         name.textContent = app.name;
 
         const count = document.createElement("span");
-        count.className = "multi-game-app-badge";
-        count.textContent = `${app.gameCount} game${
-            app.gameCount !== 1 ? "s" : ""
-        }`;
+        count.className = "multi-game-app-count";
+        count.textContent =
+            app.gameCount > 0
+                ? `${app.gameCount} game${app.gameCount !== 1 ? "s" : ""}`
+                : "App";
 
-        header.append(name, count);
-        element.appendChild(header);
+        titleRow.append(name, count);
+        info.appendChild(titleRow);
+
+        const developers = Array.isArray(app.developers) ? app.developers : [];
+        const platforms = Array.isArray(app.platforms) ? app.platforms : [];
+        const primaryPlatform = platforms[0] || "Multi-Game Apps";
+
+        if (developers.length > 0 || platforms.length > 0) {
+            const metaRow = document.createElement("div");
+            metaRow.className = "multi-game-app-meta-row";
+
+            const platformWrap = document.createElement("span");
+            platformWrap.className = "multi-game-app-platform";
+
+            const emblem = document.createElement("span");
+            emblem.className = "home-game-platform-emblem";
+            emblem.setAttribute("aria-hidden", "true");
+            emblem.appendChild(createPlatformIcon(primaryPlatform));
+            platformWrap.appendChild(emblem);
+
+            if (platforms.length > 0) {
+                const platformLabel = document.createElement("span");
+                platformLabel.className = "multi-game-app-platform-label";
+                platformLabel.textContent =
+                    platforms.length <= 2
+                        ? platforms.join(" · ")
+                        : `${platforms[0]} +${platforms.length - 1}`;
+                platformWrap.appendChild(platformLabel);
+            } else {
+                const appLabel = document.createElement("span");
+                appLabel.className = "multi-game-app-platform-label";
+                appLabel.textContent = "Multi-Game App";
+                platformWrap.appendChild(appLabel);
+            }
+
+            metaRow.appendChild(platformWrap);
+
+            if (developers.length > 0) {
+                const sep = document.createElement("span");
+                sep.className = "multi-game-app-meta-sep";
+                sep.setAttribute("aria-hidden", "true");
+                sep.textContent = "·";
+
+                const devEl = document.createElement("span");
+                devEl.className = "multi-game-app-developer";
+                devEl.textContent = developers.slice(0, 2).join(", ");
+                metaRow.append(sep, devEl);
+            }
+
+            info.appendChild(metaRow);
+        }
 
         const hasValidDate =
             app.latestUpdate instanceof Date &&
             !Number.isNaN(app.latestUpdate.getTime());
+        const externalUrl = String(app.url || "").trim();
 
-        if (hasValidDate) {
-            const meta = document.createElement("div");
-            meta.className = "multi-game-app-meta";
-            meta.textContent = `Updated ${app.latestUpdate.toLocaleDateString(
-                "en-US",
-                { month: "short", day: "numeric", year: "numeric" }
-            )}`;
-            element.appendChild(meta);
+        if (hasValidDate || externalUrl) {
+            const subRow = document.createElement("div");
+            subRow.className = "multi-game-app-subrow";
+
+            if (hasValidDate) {
+                const meta = document.createElement("span");
+                meta.className = "multi-game-app-meta";
+                meta.textContent = `Updated ${app.latestUpdate.toLocaleDateString(
+                    "en-US",
+                    { month: "short", day: "numeric", year: "numeric" }
+                )}`;
+                subRow.appendChild(meta);
+            }
+
+            if (hasValidDate && externalUrl) {
+                const sep = document.createElement("span");
+                sep.className = "multi-game-app-meta-sep";
+                sep.setAttribute("aria-hidden", "true");
+                sep.textContent = "·";
+                subRow.appendChild(sep);
+            }
+
+            if (externalUrl) {
+                const link = document.createElement("a");
+                link.className = "multi-game-app-source-link";
+                link.href = externalUrl;
+                link.target = "_blank";
+                link.rel = "noopener noreferrer";
+                link.textContent = "Project ↗";
+                link.setAttribute("aria-label", `Open ${app.name} project link`);
+                subRow.appendChild(link);
+            }
+
+            info.appendChild(subRow);
         }
+
+        top.append(visual, info);
+        element.appendChild(top);
 
         if (Array.isArray(app.games) && app.games.length > 0) {
             const preview = document.createElement("p");
@@ -1258,15 +1532,22 @@ export function createCategoryController(state, options = {}) {
                     ? `${sample.join(" · ")} +${remaining} more`
                     : sample.join(" · ");
             element.appendChild(preview);
+        } else if (app.description) {
+            const preview = document.createElement("p");
+            preview.className = "multi-game-app-preview";
+            preview.textContent = app.description;
+            element.appendChild(preview);
         }
 
-        element.appendChild(
-            createGamesUsingAppSection("Playable Games", app.games, {
-                icon: "gamepad",
-                showCount: false,
-                searchable: true,
-            })
-        );
+        if (Array.isArray(app.games) && app.games.length > 0) {
+            element.appendChild(
+                createGamesUsingAppSection("Playable Games", app.games, {
+                    icon: "gamepad",
+                    showCount: false,
+                    searchable: true,
+                })
+            );
+        }
         return element;
     }
 

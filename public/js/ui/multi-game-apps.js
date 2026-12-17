@@ -9,6 +9,9 @@ import {
     createSlug,
     parseLastUpdate,
     isMultiGameAppsPlatform,
+    isRenderableCoverUrl,
+    normalizePlatformLabel,
+    normalizeDeveloperName,
 } from "../lib/helpers.js";
 import { getAllTimeVisits } from "../lib/popularity.js";
 
@@ -92,6 +95,20 @@ export function findGamesUsingApp(appName, allRows) {
     );
 }
 
+function normalizeExternalUrl(rawUrl) {
+    const clean = String(rawUrl || "").trim();
+    if (!clean) return "";
+    try {
+        const parsed = new URL(clean);
+        if (parsed.protocol === "http:" || parsed.protocol === "https:") {
+            return parsed.href;
+        }
+    } catch {
+        // Ignore invalid URLs
+    }
+    return "";
+}
+
 export function getMultiGameApps(games) {
     if (!Array.isArray(games)) {
         return [];
@@ -101,6 +118,10 @@ export function getMultiGameApps(games) {
 
     for (const game of games) {
         if (!game || !Array.isArray(game.ports)) continue;
+
+        const gameCoverUrl = isRenderableCoverUrl(game.coverUrl)
+            ? String(game.coverUrl).trim()
+            : "";
 
         for (const port of game.ports) {
             if (!port) continue;
@@ -124,6 +145,11 @@ export function getMultiGameApps(games) {
             if (!projects.has(key)) {
                 projects.set(key, {
                     name: appName,
+                    coverUrl: "",
+                    description: "",
+                    url: "",
+                    developers: new Set(),
+                    platforms: new Set(),
                     games: new Map(),
                     latestUpdate: null,
                     visits: 0,
@@ -133,15 +159,44 @@ export function getMultiGameApps(games) {
 
             const app = projects.get(key);
 
+            const devName = normalizeDeveloperName(port.developer);
+            if (devName) {
+                app.developers.add(devName);
+            }
+
+            const portUrl = normalizeExternalUrl(port.url);
+            if (portUrl && (isMarkedAsApp || !app.url)) {
+                app.url = portUrl;
+            }
+
             if (isMarkedAsApp) {
                 app.explicitlyMarked = true;
+                if (gameCoverUrl) {
+                    app.coverUrl = gameCoverUrl;
+                }
+                const desc = String(game.description ?? "").trim();
+                if (desc && desc !== "-" && !app.description) {
+                    app.description = desc;
+                }
             } else if (projectName && game.name) {
+                const platformName = normalizePlatformLabel(
+                    port.platform || game.platform || ""
+                );
+                if (platformName && !isMultiGameAppsPlatform(platformName)) {
+                    app.platforms.add(platformName);
+                }
+
                 const gameKey = normalizeText(game.name);
                 if (!app.games.has(gameKey)) {
                     app.games.set(gameKey, {
                         name: game.name,
+                        slug: game.slug || createSlug(game.name),
                         year: game.year || "",
+                        platform: platformName || "",
+                        coverUrl: gameCoverUrl,
                     });
+                } else if (gameCoverUrl && !app.games.get(gameKey).coverUrl) {
+                    app.games.get(gameKey).coverUrl = gameCoverUrl;
                 }
             }
 
@@ -170,14 +225,41 @@ export function getMultiGameApps(games) {
 
         app.slug = createSlug(app.name);
         app.gameCount = app.games.length;
+        app.developers = Array.from(app.developers);
+        app.platforms = Array.from(app.platforms);
 
         let totalVisits = 0;
+        const coverRankedGames = [];
         for (const compatibleGame of app.games) {
-            totalVisits += Number(
-                getAllTimeVisits(createSlug(compatibleGame.name))
-            );
+            const gameSlug = compatibleGame.slug || createSlug(compatibleGame.name);
+            const visits = Number(getAllTimeVisits(gameSlug)) || 0;
+            totalVisits += visits;
+            if (compatibleGame.coverUrl) {
+                coverRankedGames.push({
+                    url: compatibleGame.coverUrl,
+                    name: compatibleGame.name,
+                    visits,
+                });
+            }
         }
         app.visits = totalVisits;
+
+        coverRankedGames.sort(
+            (a, b) =>
+                b.visits - a.visits ||
+                a.name.localeCompare(b.name, "en", { sensitivity: "base" })
+        );
+        const previewCovers = [];
+        const seenCoverUrls = new Set();
+        for (const item of coverRankedGames) {
+            if (!seenCoverUrls.has(item.url)) {
+                seenCoverUrls.add(item.url);
+                previewCovers.push(item.url);
+                if (previewCovers.length >= 4) break;
+            }
+        }
+        app.previewCovers = previewCovers;
+        app.backdropUrl = app.coverUrl || previewCovers[0] || "";
 
         delete app.explicitlyMarked;
         result.push(app);
