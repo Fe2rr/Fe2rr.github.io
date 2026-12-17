@@ -43,7 +43,7 @@ export const SIDE_MENU_LINKS = [
     },
     {
         id: "recompa",
-        label: "Recommend Alternative",
+        label: "Recommended Alternative",
         subtitle: "recompa.app",
         icon: "globe",
         url: "https://recompa.app/",

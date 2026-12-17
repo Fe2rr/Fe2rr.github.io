@@ -9,7 +9,7 @@ import {
     normalizePlatformLabel,
     isMultiGameAppsPlatform,
 } from "../lib/helpers.js";
-import { SIDE_MENU_LINKS } from "../lib/config.js";
+import { SIDE_MENU_LINKS } from "../lib/config.js?v=2";
 import { getFavoriteCount, subscribeFavorites } from "../lib/favorites.js";
 import { createPlatformIcon } from "./platform-icons.js";
 

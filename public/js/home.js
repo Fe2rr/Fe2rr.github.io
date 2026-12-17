@@ -9,7 +9,7 @@ import {
     syncFavoriteNotificationsWithCatalog,
 } from "./lib/favorite-notifications.js";
 import { clearHeroViewTransitions } from "./lib/helpers.js";
-import { initNavigation } from "./ui/navigation.js?v=6";
+import { initNavigation } from "./ui/navigation.js?v=7";
 import { initNotifications } from "./ui/notifications.js";
 import { initSearch } from "./ui/search.js?v=4";
 import { initThemeToggle } from "./ui/theme.js?v=3";
