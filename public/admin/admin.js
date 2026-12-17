@@ -1290,6 +1290,7 @@ const DEFAULT_POLAR_WATCHER = {
   sourceUrl: "https://github.com/hidayat077/Polar",
   repoSlug: "hidayat077/Polar",
   defaultPlatform: "Nintendo Switch",
+  seedMissingOnAdd: true,
 };
 const DEFAULT_ASTERWAKE_WATCHER = {
   id: "asterwake",
@@ -1297,6 +1298,7 @@ const DEFAULT_ASTERWAKE_WATCHER = {
   sourceUrl: "https://github.com/Link-248/asterwake",
   repoSlug: "Link-248/asterwake",
   defaultPlatform: "Nintendo Switch",
+  seedMissingOnAdd: true,
 };
 const DEFAULT_MACHLATOR_WATCHER = {
   id: "machlator",
@@ -1304,6 +1306,7 @@ const DEFAULT_MACHLATOR_WATCHER = {
   sourceUrl: "https://github.com/K1rAQu/Machlator",
   repoSlug: "K1rAQu/Machlator",
   defaultPlatform: "PC",
+  seedMissingOnAdd: true,
 };
 const DEFAULT_BANANA_NATIVE_WATCHER = {
   id: "banana-native",
@@ -1311,6 +1314,7 @@ const DEFAULT_BANANA_NATIVE_WATCHER = {
   sourceUrl: "https://git.eden-emu.dev/aidankinzett/BananaNative",
   repoSlug: "",
   defaultPlatform: "Nintendo Switch 2",
+  seedMissingOnAdd: true,
 };
 const DEFAULT_XDROID360_WATCHER = {
   id: "xdroid360",
@@ -1318,6 +1322,7 @@ const DEFAULT_XDROID360_WATCHER = {
   sourceUrl: "https://github.com/udarmolota/XDroid360",
   repoSlug: "udarmolota/XDroid360",
   defaultPlatform: "XBOX 360",
+  seedMissingOnAdd: true,
 };
 const DEFAULT_CPS2RECOMP_WATCHER = {
   id: "cps2recomp",
@@ -1325,6 +1330,7 @@ const DEFAULT_CPS2RECOMP_WATCHER = {
   sourceUrl: "https://github.com/tmcleroy/cps2recomp",
   repoSlug: "tmcleroy/cps2recomp",
   defaultPlatform: "Arcade",
+  seedMissingOnAdd: true,
 };
 const DEFAULT_PROJECT_WATCHERS = [
   DEFAULT_PEANUTS_WATCHER,
@@ -1378,6 +1384,7 @@ function normalizeWatcherEntry(raw) {
     defaultPlatform: String(raw?.defaultPlatform || "").trim(),
     lastCheckedAt: String(raw?.lastCheckedAt || ""),
     lastError: String(raw?.lastError || ""),
+    initialPendingScanned: Boolean(raw?.initialPendingScanned),
     seenKeys: [...new Set((Array.isArray(raw?.seenKeys) ? raw.seenKeys : []).map((k) => String(k || "").trim()).filter(Boolean))],
     detectedItems: (Array.isArray(raw?.detectedItems) ? raw.detectedItems : [])
       .map((item) => ({
@@ -1873,28 +1880,31 @@ function refreshWatchersFilterCount() {
   return rows;
 }
 
-async function checkWatcherForNewEntries(watcher, { seedOnly = false } = {}) {
+async function checkWatcherForNewEntries(watcher, { seedOnly = false, includeCatalogMissing = false } = {}) {
   const remoteEntries = await fetchWatcherRemoteEntries(watcher);
   const cov = buildCatalogCoverageForWatcher(watcher);
   const seenSet = new Set(watcher.seenKeys || []);
   const nowIso = new Date().toISOString();
   let addedNewCount = 0;
 
-  if (seedOnly || seenSet.size === 0) {
+  if (seedOnly) {
     for (const entry of remoteEntries) {
       seenSet.add(entry.key);
       if (entry.nameKey) seenSet.add(entry.nameKey);
     }
     watcher.seenKeys = [...seenSet];
     watcher.detectedItems = [];
+    watcher.initialPendingScanned = true;
     watcher.lastCheckedAt = nowIso;
     watcher.lastError = "";
     return { totalRemote: remoteEntries.length, addedNewCount: 0, changed: true };
   }
 
+  const scanAllMissing = Boolean(includeCatalogMissing) || seenSet.size === 0;
   const existingDetectedKeys = new Set((watcher.detectedItems || []).map((d) => d.key));
+  const existingDetectedNameKeys = new Set((watcher.detectedItems || []).map((d) => d.nameKey).filter(Boolean));
   const newlyDetected = [];
-  let seenChanged = false;
+  let seenChanged = !watcher.initialPendingScanned;
 
   for (const entry of remoteEntries) {
     const strippedKey = normalizeWatcherNameKey(entry.name, true);
@@ -1902,18 +1912,28 @@ async function checkWatcherForNewEntries(watcher, { seedOnly = false } = {}) {
       seenSet.has(entry.key) ||
       seenSet.has(entry.nameKey) ||
       (strippedKey && seenSet.has(strippedKey));
-    if (wasSeen) continue;
 
-    seenSet.add(entry.key);
-    if (entry.nameKey) seenSet.add(entry.nameKey);
-    seenChanged = true;
+    if (!wasSeen) {
+      seenSet.add(entry.key);
+      if (entry.nameKey) seenSet.add(entry.nameKey);
+      seenChanged = true;
+    }
+
+    if (!scanAllMissing && wasSeen) continue;
 
     const alreadyInCatalog =
       cov.coveredExact.has(entry.nameKey) ||
       (strippedKey && cov.coveredStripped.has(strippedKey));
-    if (alreadyInCatalog || existingDetectedKeys.has(entry.key)) continue;
+    if (
+      alreadyInCatalog ||
+      existingDetectedKeys.has(entry.key) ||
+      (entry.nameKey && existingDetectedNameKeys.has(entry.nameKey))
+    ) {
+      continue;
+    }
 
     existingDetectedKeys.add(entry.key);
+    if (entry.nameKey) existingDetectedNameKeys.add(entry.nameKey);
     newlyDetected.push({
       key: entry.key,
       nameKey: entry.nameKey,
@@ -1936,6 +1956,7 @@ async function checkWatcherForNewEntries(watcher, { seedOnly = false } = {}) {
 
   watcher.seenKeys = [...seenSet];
   watcher.detectedItems = [...newlyDetected, ...keptDetected];
+  watcher.initialPendingScanned = true;
   watcher.lastCheckedAt = nowIso;
   watcher.lastError = "";
 
@@ -1946,9 +1967,10 @@ async function checkWatcherForNewEntries(watcher, { seedOnly = false } = {}) {
   };
 }
 
-async function checkAllWatchers({ watcherId = "", silent = false, skipIds = null } = {}) {
+async function checkAllWatchers({ watcherId = "", silent = false, skipIds = null, includeMissingIds = null, includeCatalogMissing = false } = {}) {
   if (watchersState.checking) return;
   const skipSet = skipIds instanceof Set ? skipIds : null;
+  const missingSet = includeMissingIds instanceof Set ? includeMissingIds : null;
   const targets = watcherId
     ? watchersState.watchers.filter((w) => w.id === watcherId)
     : watchersState.watchers.filter((w) => !skipSet || !skipSet.has(w.id));
@@ -1962,16 +1984,22 @@ async function checkAllWatchers({ watcherId = "", silent = false, skipIds = null
   let anyChanged = false;
   let firstError = "";
 
-  for (const watcher of targets) {
-    try {
-      const res = await checkWatcherForNewEntries(watcher, { seedOnly: false });
-      totalAdded += res.addedNewCount;
-      if (res.changed) anyChanged = true;
-    } catch (error) {
-      watcher.lastError = error?.message || "No se pudo revisar este proyecto.";
-      if (!firstError) firstError = watcher.lastError;
-    }
-  }
+  await Promise.allSettled(
+    targets.map(async (watcher) => {
+      try {
+        const useMissing = Boolean(includeCatalogMissing) || Boolean(missingSet && missingSet.has(watcher.id));
+        const res = await checkWatcherForNewEntries(watcher, {
+          seedOnly: false,
+          includeCatalogMissing: useMissing,
+        });
+        totalAdded += res.addedNewCount;
+        if (res.changed) anyChanged = true;
+      } catch (error) {
+        watcher.lastError = error?.message || "No se pudo revisar este proyecto.";
+        if (!firstError) firstError = watcher.lastError;
+      }
+    })
+  );
 
   watchersState.checking = false;
   if (anyChanged) {
@@ -1985,9 +2013,9 @@ async function checkAllWatchers({ watcherId = "", silent = false, skipIds = null
     if (firstError && totalAdded === 0) {
       notice(firstError, "error");
     } else if (totalAdded > 0) {
-      notice(`Se ${totalAdded === 1 ? "detectó" : "detectaron"} ${totalAdded} ${totalAdded === 1 ? "juego nuevo" : "juegos nuevos"}.`, "success");
+      notice(`Se ${totalAdded === 1 ? "detectó" : "detectaron"} ${totalAdded} ${totalAdded === 1 ? "juego pendiente" : "juegos pendientes"}.`, "success");
     } else {
-      notice("Sin novedades: no hay juegos nuevos desde la última revisión.", "success");
+      notice("Sin novedades: todos los juegos ya están en el catálogo o revisados.", "success");
     }
   }
 }
@@ -2032,29 +2060,39 @@ async function loadAndCheckWatchers() {
   }
 
   const dismissedSet = new Set(watchersState.dismissedDefaults || []);
-  const newlySeededIds = new Set();
+  const seedOnlyIds = new Set();
+  const includeMissingIds = new Set();
   let defaultsSeeded = false;
 
   for (const def of DEFAULT_PROJECT_WATCHERS) {
     if (dismissedSet.has(def.id)) continue;
     const defRepoLower = String(def.repoSlug || "").toLowerCase();
     const defSourceLower = String(def.sourceUrl || "").replace(/\/+$/, "").toLowerCase();
-    const alreadyExists = watchersState.watchers.some(
+    const existingWatcher = watchersState.watchers.find(
       (w) =>
         w.id === def.id ||
         (defRepoLower && String(w.repoSlug || "").toLowerCase() === defRepoLower) ||
         (defSourceLower && String(w.sourceUrl || "").replace(/\/+$/, "").toLowerCase() === defSourceLower)
     );
-    if (alreadyExists) continue;
+    if (existingWatcher) {
+      if (def.seedMissingOnAdd && !existingWatcher.initialPendingScanned) {
+        includeMissingIds.add(existingWatcher.id);
+      }
+      continue;
+    }
 
     const seeded = normalizeWatcherEntry(def);
     watchersState.watchers.push(seeded);
-    newlySeededIds.add(seeded.id);
     defaultsSeeded = true;
-    try {
-      await checkWatcherForNewEntries(seeded, { seedOnly: true });
-    } catch {
-      // Keep seeded watcher; user can retry check manually
+    if (def.seedMissingOnAdd) {
+      includeMissingIds.add(seeded.id);
+    } else {
+      seedOnlyIds.add(seeded.id);
+      try {
+        await checkWatcherForNewEntries(seeded, { seedOnly: true });
+      } catch {
+        // Keep seeded watcher; user can retry check manually
+      }
     }
   }
 
@@ -2070,7 +2108,11 @@ async function loadAndCheckWatchers() {
 
   if (state) renderGameList();
   if (watchersState.watchers.length > 0) {
-    void checkAllWatchers({ silent: true, skipIds: newlySeededIds });
+    void checkAllWatchers({
+      silent: true,
+      skipIds: seedOnlyIds,
+      includeMissingIds,
+    });
   }
 }
 
@@ -2294,13 +2336,16 @@ function renderWatchersSidebarView(q, visibleRows) {
         <input name="defaultPlatform" type="text" list="watcher-platform-options" placeholder="Ej: Nintendo Switch, Android, PC…">
         <datalist id="watcher-platform-options">${platformOptions.map((p) => `<option value="${esc(p)}">`).join("")}</datalist>
       </label>
-      <small class="watcher-form-hint">Guarda la lista actual como base y solo te avisará cuando el proyecto sume juegos nuevos que no tengas en el catálogo.</small>
-      <button type="submit" class="button small primary" ${watchersState.checking ? "disabled" : ""}>Agregar y fijar base</button>
+      <label class="watcher-check-label">
+        <input name="includeMissing" type="checkbox" checked>
+        <span>Mostrar juegos actuales que faltan en el catálogo (desmarca para avisar solo desde hoy)</span>
+      </label>
+      <button type="submit" class="button small primary" ${watchersState.checking ? "disabled" : ""}>Agregar proyecto</button>
     </form>` : "";
 
   const detectedSectionHtml = filteredRows.length ? `
     <div class="watchers-section-head">
-      <span>Nuevos detectados (${filteredRows.length})</span>
+      <span>Pendientes / nuevos (${filteredRows.length})</span>
       ${visibleRows.length > 1 ? `<button type="button" class="link-button danger-link" data-clear-all-detected>Eliminar todos</button>` : ""}
     </div>
     <div class="watchers-list">
@@ -2330,7 +2375,7 @@ function renderWatchersSidebarView(q, visibleRows) {
           </div>`;
       }).join("")}
     </div>`
-    : `<p class="muted">${watchersState.loading ? "Cargando proyectos monitoreados…" : (query ? "Sin coincidencias en novedades." : "No hay juegos nuevos detectados. Solo aparecerán aquí cuando un proyecto sume un título nuevo que no esté en tu catálogo.")}</p>`;
+    : `<p class="muted">${watchersState.loading ? "Cargando proyectos monitoreados…" : (query ? "Sin coincidencias en novedades." : "No hay juegos pendientes. Usa ↻ para buscar títulos recién agregados o «Faltantes» dentro de Proyectos monitoreados para listar todos los que falten en tu catálogo.")}</p>`;
 
   const trackedListHtml = watchersState.watchers.length ? `
     <details class="watchers-sources-details" ${watchersState.watchers.some((w) => w.lastError) ? "open" : ""}>
@@ -2344,7 +2389,8 @@ function renderWatchersSidebarView(q, visibleRows) {
               ${w.lastError ? `<small class="watchers-error">${esc(w.lastError)}</small>` : ""}
             </div>
             <div class="watcher-source-actions">
-              <button type="button" class="button small secondary" data-check-single-watcher="${esc(w.id)}" ${watchersState.checking ? "disabled" : ""} title="Revisar ahora">↻</button>
+              <button type="button" class="button small secondary" data-scan-missing-watcher="${esc(w.id)}" ${watchersState.checking ? "disabled" : ""} title="Mostrar todos los juegos de este proyecto que aún faltan en el catálogo">Faltantes</button>
+              <button type="button" class="button small secondary" data-check-single-watcher="${esc(w.id)}" ${watchersState.checking ? "disabled" : ""} title="Buscar solo juegos nuevos desde la última revisión">↻</button>
               <button type="button" class="watcher-delete-btn" data-remove-watcher="${esc(w.id)}" title="Dejar de monitorear ${esc(w.name)}" aria-label="Eliminar proyecto ${esc(w.name)}">×</button>
             </div>
           </div>`).join("")}
@@ -3664,6 +3710,7 @@ $("game-list").addEventListener("submit", async (event) => {
   const name = String(form.elements.namedItem("name")?.value || "").trim();
   const sourceUrl = String(form.elements.namedItem("sourceUrl")?.value || "").trim();
   const defaultPlatform = String(form.elements.namedItem("defaultPlatform")?.value || "").trim();
+  const includeMissing = Boolean(form.elements.namedItem("includeMissing")?.checked);
   if (!name || !sourceUrl) return;
 
   const repoSlug = normalizeGithubSlug(sourceUrl) || "";
@@ -3684,7 +3731,10 @@ $("game-list").addEventListener("submit", async (event) => {
   watchersState.error = "";
   renderGameList();
   try {
-    const res = await checkWatcherForNewEntries(nextWatcher, { seedOnly: true });
+    const res = await checkWatcherForNewEntries(nextWatcher, {
+      seedOnly: !includeMissing,
+      includeCatalogMissing: includeMissing,
+    });
     const repoLower = String(repoSlug || "").toLowerCase();
     const sourceLower = String(nextWatcher.sourceUrl || "").replace(/\/+$/, "").toLowerCase();
     watchersState.dismissedDefaults = (watchersState.dismissedDefaults || []).filter((defId) => {
@@ -3701,10 +3751,17 @@ $("game-list").addEventListener("submit", async (event) => {
     watchersState.watchers.push(nextWatcher);
     watchersState.addFormOpen = false;
     await enqueueWatchersSave(true);
-    notice(
-      `«${nextWatcher.name}» agregado (${res.totalRemote} títulos fijados como base). Solo avisará cuando sume juegos nuevos.`,
-      "success"
-    );
+    if (includeMissing) {
+      notice(
+        `«${nextWatcher.name}» agregado: ${res.addedNewCount} faltante(s) de ${res.totalRemote} título(s).`,
+        "success"
+      );
+    } else {
+      notice(
+        `«${nextWatcher.name}» agregado (${res.totalRemote} títulos fijados como base). Solo avisará cuando sume juegos nuevos.`,
+        "success"
+      );
+    }
   } catch (error) {
     watchersState.error = error?.message || "No se pudo leer la lista de juegos de esa fuente.";
     notice(watchersState.error, "error");
@@ -3724,6 +3781,15 @@ $("game-list").addEventListener("click", (event) => {
   const checkAllBtn = event.target.closest("[data-check-all-watchers]");
   if (checkAllBtn) {
     void checkAllWatchers({ silent: false });
+    return;
+  }
+  const scanMissingBtn = event.target.closest("[data-scan-missing-watcher]");
+  if (scanMissingBtn) {
+    void checkAllWatchers({
+      watcherId: scanMissingBtn.dataset.scanMissingWatcher,
+      silent: false,
+      includeCatalogMissing: true,
+    });
     return;
   }
   const checkSingleBtn = event.target.closest("[data-check-single-watcher]");
