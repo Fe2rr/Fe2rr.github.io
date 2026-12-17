@@ -14,6 +14,7 @@ import { createFavoriteButton } from "../lib/favorites.js";
 import { getUnreadNotificationForGame } from "../lib/favorite-notifications.js";
 import { createCardUpdateBadge } from "./notifications.js";
 import { createPlatformIcon } from "./platform-icons.js";
+import { collectGamePortSources, createSourceIcon } from "./source-icons.js?v=1";
 
 const REDUCED_MOTION_QUERY =
     typeof window !== "undefined"
@@ -372,11 +373,52 @@ export function createHomeGameCard(game, port, options = {}) {
         content.appendChild(genreEl);
     }
 
-    if (options.showPort !== false) {
-        const portName = document.createElement("span");
-        portName.className = "home-game-port";
-        portName.textContent = getPortDisplayName(port);
-        content.appendChild(portName);
+    const portSources = collectGamePortSources(game);
+    const showPortName = options.showPort !== false;
+
+    if (showPortName || portSources.length > 0) {
+        const portRow = document.createElement("div");
+        portRow.className = "home-game-port-row";
+
+        if (showPortName) {
+            const portName = document.createElement("span");
+            portName.className = "home-game-port";
+            portName.textContent = getPortDisplayName(port);
+            portRow.appendChild(portName);
+        }
+
+        if (portSources.length > 0) {
+            const sourcesEl = document.createElement("span");
+            sourcesEl.className = "home-game-sources";
+            const maxVisibleSources = 5;
+            const visibleSources = portSources.slice(0, maxVisibleSources);
+            const sourceNames = portSources.map((s) => s.label).join(", ");
+            sourcesEl.title =
+                portSources.length > 1
+                    ? `Sources: ${sourceNames}`
+                    : `Source: ${sourceNames}`;
+            sourcesEl.setAttribute("aria-label", `Sources: ${sourceNames}`);
+
+            for (const source of visibleSources) {
+                const sourceItem = document.createElement("span");
+                sourceItem.className = "home-game-source-item";
+                sourceItem.dataset.source = source.key;
+                sourceItem.title = source.label;
+                sourceItem.appendChild(createSourceIcon(source.key, 14));
+                sourcesEl.appendChild(sourceItem);
+            }
+
+            if (portSources.length > maxVisibleSources) {
+                const extra = document.createElement("span");
+                extra.className = "home-game-source-extra";
+                extra.textContent = `+${portSources.length - maxVisibleSources}`;
+                sourcesEl.appendChild(extra);
+            }
+
+            portRow.appendChild(sourcesEl);
+        }
+
+        content.appendChild(portRow);
     }
 
     link.append(coverContainer, content);

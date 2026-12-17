@@ -566,7 +566,16 @@ html[data-theme="light"] .home-game:focus-visible .home-game-platform-emblem {
   text-overflow: ellipsis;
 }
 
+.home-game-port-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
 .home-game-port {
+  min-width: 0;
+  flex: 0 1 auto;
   font-size: 12px;
   font-weight: 600;
   color: var(--accent);
@@ -574,6 +583,79 @@ html[data-theme="light"] .home-game:focus-visible .home-game-platform-emblem {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+
+.home-game-sources {
+  display: inline-flex;
+  align-items: center;
+  flex: 0 0 auto;
+  gap: 5px;
+}
+
+.home-game-source-item {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: 15px;
+  height: 15px;
+  color: var(--text-secondary);
+  opacity: 0.9;
+  transition:
+    opacity var(--duration-fast) var(--ease-out),
+    transform var(--duration-fast) var(--ease-out);
+}
+
+.home-game-source-item .port-source-icon {
+  display: block;
+  width: 14px;
+  height: 14px;
+}
+
+.home-game:hover .home-game-source-item,
+.home-game:focus-within .home-game-source-item {
+  opacity: 1;
+}
+
+.home-game-source-extra {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--text-muted);
+}
+
+.home-game-source-item[data-source="github"] { color: var(--text-strong); }
+.home-game-source-item[data-source="telegram"] { color: #38bdf8; }
+.home-game-source-item[data-source="discord"] { color: #818cf8; }
+.home-game-source-item[data-source="playstore"] { color: #34d399; }
+.home-game-source-item[data-source="gitlab"] { color: #fb923c; }
+.home-game-source-item[data-source="gitea"] { color: #4ade80; }
+.home-game-source-item[data-source="codeberg"] { color: #60a5fa; }
+.home-game-source-item[data-source="itch"] { color: #f472b6; }
+.home-game-source-item[data-source="reddit"] { color: #fb923c; }
+.home-game-source-item[data-source="youtube"] { color: #f87171; }
+.home-game-source-item[data-source="fdroid"] { color: #60a5fa; }
+.home-game-source-item[data-source="gamejolt"] { color: #facc15; }
+.home-game-source-item[data-source="gdrive"] { color: #fbbf24; }
+.home-game-source-item[data-source="mediafire"] { color: #38bdf8; }
+.home-game-source-item[data-source="4pda"] { color: #60a5fa; }
+.home-game-source-item[data-source="apk"] { color: #4ade80; }
+
+html[data-theme="light"] .home-game-source-item[data-source="telegram"] { color: #0284c7; }
+html[data-theme="light"] .home-game-source-item[data-source="discord"] { color: #4f46e5; }
+html[data-theme="light"] .home-game-source-item[data-source="playstore"] { color: #059669; }
+html[data-theme="light"] .home-game-source-item[data-source="gitlab"] { color: #ea580c; }
+html[data-theme="light"] .home-game-source-item[data-source="gitea"] { color: #16a34a; }
+html[data-theme="light"] .home-game-source-item[data-source="codeberg"] { color: #2563eb; }
+html[data-theme="light"] .home-game-source-item[data-source="itch"] { color: #db2777; }
+html[data-theme="light"] .home-game-source-item[data-source="reddit"] { color: #ea580c; }
+html[data-theme="light"] .home-game-source-item[data-source="youtube"] { color: #dc2626; }
+html[data-theme="light"] .home-game-source-item[data-source="fdroid"] { color: #2563eb; }
+html[data-theme="light"] .home-game-source-item[data-source="gamejolt"] { color: #ca8a04; }
+html[data-theme="light"] .home-game-source-item[data-source="gdrive"] { color: #d97706; }
+html[data-theme="light"] .home-game-source-item[data-source="mediafire"] { color: #0284c7; }
+html[data-theme="light"] .home-game-source-item[data-source="4pda"] { color: #2563eb; }
+html[data-theme="light"] .home-game-source-item[data-source="apk"] { color: #15803d; }
 
 /* Favorite Heart Toggle Button */
 .favorite-heart-icon {
@@ -728,8 +810,19 @@ html[data-home-layout="grid"] #game-list:not(.is-apps-mode) .home-game:focus-wit
 
 #game-list.is-grid-layout .home-game-content,
 html[data-home-layout="grid"] #game-list:not(.is-apps-mode) .home-game-content {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
   padding: 8px 9px 10px;
-  gap: 5px;
+  column-gap: 6px;
+  row-gap: 5px;
+}
+
+#game-list.is-grid-layout .home-game-rank,
+#game-list.is-grid-layout .home-game-name,
+html[data-home-layout="grid"] #game-list:not(.is-apps-mode) .home-game-rank,
+html[data-home-layout="grid"] #game-list:not(.is-apps-mode) .home-game-name {
+  grid-column: 1 / -1;
 }
 
 #game-list.is-grid-layout .home-game-name,
@@ -740,12 +833,17 @@ html[data-home-layout="grid"] #game-list:not(.is-apps-mode) .home-game-name {
 
 #game-list.is-grid-layout .home-game-meta-row,
 html[data-home-layout="grid"] #game-list:not(.is-apps-mode) .home-game-meta-row {
+  grid-column: 1;
   gap: 5px;
+  min-width: 0;
+  overflow: hidden;
 }
 
 #game-list.is-grid-layout .home-game-platform,
 html[data-home-layout="grid"] #game-list:not(.is-apps-mode) .home-game-platform {
   gap: 4px;
+  min-width: 0;
+  overflow: hidden;
 }
 
 #game-list.is-grid-layout .home-game-platform-emblem,
@@ -772,12 +870,46 @@ html[data-home-layout="grid"] #game-list:not(.is-apps-mode) .home-game-port {
 #game-list.is-grid-layout .home-game-platform-short,
 html[data-home-layout="grid"] #game-list:not(.is-apps-mode) .home-game-platform-short {
   display: inline;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
   font-size: 11px;
 }
 
 #game-list.is-grid-layout .home-game-year,
 html[data-home-layout="grid"] #game-list:not(.is-apps-mode) .home-game-year {
   font-size: 11px;
+}
+
+#game-list.is-grid-layout .home-game-port-row,
+html[data-home-layout="grid"] #game-list:not(.is-apps-mode) .home-game-port-row {
+  grid-column: 1 / -1;
+  gap: 4px;
+  padding-top: 0;
+}
+
+#game-list.is-grid-layout .home-game-meta-row ~ .home-game-port-row,
+html[data-home-layout="grid"] #game-list:not(.is-apps-mode) .home-game-meta-row ~ .home-game-port-row {
+  grid-column: 2;
+  justify-self: end;
+}
+
+#game-list.is-grid-layout .home-game-sources,
+html[data-home-layout="grid"] #game-list:not(.is-apps-mode) .home-game-sources {
+  flex-wrap: nowrap;
+  gap: 4px;
+}
+
+#game-list.is-grid-layout .home-game-source-item,
+html[data-home-layout="grid"] #game-list:not(.is-apps-mode) .home-game-source-item {
+  width: 14px;
+  height: 14px;
+}
+
+#game-list.is-grid-layout .home-game-source-item .port-source-icon,
+html[data-home-layout="grid"] #game-list:not(.is-apps-mode) .home-game-source-item .port-source-icon {
+  width: 13px;
+  height: 13px;
 }
 
 #game-list.is-grid-layout .favorite-heart-button--card,
@@ -805,7 +937,8 @@ html[data-home-layout="grid"] #game-list:not(.is-apps-mode) .favorite-heart-butt
   #game-list.is-grid-layout .home-game-content,
   html[data-home-layout="grid"] #game-list:not(.is-apps-mode) .home-game-content {
     padding: 7px 7px 9px;
-    gap: 4px;
+    column-gap: 4px;
+    row-gap: 4px;
   }
 
   #game-list.is-grid-layout .home-game-name,
@@ -816,7 +949,7 @@ html[data-home-layout="grid"] #game-list:not(.is-apps-mode) .favorite-heart-butt
 
   #game-list.is-grid-layout .home-game-meta-row,
   html[data-home-layout="grid"] #game-list:not(.is-apps-mode) .home-game-meta-row {
-    gap: 4px;
+    gap: 3px;
   }
 
   #game-list.is-grid-layout .home-game-platform-emblem,
@@ -836,6 +969,23 @@ html[data-home-layout="grid"] #game-list:not(.is-apps-mode) .favorite-heart-butt
   html[data-home-layout="grid"] #game-list:not(.is-apps-mode) .home-game-platform-short,
   html[data-home-layout="grid"] #game-list:not(.is-apps-mode) .home-game-year {
     font-size: 10px;
+  }
+
+  #game-list.is-grid-layout .home-game-sources,
+  html[data-home-layout="grid"] #game-list:not(.is-apps-mode) .home-game-sources {
+    gap: 3px;
+  }
+
+  #game-list.is-grid-layout .home-game-source-item,
+  html[data-home-layout="grid"] #game-list:not(.is-apps-mode) .home-game-source-item {
+    width: 12px;
+    height: 12px;
+  }
+
+  #game-list.is-grid-layout .home-game-source-item .port-source-icon,
+  html[data-home-layout="grid"] #game-list:not(.is-apps-mode) .home-game-source-item .port-source-icon {
+    width: 11px;
+    height: 11px;
   }
 
   #game-list.is-grid-layout .favorite-heart-button--card,

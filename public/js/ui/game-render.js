@@ -20,6 +20,7 @@ import {
 import { loadOptimizedCoverImage } from "../lib/cover-fallback.js";
 import { createFavoriteButton } from "../lib/favorites.js";
 import { createPlatformIcon } from "./platform-icons.js";
+import { createSourceIcon, resolvePortSource } from "./source-icons.js?v=1";
 import {
     isMultiGameApp,
     isNonUniqueProjectName,
@@ -2117,12 +2118,27 @@ function displayPortCard(
             link.href = activeButtonUrl;
             link.target = "_blank";
             link.rel = "noopener noreferrer";
-            link.textContent =
+
+            const activeSource = resolvePortSource(port, {
+                url: activeButtonUrl,
+                ignoreLabelWhenMirror: isPortDown && Boolean(validMirrorUrl),
+            });
+            if (activeSource) {
+                const sourceIcon = createSourceIcon(activeSource.key, 16);
+                sourceIcon.classList.add("port-link-source-icon");
+                link.appendChild(sourceIcon);
+            }
+
+            const linkText = document.createElement("span");
+            linkText.className = "port-link-label";
+            linkText.textContent =
                 isPortDown && validMirrorUrl
                     ? (linkLabel && !isRepoDownLabel ? linkLabel : "Download Mirror")
                     : (linkLabel || "Download / View Port");
+            link.appendChild(linkText);
 
             const arrow = document.createElement("span");
+            arrow.className = "port-link-arrow";
             arrow.setAttribute("aria-hidden", "true");
             arrow.textContent = "↗";
             link.appendChild(arrow);

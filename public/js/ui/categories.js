@@ -29,7 +29,7 @@ import {
 import {
     createHomeGameCard,
     getRepresentativePort,
-} from "./game-card.js";
+} from "./game-card.js?v=2";
 import { createPlatformIcon } from "./platform-icons.js";
 import {
     isDualScreen,
