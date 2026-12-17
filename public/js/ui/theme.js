@@ -1,12 +1,8 @@
 /*
- * NAPL — CLEAN LIGHT / DARK THEME TOGGLE
+ * NAPL — CLEAN LIGHT / DARK THEME SELECTOR
  */
 
 const STORAGE_KEY = "napl_theme_v1";
-
-const SUN_SVG = `<svg class="theme-toggle-icon" xmlns="http://www.w3.org/2000/svg" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg>`;
-
-const MOON_SVG = `<svg class="theme-toggle-icon" xmlns="http://www.w3.org/2000/svg" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>`;
 
 let fallbackTransitionTimer = 0;
 
@@ -38,7 +34,7 @@ function readSavedTheme() {
     return "dark";
 }
 
-function setTheme(theme, button, animate = false) {
+function setTheme(theme, buttons, animateButton = null) {
     const mode = theme === "light" ? "light" : "dark";
     document.documentElement.setAttribute("data-theme", mode);
 
@@ -47,33 +43,26 @@ function setTheme(theme, button, animate = false) {
         meta.setAttribute("content", mode === "light" ? "#ffffff" : "#11221b");
     }
 
-    if (button) {
-        const isLight = mode === "light";
-        button.innerHTML = `<span class="side-menu-theme-main">${isLight ? SUN_SVG : MOON_SVG}<span class="theme-toggle-label">Theme</span></span><span class="side-menu-theme-value">${isLight ? "Light" : "Dark"}</span>`;
-        button.setAttribute(
-            "aria-label",
-            isLight ? "Switch to dark mode" : "Switch to light mode"
-        );
-        button.setAttribute(
-            "title",
-            isLight ? "Switch to dark mode" : "Switch to light mode"
-        );
-        button.setAttribute("aria-pressed", String(isLight));
+    for (const button of buttons) {
+        const choice = button.dataset.themeChoice === "light" ? "light" : "dark";
+        const isActive = choice === mode;
+        button.classList.toggle("is-active", isActive);
+        button.setAttribute("aria-pressed", String(isActive));
+    }
 
-        if (animate) {
-            triggerToggleFeedback(button);
-        }
+    if (animateButton) {
+        triggerToggleFeedback(animateButton);
     }
 }
 
-function applyThemeWithTransition(next, button) {
+function applyThemeWithTransition(next, buttons, triggerButton) {
     if (prefersReducedMotion()) {
-        setTheme(next, button, false);
+        setTheme(next, buttons, null);
         return;
     }
 
-    if (typeof document.startViewTransition === "function") {
-        const rect = button.getBoundingClientRect();
+    if (typeof document.startViewTransition === "function" && triggerButton) {
+        const rect = triggerButton.getBoundingClientRect();
         const x = rect.left + rect.width / 2;
         const y = rect.top + rect.height / 2;
         const endRadius = Math.hypot(
@@ -85,7 +74,7 @@ function applyThemeWithTransition(next, button) {
         try {
             root.classList.add("is-radial-theme-transition");
             const transition = document.startViewTransition(() => {
-                setTheme(next, button, true);
+                setTheme(next, buttons, triggerButton);
             });
 
             transition.ready
@@ -105,7 +94,7 @@ function applyThemeWithTransition(next, button) {
                     );
                 })
                 .catch(() => {
-                    // Ignore aborted view transitions on rapid double-clicks
+                    // Ignore aborted view transitions on rapid clicks
                 });
 
             if (transition.finished && typeof transition.finished.finally === "function") {
@@ -133,7 +122,7 @@ function applyThemeWithTransition(next, button) {
         clearTimeout(fallbackTransitionTimer);
     }
     root.classList.add("is-theme-transitioning");
-    setTheme(next, button, true);
+    setTheme(next, buttons, triggerButton);
     fallbackTransitionTimer = window.setTimeout(() => {
         root.classList.remove("is-theme-transitioning");
         fallbackTransitionTimer = 0;
@@ -141,24 +130,31 @@ function applyThemeWithTransition(next, button) {
 }
 
 export function initThemeToggle() {
-    const button = document.getElementById("theme-toggle");
-    setTheme(readSavedTheme(), button, false);
+    const container = document.getElementById("theme-toggle");
+    const buttons = container
+        ? Array.from(container.querySelectorAll(".side-menu-theme-btn[data-theme-choice]"))
+        : [];
 
-    if (!button) return;
+    setTheme(readSavedTheme(), buttons, null);
 
-    button.addEventListener("click", () => {
-        const current =
-            document.documentElement.getAttribute("data-theme") === "light"
-                ? "light"
-                : "dark";
-        const next = current === "light" ? "dark" : "light";
+    if (buttons.length === 0) return;
 
-        try {
-            localStorage.setItem(STORAGE_KEY, next);
-        } catch {
-            // Ignore storage access issues
-        }
+    for (const button of buttons) {
+        button.addEventListener("click", () => {
+            const next = button.dataset.themeChoice === "light" ? "light" : "dark";
+            const current =
+                document.documentElement.getAttribute("data-theme") === "light"
+                    ? "light"
+                    : "dark";
+            if (next === current) return;
 
-        applyThemeWithTransition(next, button);
-    });
+            try {
+                localStorage.setItem(STORAGE_KEY, next);
+            } catch {
+                // Ignore storage access issues
+            }
+
+            applyThemeWithTransition(next, buttons, button);
+        });
+    }
 }
