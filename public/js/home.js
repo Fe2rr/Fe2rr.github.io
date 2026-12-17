@@ -6,16 +6,18 @@ import { checkForCatalogUpdates, loadCatalog } from "./lib/data.js";
 import { preloadCoverManifest } from "./lib/cover-fallback.js";
 import {
     markGameNotificationsRead,
+    syncFavoriteNotificationsFromStorage,
     syncFavoriteNotificationsWithCatalog,
 } from "./lib/favorite-notifications.js";
+import { syncFavoritesFromStorage } from "./lib/favorites.js";
 import { clearHeroViewTransitions } from "./lib/helpers.js";
 import { initNavigation } from "./ui/navigation.js?v=7";
-import { initNotifications } from "./ui/notifications.js";
+import { initNotifications, syncGameCardUpdateBadges } from "./ui/notifications.js";
 import { initSearch } from "./ui/search.js?v=4";
-import { initThemeToggle } from "./ui/theme.js?v=3";
+import { initThemeToggle, syncThemeFromStorage } from "./ui/theme.js?v=5";
 import { renderErrorBox, renderListSkeletons } from "./ui/loading.js";
-import { createCategoryController } from "./ui/categories.js?v=8";
-import { createSpotlightController } from "./ui/spotlight.js";
+import { createCategoryController } from "./ui/categories.js?v=15";
+import { createSpotlightController } from "./ui/spotlight.js?v=2";
 
 initThemeToggle();
 
@@ -134,6 +136,292 @@ function renderHeroStats(catalog) {
     heroStatsEl.hidden = games.length === 0;
 }
 
+const HOME_SNAPSHOT_STORAGE_KEY = "napl_home_snapshot_v1";
+const HOME_RESTORE_PENDING_KEY = "napl_home_restore_pending_v1";
+const HOME_SNAPSHOT_TTL_MS = 6 * 60 * 60 * 1000;
+
+let isNavigatingAwayFromHome = false;
+let cancelActiveScrollRestore = null;
+
+function isBackForwardNavigation() {
+    try {
+        const navEntries = window.performance?.getEntriesByType?.("navigation");
+        return Boolean(navEntries && navEntries[0]?.type === "back_forward");
+    } catch {
+        return false;
+    }
+}
+
+function getNormalizedHomeKey(urlLike = window.location) {
+    try {
+        const url =
+            urlLike instanceof URL
+                ? new URL(urlLike.href)
+                : new URL(String(urlLike || "./"), window.location.href);
+        let path = url.pathname || "/";
+        if (path.endsWith("/index.html")) {
+            path = path.slice(0, -"index.html".length);
+        }
+        const params = new URLSearchParams(url.search);
+        const category = params.get("category") || "";
+        const view = params.get("view") || "";
+        if (
+            (category === "all-games" || view === "all-games") &&
+            !params.get("platform") &&
+            !params.get("genre") &&
+            !params.get("year") &&
+            !params.get("dev") &&
+            !params.get("q")
+        ) {
+            params.delete("category");
+            params.delete("view");
+        }
+        const search = params.toString();
+        return search ? `${path}?${search}` : path;
+    } catch {
+        return "/";
+    }
+}
+
+function readSavedHomeSnapshot() {
+    try {
+        const raw = window.sessionStorage?.getItem(HOME_SNAPSHOT_STORAGE_KEY);
+        if (!raw) return null;
+        const parsed = JSON.parse(raw);
+        if (!parsed || typeof parsed !== "object") return null;
+        if (
+            !Number.isFinite(parsed.savedAt) ||
+            Date.now() - parsed.savedAt > HOME_SNAPSHOT_TTL_MS
+        ) {
+            window.sessionStorage.removeItem(HOME_SNAPSHOT_STORAGE_KEY);
+            return null;
+        }
+        return parsed;
+    } catch {
+        return null;
+    }
+}
+
+function saveHomeSnapshot({ clickedSlug = "", cardViewportTop = null } = {}) {
+    if (state.activePage !== "home" || !state.homeInitializedOnce) return;
+    try {
+        const homeUrl = getNormalizedHomeKey(window.location);
+        const existing = readSavedHomeSnapshot();
+        const canReuseRecentClick =
+            !clickedSlug &&
+            existing &&
+            existing.homeUrl === homeUrl &&
+            Date.now() - Number(existing.savedAt || 0) < 2000 &&
+            existing.clickedSlug;
+
+        const snapshot = {
+            homeUrl,
+            scrollY: Math.max(0, Math.round(window.scrollY || 0)),
+            clickedSlug: clickedSlug
+                ? String(clickedSlug).trim()
+                : canReuseRecentClick
+                ? existing.clickedSlug
+                : "",
+            cardViewportTop: Number.isFinite(cardViewportTop)
+                ? Math.round(cardViewportTop)
+                : canReuseRecentClick && Number.isFinite(existing.cardViewportTop)
+                ? existing.cardViewportTop
+                : null,
+            visibleLimit: Math.max(
+                10,
+                Number(categoryController?.getVisibleLimit?.() || 10)
+            ),
+            selectedCategory: state.selectedCategory || "all-games",
+            selectedPlatform: state.selectedPlatform || "",
+            selectedGenre: state.selectedGenre || "",
+            selectedYear: state.selectedYear || "",
+            selectedDeveloper: state.selectedDeveloper || "",
+            query: String(categorySearchInput?.value || "").trim(),
+            selectedCategorySort: state.selectedCategorySort || "added",
+            categorySortDescending: Boolean(state.categorySortDescending),
+            selectedPopularPeriod: state.selectedPopularPeriod || "week",
+            filtersOpen: Boolean(categoryController?.isFiltersOpen?.()),
+            savedAt: Date.now(),
+        };
+        window.sessionStorage?.setItem(
+            HOME_SNAPSHOT_STORAGE_KEY,
+            JSON.stringify(snapshot)
+        );
+    } catch {
+        // Ignore sessionStorage errors
+    }
+}
+
+function markHomeRestorePending(targetUrl = "./") {
+    try {
+        window.sessionStorage?.setItem(
+            HOME_RESTORE_PENDING_KEY,
+            getNormalizedHomeKey(targetUrl)
+        );
+    } catch {
+        // Ignore sessionStorage errors
+    }
+}
+
+function clearPendingHomeRestore() {
+    try {
+        window.sessionStorage?.removeItem(HOME_RESTORE_PENDING_KEY);
+    } catch {
+        // Ignore sessionStorage errors
+    }
+}
+
+function consumeMatchingHomeSnapshot({ isInitialBoot = false } = {}) {
+    if (getAdPageRoute(window.location) !== "home") return null;
+    const currentKey = getNormalizedHomeKey(window.location);
+    let pendingKey = "";
+    try {
+        pendingKey = window.sessionStorage?.getItem(HOME_RESTORE_PENDING_KEY) || "";
+        if (pendingKey) {
+            window.sessionStorage.removeItem(HOME_RESTORE_PENDING_KEY);
+        }
+    } catch {
+        pendingKey = "";
+    }
+
+    const snapshot = readSavedHomeSnapshot();
+    if (!snapshot || snapshot.homeUrl !== currentKey) {
+        return null;
+    }
+
+    const hasPending = Boolean(pendingKey && pendingKey === currentKey);
+    const hasBackForward = Boolean(isInitialBoot && isBackForwardNavigation());
+    return hasPending || hasBackForward ? snapshot : null;
+}
+
+function findRenderedCardBySlug(slug) {
+    if (!gameList || !slug) return null;
+    const cards = gameList.querySelectorAll(".home-game[data-game-slug]");
+    for (const card of cards) {
+        if (card.dataset.gameSlug === slug) {
+            return card;
+        }
+    }
+    return null;
+}
+
+function restoreHomeScrollPosition(snapshot) {
+    if (!snapshot) return;
+    if (typeof cancelActiveScrollRestore === "function") {
+        cancelActiveScrollRestore();
+        cancelActiveScrollRestore = null;
+    }
+
+    const targetY = Math.max(0, Number(snapshot.scrollY || 0));
+    const clickedSlug = String(snapshot.clickedSlug || "").trim();
+    const cardViewportTop = Number.isFinite(snapshot.cardViewportTop)
+        ? Number(snapshot.cardViewportTop)
+        : null;
+
+    let cancelled = false;
+    let rafId = 0;
+    let settleTimerId = 0;
+    let resizeObserver = null;
+
+    const cleanup = () => {
+        if (cancelled) return;
+        cancelled = true;
+        if (rafId) {
+            window.cancelAnimationFrame(rafId);
+            rafId = 0;
+        }
+        if (settleTimerId) {
+            window.clearTimeout(settleTimerId);
+            settleTimerId = 0;
+        }
+        if (resizeObserver) {
+            resizeObserver.disconnect();
+            resizeObserver = null;
+        }
+        window.removeEventListener("wheel", cleanup);
+        window.removeEventListener("touchstart", cleanup);
+        window.removeEventListener("pointerdown", cleanup);
+        window.removeEventListener("keydown", onUserKeyDown);
+    };
+
+    const onUserKeyDown = (event) => {
+        if (
+            [
+                "ArrowUp",
+                "ArrowDown",
+                "PageUp",
+                "PageDown",
+                "Home",
+                "End",
+                "Space",
+                " ",
+            ].includes(event.key)
+        ) {
+            cleanup();
+        }
+    };
+
+    const applyAlignment = ({ allowCardAnchor = false } = {}) => {
+        if (cancelled || state.activePage !== "home") return;
+        if (!allowCardAnchor || !clickedSlug || cardViewportTop === null) {
+            window.scrollTo({ top: targetY, behavior: "auto" });
+            return;
+        }
+        const card = findRenderedCardBySlug(clickedSlug);
+        if (!card) {
+            window.scrollTo({ top: targetY, behavior: "auto" });
+            return;
+        }
+        const rect = card.getBoundingClientRect();
+        const diff = rect.top - cardViewportTop;
+        if (Math.abs(diff) > 12) {
+            const nextTop = Math.max(0, Math.round((window.scrollY || 0) + diff));
+            window.scrollTo({ top: nextTop, behavior: "auto" });
+        }
+    };
+
+    cancelActiveScrollRestore = cleanup;
+
+    window.addEventListener("wheel", cleanup, { passive: true });
+    window.addEventListener("touchstart", cleanup, { passive: true });
+    window.addEventListener("pointerdown", cleanup, { passive: true });
+    window.addEventListener("keydown", onUserKeyDown);
+
+    // Apply initial scroll right after DOM mount
+    window.scrollTo({ top: targetY, behavior: "auto" });
+    rafId = window.requestAnimationFrame(() => {
+        rafId = 0;
+        applyAlignment({ allowCardAnchor: true });
+    });
+
+    if (typeof window.ResizeObserver === "function" && homeViewEl) {
+        resizeObserver = new window.ResizeObserver(() => {
+            applyAlignment({ allowCardAnchor: true });
+        });
+        resizeObserver.observe(homeViewEl);
+    }
+
+    settleTimerId = window.setTimeout(cleanup, 750);
+}
+
+try {
+    if (getAdPageRoute(window.location) === "home") {
+        const currentKey = getNormalizedHomeKey(window.location);
+        const pendingKey =
+            window.sessionStorage?.getItem(HOME_RESTORE_PENDING_KEY) || "";
+        const snapshot = readSavedHomeSnapshot();
+        const willRestore =
+            snapshot &&
+            snapshot.homeUrl === currentKey &&
+            (pendingKey === currentKey || isBackForwardNavigation());
+        if (willRestore && "scrollRestoration" in window.history) {
+            window.history.scrollRestoration = "manual";
+        }
+    }
+} catch {
+    // Ignore history/sessionStorage errors
+}
+
 function updateHistoryUrl(relativeUrl, { push = false } = {}) {
     try {
         if (push) {
@@ -199,7 +487,7 @@ let gameViewControllerPromise = null;
 function getGameViewController() {
     if (gameViewController) return Promise.resolve(gameViewController);
     if (!gameViewControllerPromise) {
-        gameViewControllerPromise = import("./ui/game-view.js?v=10")
+        gameViewControllerPromise = import("./ui/game-view.js?v=16")
             .then(({ createGameViewController }) => {
                 gameViewController = createGameViewController();
                 return gameViewController;
@@ -294,6 +582,7 @@ const categoryController = createCategoryController(state, {
         syncSpotlightVisibility();
     },
     onClearFilters: () => {
+        clearPendingHomeRestore();
         if (state.selectedCategory === "dual-screen") {
             openCategory("dual-screen");
             updateHistoryUrl("./?category=dual-screen");
@@ -359,7 +648,10 @@ function goHome() {
     openCategory("all-games", "added");
 }
 
-function showHomeRoute(params = new URLSearchParams(), { restoreScroll = false } = {}) {
+function showHomeRoute(
+    params = new URLSearchParams(),
+    { restoreScroll = false, restoreSnapshot = null } = {}
+) {
     document.title = DEFAULT_TITLE;
     const platform = params.get("platform") || "";
     const category = params.get("category") || "";
@@ -381,6 +673,72 @@ function showHomeRoute(params = new URLSearchParams(), { restoreScroll = false }
 
     const applyHomeDom = () => {
         setActiveSection("home");
+
+        if (restoreSnapshot) {
+            searchController.resetSearchBar();
+            state.currentView = "category";
+            state.selectedCategory =
+                restoreSnapshot.selectedCategory || "all-games";
+            state.selectedPlatform = restoreSnapshot.selectedPlatform || "";
+            state.selectedGenre = restoreSnapshot.selectedGenre || "";
+            state.selectedYear = restoreSnapshot.selectedYear || "";
+            state.selectedDeveloper = restoreSnapshot.selectedDeveloper || "";
+            state.selectedCategorySort =
+                restoreSnapshot.selectedCategorySort || "added";
+            state.categorySortDescending = Boolean(
+                restoreSnapshot.categorySortDescending
+            );
+            state.selectedPopularPeriod =
+                restoreSnapshot.selectedPopularPeriod || "week";
+
+            const shouldOpenFilters = Boolean(
+                restoreSnapshot.filtersOpen ||
+                    state.selectedPlatform ||
+                    state.selectedGenre ||
+                    state.selectedYear ||
+                    state.selectedDeveloper
+            );
+            if (shouldOpenFilters) {
+                categoryController.setFiltersOpen(
+                    Boolean(restoreSnapshot.filtersOpen)
+                );
+            }
+            categoryController.resetCategoryControls(
+                state.selectedCategorySort,
+                restoreSnapshot.query || "",
+                state.categorySortDescending
+            );
+            categoryController.showCategoryView();
+            if (gameList) gameList.hidden = false;
+
+            const renderPromise = categoryController.displayFilteredGames({
+                minVisibleLimit: restoreSnapshot.visibleLimit,
+                skipAnimation: true,
+            });
+            navController.setActiveCategory?.(state.selectedCategory, {
+                platform: state.selectedPlatform,
+                page: "home",
+            });
+            state.homeInitializedOnce = true;
+            syncSpotlightVisibility();
+
+            if (
+                window.location.pathname.endsWith("/index.html") ||
+                (hasDefaultAllGamesOnly &&
+                    (category === "all-games" || view === "all-games"))
+            ) {
+                updateHistoryUrl(
+                    "./" +
+                        (hasDefaultAllGamesOnly ? "" : window.location.search) +
+                        window.location.hash
+                );
+            }
+
+            Promise.resolve(renderPromise).then(() => {
+                restoreHomeScrollPosition(restoreSnapshot);
+            });
+            return;
+        }
 
         if (hasDefaultAllGamesOnly) {
             const hasCategorySearch = Boolean(
@@ -482,7 +840,10 @@ function showHomeRoute(params = new URLSearchParams(), { restoreScroll = false }
     };
 
     const shouldAnimate =
-        state.hasHydratedRoute && state.activePage !== "home" && !restoreScroll;
+        state.hasHydratedRoute &&
+        state.activePage !== "home" &&
+        !restoreScroll &&
+        !restoreSnapshot;
     state.hasHydratedRoute = true;
     runWithViewTransition(applyHomeDom, { animate: shouldAnimate });
     requestAnimationFrame(loadAdSense);
@@ -554,7 +915,10 @@ function showCompatRoute(params = new URLSearchParams()) {
     );
 }
 
-function applyRouteFromLocation({ restoreHomeScroll = false } = {}) {
+function applyRouteFromLocation({
+    restoreHomeScroll = false,
+    isInitialBoot = false,
+} = {}) {
     const params = new URLSearchParams(window.location.search);
     const requestedGame = params.get("game");
     const requestedPage = params.get("page");
@@ -572,7 +936,11 @@ function applyRouteFromLocation({ restoreHomeScroll = false } = {}) {
         return;
     }
 
-    showHomeRoute(params, { restoreScroll: restoreHomeScroll });
+    const restoreSnapshot = consumeMatchingHomeSnapshot({ isInitialBoot });
+    showHomeRoute(params, {
+        restoreScroll: restoreHomeScroll,
+        restoreSnapshot,
+    });
 }
 
 function getAdPageRoute(url) {
@@ -605,6 +973,7 @@ function navigateToRelativeUrl(relativeUrl, { push = true, restoreHomeScroll = f
         // compatibility (or between different games) so Google AdSense Auto Ads
         // evaluates the new page URL and renders fresh ads for each view.
         if (currentRoute !== targetRoute) {
+            isNavigatingAwayFromHome = currentRoute === "home";
             window.location.assign(target.href);
             return;
         }
@@ -613,6 +982,20 @@ function navigateToRelativeUrl(relativeUrl, { push = true, restoreHomeScroll = f
     }
 
     applyRouteFromLocation({ restoreHomeScroll });
+}
+
+function hasSameOriginCompatibilityReferrer() {
+    try {
+        if (!document.referrer) return false;
+        const ref = new URL(document.referrer);
+        if (ref.origin !== window.location.origin) return false;
+        return (
+            ref.searchParams.get("page") === "compatibility" ||
+            Boolean(ref.searchParams.get("device") || ref.searchParams.get("soc"))
+        );
+    } catch {
+        return false;
+    }
 }
 
 function handleSubpageBack() {
@@ -630,6 +1013,7 @@ function handleSubpageBack() {
             if (target.origin === window.location.origin && isHomeReturn) {
                 const normalizedReturn =
                     "./" + target.search + target.hash;
+                markHomeRestorePending(normalizedReturn);
                 navigateToRelativeUrl(normalizedReturn, {
                     push: true,
                     restoreHomeScroll: state.homeInitializedOnce,
@@ -637,11 +1021,32 @@ function handleSubpageBack() {
                 return;
             }
         } catch {
-            // Fall through to clean home navigation
+            // Fall through to saved snapshot or clean home navigation
         }
     }
 
-    navigateToRelativeUrl("./", {
+    if (
+        state.activePage === "game" &&
+        hasSameOriginCompatibilityReferrer() &&
+        window.history.length > 1
+    ) {
+        window.history.back();
+        return;
+    }
+
+    let fallbackHomeUrl = "./";
+    const snapshot = readSavedHomeSnapshot();
+    if (snapshot?.homeUrl) {
+        try {
+            const parsed = new URL(snapshot.homeUrl, window.location.href);
+            fallbackHomeUrl = "./" + parsed.search;
+        } catch {
+            fallbackHomeUrl = "./";
+        }
+    }
+
+    markHomeRestorePending(fallbackHomeUrl);
+    navigateToRelativeUrl(fallbackHomeUrl, {
         push: true,
         restoreHomeScroll: state.homeInitializedOnce,
     });
@@ -652,6 +1057,7 @@ compatBackButton?.addEventListener("click", handleSubpageBack);
 
 const navController = initNavigation({
     onGoHome: () => {
+        clearPendingHomeRestore();
         if (state.activePage !== "home") {
             navigateToRelativeUrl("./", { push: true });
             return;
@@ -660,6 +1066,7 @@ const navController = initNavigation({
         updateHistoryUrl("./");
     },
     onSelectAllGames: () => {
+        clearPendingHomeRestore();
         if (state.activePage !== "home") {
             navigateToRelativeUrl("./", { push: true });
             return;
@@ -668,6 +1075,7 @@ const navController = initNavigation({
         updateHistoryUrl("./");
     },
     onSelectCategory: (category) => {
+        clearPendingHomeRestore();
         const nextUrl =
             category === "all-games"
                 ? "./"
@@ -683,6 +1091,7 @@ const navController = initNavigation({
         updateHistoryUrl(nextUrl);
     },
     onSelectPlatform: (platform) => {
+        clearPendingHomeRestore();
         const nextUrl = `./?platform=${encodeURIComponent(platform)}`;
         if (state.activePage !== "home") {
             navigateToRelativeUrl(nextUrl, { push: true });
@@ -692,6 +1101,9 @@ const navController = initNavigation({
         updateHistoryUrl(nextUrl);
     },
     onOpenCompatibility: () => {
+        if (state.activePage === "home") {
+            saveHomeSnapshot();
+        }
         navigateToRelativeUrl("./?page=compatibility", { push: true });
     },
     onBeforeOpenMenu: () => {
@@ -750,6 +1162,25 @@ document.addEventListener("click", (event) => {
     event.preventDefault();
     searchController.closeSearch(false);
     notificationsController.close(false);
+
+    if (
+        link.classList.contains("favorites-view-banner-back") ||
+        link.classList.contains("no-results-action")
+    ) {
+        clearPendingHomeRestore();
+    } else if (
+        state.activePage === "home" &&
+        getAdPageRoute(targetUrl) !== "home"
+    ) {
+        const cardEl = link.closest(".home-game[data-game-slug]");
+        saveHomeSnapshot({
+            clickedSlug: cardEl?.dataset?.gameSlug || "",
+            cardViewportTop: cardEl
+                ? cardEl.getBoundingClientRect().top
+                : null,
+        });
+    }
+
     navigateToRelativeUrl("./" + targetUrl.search + targetUrl.hash, {
         push: true,
     });
@@ -757,6 +1188,9 @@ document.addEventListener("click", (event) => {
 
 window.addEventListener("popstate", () => {
     if (getAdPageRoute(window.location) !== initialAdPageRoute) {
+        if (getAdPageRoute(window.location) === "home") {
+            markHomeRestorePending(window.location.href);
+        }
         window.location.reload();
         return;
     }
@@ -770,6 +1204,34 @@ window.addEventListener("popstate", () => {
     applyRouteFromLocation({
         restoreHomeScroll: isReturningHome && state.homeInitializedOnce,
     });
+});
+
+let scrollSnapshotTimer = 0;
+window.addEventListener(
+    "scroll",
+    () => {
+        if (
+            isNavigatingAwayFromHome ||
+            state.activePage !== "home" ||
+            !state.homeInitializedOnce
+        ) {
+            return;
+        }
+        if (scrollSnapshotTimer) window.clearTimeout(scrollSnapshotTimer);
+        scrollSnapshotTimer = window.setTimeout(() => {
+            scrollSnapshotTimer = 0;
+            if (!isNavigatingAwayFromHome) {
+                saveHomeSnapshot();
+            }
+        }, 250);
+    },
+    { passive: true }
+);
+
+window.addEventListener("pagehide", () => {
+    if (state.activePage === "home" && state.homeInitializedOnce) {
+        saveHomeSnapshot();
+    }
 });
 
 async function initHomePage() {
@@ -800,9 +1262,13 @@ async function initHomePage() {
             compatViewController?.syncCatalog(catalog);
 
             if (!isBackgroundUpdate) {
-                applyRouteFromLocation();
+                applyRouteFromLocation({ isInitialBoot: true });
             } else if (state.activePage === "home" && state.homeInitializedOnce) {
-                categoryController.displayFilteredGames();
+                const previousLimit = categoryController.getVisibleLimit();
+                categoryController.displayFilteredGames({
+                    minVisibleLimit: previousLimit,
+                    skipAnimation: true,
+                });
             }
 
             spotlightController.setGames(state.games);
@@ -958,8 +1424,20 @@ function initFeatureBanners() {
     syncHomeBannersContainer();
 
     window.addEventListener("pageshow", (event) => {
+        isNavigatingAwayFromHome = false;
         if (event.persisted) {
-            window.location.reload();
+            if (getAdPageRoute(window.location) !== "home") {
+                window.location.reload();
+                return;
+            }
+            clearHeroViewTransitions();
+            syncThemeFromStorage();
+            syncAllFeatureBannersFromStorage();
+            syncFavoritesFromStorage();
+            syncFavoriteNotificationsFromStorage();
+            categoryController.syncLayoutFromStorage();
+            syncGameCardUpdateBadges();
+            notificationsController.refresh();
             return;
         }
         clearHeroViewTransitions();
@@ -967,6 +1445,7 @@ function initFeatureBanners() {
     });
 
     homeRateCta?.addEventListener("click", () => {
+        clearPendingHomeRestore();
         if (state.selectedCategory === "multi-game-apps") {
             openCategory("all-games", "added");
             updateHistoryUrl("./");

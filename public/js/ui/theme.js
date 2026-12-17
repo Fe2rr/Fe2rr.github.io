@@ -1,10 +1,21 @@
 /*
- * NAPL — CLEAN LIGHT / DARK THEME SELECTOR
+ * NAPL — CLEAN DARK / AMOLED / LIGHT THEME SELECTOR
  */
 
 const STORAGE_KEY = "napl_theme_v1";
 
+const THEME_COLOR_BY_MODE = Object.freeze({
+    dark: "#11221b",
+    amoled: "#000000",
+    light: "#ffffff",
+});
+
 let fallbackTransitionTimer = 0;
+
+function normalizeTheme(value) {
+    if (value === "light" || value === "amoled") return value;
+    return "dark";
+}
 
 function prefersReducedMotion() {
     try {
@@ -27,7 +38,9 @@ function triggerToggleFeedback(button) {
 function readSavedTheme() {
     try {
         const saved = localStorage.getItem(STORAGE_KEY);
-        if (saved === "light" || saved === "dark") return saved;
+        if (saved === "light" || saved === "amoled" || saved === "dark") {
+            return saved;
+        }
     } catch {
         // Ignore storage access issues
     }
@@ -35,16 +48,16 @@ function readSavedTheme() {
 }
 
 function setTheme(theme, buttons, animateButton = null) {
-    const mode = theme === "light" ? "light" : "dark";
+    const mode = normalizeTheme(theme);
     document.documentElement.setAttribute("data-theme", mode);
 
     const meta = document.querySelector('meta[name="theme-color"]');
     if (meta) {
-        meta.setAttribute("content", mode === "light" ? "#ffffff" : "#11221b");
+        meta.setAttribute("content", THEME_COLOR_BY_MODE[mode] || THEME_COLOR_BY_MODE.dark);
     }
 
     for (const button of buttons) {
-        const choice = button.dataset.themeChoice === "light" ? "light" : "dark";
+        const choice = normalizeTheme(button.dataset.themeChoice);
         const isActive = choice === mode;
         button.classList.toggle("is-active", isActive);
         button.setAttribute("aria-pressed", String(isActive));
@@ -129,6 +142,14 @@ function applyThemeWithTransition(next, buttons, triggerButton) {
     }, 340);
 }
 
+export function syncThemeFromStorage() {
+    const container = document.getElementById("theme-toggle");
+    const buttons = container
+        ? Array.from(container.querySelectorAll(".side-menu-theme-btn[data-theme-choice]"))
+        : [];
+    setTheme(readSavedTheme(), buttons, null);
+}
+
 export function initThemeToggle() {
     const container = document.getElementById("theme-toggle");
     const buttons = container
@@ -141,11 +162,10 @@ export function initThemeToggle() {
 
     for (const button of buttons) {
         button.addEventListener("click", () => {
-            const next = button.dataset.themeChoice === "light" ? "light" : "dark";
-            const current =
-                document.documentElement.getAttribute("data-theme") === "light"
-                    ? "light"
-                    : "dark";
+            const next = normalizeTheme(button.dataset.themeChoice);
+            const current = normalizeTheme(
+                document.documentElement.getAttribute("data-theme")
+            );
             if (next === current) return;
 
             try {

@@ -29,7 +29,7 @@ import {
 import {
     createHomeGameCard,
     getRepresentativePort,
-} from "./game-card.js?v=2";
+} from "./game-card.js?v=8";
 import { createPlatformIcon } from "./platform-icons.js";
 import {
     isDualScreen,
@@ -1078,13 +1078,17 @@ export function createCategoryController(state, options = {}) {
         syncFilterControls();
     }
 
-    function resetCategoryControls(defaultSort = "added", initialQuery = "") {
+    function resetCategoryControls(
+        defaultSort = "added",
+        initialQuery = "",
+        descending = false
+    ) {
         if (categorySearchInput) {
             categorySearchInput.value = String(initialQuery || "");
         }
         activePickerKey = "";
         state.selectedCategorySort = defaultSort;
-        state.categorySortDescending = false;
+        state.categorySortDescending = Boolean(descending);
         updateCategorySortDirection();
         syncFilterControls();
     }
@@ -1203,6 +1207,9 @@ export function createCategoryController(state, options = {}) {
     }
 
     function buildGameCardElement(game, returnUrl, loading = "lazy") {
+        const hasScopedPortFilter = Boolean(
+            state.selectedDeveloper || state.selectedPlatform
+        );
         const port = state.selectedDeveloper
             ? getMatchingDeveloperPort(
                   game,
@@ -1213,7 +1220,12 @@ export function createCategoryController(state, options = {}) {
             ? getMatchingPlatformPort(game, state.selectedPlatform) ||
               getRepresentativePort(game)
             : getRepresentativePort(game);
-        return createHomeGameCard(game, port, { returnUrl, loading });
+        return createHomeGameCard(game, port, {
+            returnUrl,
+            loading,
+            sortMode: state.selectedCategorySort,
+            hasScopedPortFilter,
+        });
     }
 
     const APP_CARD_REDUCED_MOTION =
@@ -1380,8 +1392,14 @@ export function createCategoryController(state, options = {}) {
             });
         };
 
-        const appCoverUrl = String(app.coverUrl || "").trim();
-        if (isRenderableCoverUrl(appCoverUrl)) {
+        const rawCoverUrl = String(app.coverUrl || "").trim();
+        const isShadowHubApp = /shadow\s*hub/i.test(String(app.name || ""));
+        const appCoverUrl = isRenderableCoverUrl(rawCoverUrl)
+            ? rawCoverUrl
+            : isShadowHubApp
+              ? new URL("../../assets/aistudio/WZ_0abda060.png", import.meta.url).href
+              : "";
+        if (appCoverUrl) {
             visual.classList.add("is-icon");
             const iconImg = document.createElement("img");
             iconImg.className = "multi-game-app-icon";
@@ -1395,15 +1413,27 @@ export function createCategoryController(state, options = {}) {
             iconImg.addEventListener("load", markIconLoaded, { once: true });
             visual.appendChild(iconImg);
 
-            loadOptimizedCoverImage(
-                iconImg,
-                appCoverUrl,
-                () => {
-                    iconImg.remove();
-                    renderCoversMosaic();
-                },
-                180
-            );
+            if (isRenderableCoverUrl(rawCoverUrl)) {
+                loadOptimizedCoverImage(
+                    iconImg,
+                    appCoverUrl,
+                    () => {
+                        iconImg.remove();
+                        renderCoversMosaic();
+                    },
+                    180
+                );
+            } else {
+                iconImg.addEventListener(
+                    "error",
+                    () => {
+                        iconImg.remove();
+                        renderCoversMosaic();
+                    },
+                    { once: true }
+                );
+                iconImg.src = appCoverUrl;
+            }
             attachCompleteCheck(iconImg, markIconLoaded);
         } else {
             renderCoversMosaic();
@@ -1584,7 +1614,7 @@ export function createCategoryController(state, options = {}) {
         }
     }
 
-    function appendNextBatch() {
+    function appendNextBatch({ skipAnimation = false } = {}) {
         if (!gameList) return;
         const targetCount = Math.min(visibleLimit, currentList.length);
         if (targetCount <= renderedCount) {
@@ -1604,14 +1634,16 @@ export function createCategoryController(state, options = {}) {
                 currentMode === "apps"
                     ? buildMultiGameAppElement(item)
                     : buildGameCardElement(item, returnUrl, loadingMode);
-            const batchIndex = Math.min(i - renderedCount, 10);
-            card.style.setProperty("--enter-index", String(batchIndex));
-            card.classList.add("is-entering");
-            card.addEventListener(
-                "animationend",
-                () => card.classList.remove("is-entering"),
-                { once: true }
-            );
+            if (!skipAnimation) {
+                const batchIndex = Math.min(i - renderedCount, 10);
+                card.style.setProperty("--enter-index", String(batchIndex));
+                card.classList.add("is-entering");
+                card.addEventListener(
+                    "animationend",
+                    () => card.classList.remove("is-entering"),
+                    { once: true }
+                );
+            }
             newCards.push(card);
             if (currentMode === "games") {
                 renderedCards.push(card);
@@ -1661,7 +1693,7 @@ export function createCategoryController(state, options = {}) {
         updatePaginationUI();
     }
 
-    function displayGames(list) {
+    function displayGames(list, { skipAnimation = false } = {}) {
         if (!gameList || !statusElement) return;
         gameList.hidden = false;
         gameList.classList.remove("is-masonry-grid");
@@ -1712,10 +1744,10 @@ export function createCategoryController(state, options = {}) {
             return;
         }
 
-        appendNextBatch();
+        appendNextBatch({ skipAnimation });
     }
 
-    function displayMultiGameApps(list) {
+    function displayMultiGameApps(list, { skipAnimation = false } = {}) {
         if (!gameList || !statusElement) return;
         gameList.hidden = false;
         gameList.classList.remove("is-masonry-grid");
@@ -1737,7 +1769,7 @@ export function createCategoryController(state, options = {}) {
             return;
         }
 
-        appendNextBatch();
+        appendNextBatch({ skipAnimation });
     }
 
     function normalizePlatformForFilter(value) {
@@ -1748,12 +1780,17 @@ export function createCategoryController(state, options = {}) {
         return normalizeText(normalizeYearValue(value));
     }
 
-    function displayFilteredGames() {
-        visibleLimit =
+    function displayFilteredGames(options = {}) {
+        const minVisibleLimit = Number.isFinite(options?.minVisibleLimit)
+            ? Math.max(0, Math.floor(options.minVisibleLimit))
+            : 0;
+        const skipAnimation = Boolean(options?.skipAnimation);
+        const defaultPageSize =
             homeLayout === "grid" &&
             state.selectedCategory !== "multi-game-apps"
                 ? GRID_PAGE_SIZE
                 : LIST_PAGE_SIZE;
+        visibleLimit = Math.max(defaultPageSize, minVisibleLimit);
         syncFilterControls();
         onViewStateChange?.();
         const rawQuery = String(categorySearchInput?.value || "").trim();
@@ -1772,7 +1809,8 @@ export function createCategoryController(state, options = {}) {
                 const apps = getMultiGameApps(state.games);
                 if (query) {
                     displayMultiGameApps(
-                        filterAndSortByQuery(apps, (a) => a.name, query, queryNormalizer)
+                        filterAndSortByQuery(apps, (a) => a.name, query, queryNormalizer),
+                        { skipAnimation }
                     );
                 } else {
                     displayMultiGameApps(
@@ -1782,18 +1820,18 @@ export function createCategoryController(state, options = {}) {
                                 ? "updated"
                                 : state.selectedCategorySort,
                             state.categorySortDescending
-                        )
+                        ),
+                        { skipAnimation }
                     );
                 }
             };
 
             if (!query && state.selectedCategorySort === "popular") {
-                ensureAllTimePopular().then(renderApps);
-                return;
+                return ensureAllTimePopular().then(renderApps);
             }
 
             renderApps();
-            return;
+            return Promise.resolve();
         }
 
         const activeCriteria = prepareFilterCriteria({
@@ -1829,13 +1867,15 @@ export function createCategoryController(state, options = {}) {
             : null;
 
         if (!query && state.selectedCategorySort === "popular") {
-            ensurePopularPeriod(state.selectedPopularPeriod).then(() => {
-                displayGames(sortGames(filtered));
+            return ensurePopularPeriod(state.selectedPopularPeriod).then(() => {
+                displayGames(sortGames(filtered), { skipAnimation });
             });
-            return;
         }
 
-        displayGames(query ? sortedByQuery : sortGames(filtered));
+        displayGames(query ? sortedByQuery : sortGames(filtered), {
+            skipAnimation,
+        });
+        return Promise.resolve();
     }
 
     function applyFilterSelection(key, value, shouldCloseTray = true) {
@@ -2081,5 +2121,10 @@ export function createCategoryController(state, options = {}) {
         displayFilteredGames,
         setFiltersOpen,
         setHomeLayout,
+        getVisibleLimit: () => visibleLimit,
+        isFiltersOpen: () =>
+            Boolean(categoryFiltersAccordion?.classList.contains("is-open")),
+        syncLayoutFromStorage: () =>
+            setHomeLayout(readStoredHomeLayout(), { persist: false }),
     };
 }

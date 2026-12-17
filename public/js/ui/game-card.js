@@ -9,12 +9,18 @@ import {
     isRenderableCoverUrl,
     normalizePlatformLabel,
     normalizeYearValue,
+    parseDateAdded,
+    parseLastUpdate,
 } from "../lib/helpers.js";
 import { createFavoriteButton } from "../lib/favorites.js";
 import { getUnreadNotificationForGame } from "../lib/favorite-notifications.js";
 import { createCardUpdateBadge } from "./notifications.js";
 import { createPlatformIcon } from "./platform-icons.js";
-import { collectGamePortSources, createSourceIcon } from "./source-icons.js?v=1";
+import {
+    collectGamePortSources,
+    createSourceIcon,
+    resolvePortSource,
+} from "./source-icons.js?v=7";
 
 const REDUCED_MOTION_QUERY =
     typeof window !== "undefined"
@@ -53,6 +59,41 @@ export function getPortDisplayName(port) {
     if (developer) return developer;
 
     return "Android port";
+}
+
+function getPortTimestamp(candidatePort, isAdded) {
+    if (!candidatePort) return NaN;
+    const parsed = isAdded
+        ? candidatePort._dateAdded !== undefined
+            ? candidatePort._dateAdded
+            : parseDateAdded(candidatePort.dateAdded)
+        : candidatePort._lastUpdate !== undefined
+          ? candidatePort._lastUpdate
+          : parseLastUpdate(candidatePort.lastUpdate);
+    return parsed ? parsed.getTime() : NaN;
+}
+
+function getActivityPortForSort(game, fallbackPort, sortMode) {
+    if (sortMode !== "added" && sortMode !== "updated") {
+        return fallbackPort || getRepresentativePort(game);
+    }
+
+    const isAdded = sortMode === "added";
+    const ports = Array.isArray(game?.ports) ? game.ports : [];
+    let bestPort = null;
+    let bestTime = -Infinity;
+
+    for (let i = 0; i < ports.length; i++) {
+        const candidate = ports[i];
+        if (!candidate || typeof candidate !== "object") continue;
+        const time = getPortTimestamp(candidate, isAdded);
+        if (!Number.isNaN(time) && time > bestTime) {
+            bestTime = time;
+            bestPort = candidate;
+        }
+    }
+
+    return bestPort || fallbackPort || getRepresentativePort(game);
 }
 
 export function getGamePlatformLabel(game, port) {
@@ -293,10 +334,70 @@ export function createHomeGameCard(game, port, options = {}) {
         content.appendChild(rank);
     }
 
+    const totalPorts = Array.isArray(game?.ports)
+        ? game.ports.length
+        : port
+          ? 1
+          : 0;
+    const portSources = collectGamePortSources(game, {
+        includeDuplicates: true,
+    });
+    const showPortsSummary = options.showPort !== false;
+
+    const headerRow = document.createElement("div");
+    headerRow.className = "home-game-header-row";
+
     const name = document.createElement("span");
     name.className = "home-game-name";
     name.textContent = game.name;
-    content.appendChild(name);
+    headerRow.appendChild(name);
+
+    if ((showPortsSummary && totalPorts > 0) || portSources.length > 0) {
+        const portRow = document.createElement("div");
+        portRow.className = "home-game-port-row";
+
+        if (showPortsSummary && totalPorts > 0) {
+            const portsCount = document.createElement("span");
+            portsCount.className = "home-game-ports-count";
+            portsCount.textContent = `Ports: ${totalPorts}`;
+            portRow.appendChild(portsCount);
+        }
+
+        if (portSources.length > 0) {
+            const sourcesEl = document.createElement("span");
+            sourcesEl.className = "home-game-sources";
+            const maxVisibleSources = 8;
+            const visibleSources = portSources.slice(0, maxVisibleSources);
+            const sourceNames = portSources.map((s) => s.label).join(", ");
+            sourcesEl.title =
+                portSources.length > 1
+                    ? `Sources: ${sourceNames}`
+                    : `Source: ${sourceNames}`;
+            sourcesEl.setAttribute("aria-label", `Sources: ${sourceNames}`);
+
+            for (const source of visibleSources) {
+                const sourceItem = document.createElement("span");
+                sourceItem.className = "home-game-source-item";
+                sourceItem.dataset.source = source.key;
+                sourceItem.title = source.label;
+                sourceItem.appendChild(createSourceIcon(source.key, 14));
+                sourcesEl.appendChild(sourceItem);
+            }
+
+            if (portSources.length > maxVisibleSources) {
+                const extra = document.createElement("span");
+                extra.className = "home-game-source-extra";
+                extra.textContent = `+${portSources.length - maxVisibleSources}`;
+                sourcesEl.appendChild(extra);
+            }
+
+            portRow.appendChild(sourcesEl);
+        }
+
+        headerRow.appendChild(portRow);
+    }
+
+    content.appendChild(headerRow);
 
     const platformLabel = getGamePlatformLabel(game, port);
     const primaryPlatform = normalizePlatformLabel(
@@ -373,52 +474,49 @@ export function createHomeGameCard(game, port, options = {}) {
         content.appendChild(genreEl);
     }
 
-    const portSources = collectGamePortSources(game);
-    const showPortName = options.showPort !== false;
+    const sortMode = String(options.sortMode || "").trim();
+    if (showPortsSummary && (sortMode === "added" || sortMode === "updated")) {
+        const isAddedMode = sortMode === "added";
+        const activityPort =
+            options.hasScopedPortFilter && port
+                ? port
+                : getActivityPortForSort(game, port, sortMode);
 
-    if (showPortName || portSources.length > 0) {
-        const portRow = document.createElement("div");
-        portRow.className = "home-game-port-row";
+        if (activityPort) {
+            const activityRow = document.createElement("div");
+            activityRow.className = `home-game-activity-row ${
+                isAddedMode ? "is-added" : "is-updated"
+            }`;
 
-        if (showPortName) {
-            const portName = document.createElement("span");
-            portName.className = "home-game-port";
-            portName.textContent = getPortDisplayName(port);
-            portRow.appendChild(portName);
-        }
+            const activityPrefix = document.createElement("span");
+            activityPrefix.className = "home-game-activity-label";
+            activityPrefix.textContent = isAddedMode ? "New port:" : "Updated:";
+            activityRow.appendChild(activityPrefix);
 
-        if (portSources.length > 0) {
-            const sourcesEl = document.createElement("span");
-            sourcesEl.className = "home-game-sources";
-            const maxVisibleSources = 5;
-            const visibleSources = portSources.slice(0, maxVisibleSources);
-            const sourceNames = portSources.map((s) => s.label).join(", ");
-            sourcesEl.title =
-                portSources.length > 1
-                    ? `Sources: ${sourceNames}`
-                    : `Source: ${sourceNames}`;
-            sourcesEl.setAttribute("aria-label", `Sources: ${sourceNames}`);
-
-            for (const source of visibleSources) {
-                const sourceItem = document.createElement("span");
-                sourceItem.className = "home-game-source-item";
-                sourceItem.dataset.source = source.key;
-                sourceItem.title = source.label;
-                sourceItem.appendChild(createSourceIcon(source.key, 14));
-                sourcesEl.appendChild(sourceItem);
+            const activitySource = resolvePortSource(activityPort, {
+                ignoreLabelWhenMirror: Boolean(
+                    activityPort.down && activityPort.mirrorUrl
+                ),
+            });
+            if (activitySource) {
+                const activitySourceEl = document.createElement("span");
+                activitySourceEl.className =
+                    "home-game-source-item home-game-activity-source";
+                activitySourceEl.dataset.source = activitySource.key;
+                activitySourceEl.title = activitySource.label;
+                activitySourceEl.appendChild(
+                    createSourceIcon(activitySource.key, 13)
+                );
+                activityRow.appendChild(activitySourceEl);
             }
 
-            if (portSources.length > maxVisibleSources) {
-                const extra = document.createElement("span");
-                extra.className = "home-game-source-extra";
-                extra.textContent = `+${portSources.length - maxVisibleSources}`;
-                sourcesEl.appendChild(extra);
-            }
+            const activityPortName = document.createElement("span");
+            activityPortName.className = "home-game-activity-port";
+            activityPortName.textContent = getPortDisplayName(activityPort);
+            activityRow.appendChild(activityPortName);
 
-            portRow.appendChild(sourcesEl);
+            content.appendChild(activityRow);
         }
-
-        content.appendChild(portRow);
     }
 
     link.append(coverContainer, content);

@@ -663,3 +663,10 @@ export function subscribeFavoriteNotifications(listener) {
         listeners.delete(listener);
     };
 }
+
+export function syncFavoriteNotificationsFromStorage() {
+    snapshots = readStoredSnapshots();
+    notifications = readStoredNotifications();
+    browserAlertsPref = readBrowserAlertsPreference();
+    notifyListeners();
+}

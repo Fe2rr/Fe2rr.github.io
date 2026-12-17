@@ -20,7 +20,7 @@ import {
 import { loadOptimizedCoverImage } from "../lib/cover-fallback.js";
 import { createFavoriteButton } from "../lib/favorites.js";
 import { createPlatformIcon } from "./platform-icons.js";
-import { createSourceIcon, resolvePortSource } from "./source-icons.js?v=1";
+import { createSourceIcon, resolvePortSource } from "./source-icons.js?v=7";
 import {
     isMultiGameApp,
     isNonUniqueProjectName,

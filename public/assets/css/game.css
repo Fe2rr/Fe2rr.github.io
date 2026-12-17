@@ -103,6 +103,22 @@ html[data-theme="light"] .game-hero-backdrop-layer::before {
     );
 }
 
+html[data-theme="amoled"] .game-hero-backdrop-layer::after {
+  background:
+    radial-gradient(ellipse 68% 92% at 14% 16%, rgba(110, 231, 160, 0.13), transparent 62%),
+    linear-gradient(
+      108deg,
+      rgba(0, 0, 0, 0.92) 0%,
+      rgba(0, 0, 0, 0.82) 48%,
+      rgba(0, 0, 0, 0.66) 100%
+    ),
+    linear-gradient(
+      180deg,
+      rgba(0, 0, 0, 0.1) 0%,
+      rgba(0, 0, 0, 0.42) 100%
+    );
+}
+
 html[data-theme="light"] .game-hero-backdrop-layer::after {
   background:
     radial-gradient(ellipse 68% 92% at 14% 16%, rgba(15, 92, 82, 0.07), transparent 62%),
@@ -303,6 +319,10 @@ html[data-theme="light"] .game-summary-cover {
     transform var(--duration-fast) var(--ease-out);
 }
 
+html[data-theme="amoled"] .favorite-heart-button--detail {
+  background: rgba(0, 0, 0, 0.7);
+}
+
 html[data-theme="light"] .favorite-heart-button--detail {
   background: rgba(255, 255, 255, 0.84);
   color: var(--text-secondary);
@@ -371,6 +391,10 @@ html[data-theme="light"] .favorite-heart-button--detail.is-favorited {
     border-color var(--duration-fast) var(--ease-out),
     color var(--duration-fast) var(--ease-out),
     transform var(--duration-fast) var(--ease-out);
+}
+
+html[data-theme="amoled"] .game-share-button {
+  background: rgba(0, 0, 0, 0.7);
 }
 
 html[data-theme="light"] .game-share-button {
@@ -1325,6 +1349,10 @@ html[data-theme="light"] .port-down-original-link:hover {
   height: 16px;
   flex-shrink: 0;
   opacity: 0.96;
+}
+
+.port-link .port-source-icon:not([data-source="github"]):not([data-source="archive"]) {
+  filter: drop-shadow(0 1px 1.5px rgba(0, 0, 0, 0.35));
 }
 
 .port-link-label {

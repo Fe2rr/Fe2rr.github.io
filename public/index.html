@@ -66,10 +66,24 @@
             var root = document.documentElement;
             try {
                 var saved = localStorage.getItem("napl_theme_v1");
-                root.setAttribute(
-                    "data-theme",
-                    saved === "light" ? "light" : "dark"
-                );
+                var initialTheme =
+                    saved === "light"
+                        ? "light"
+                        : saved === "amoled"
+                        ? "amoled"
+                        : "dark";
+                root.setAttribute("data-theme", initialTheme);
+                var themeMeta = document.querySelector('meta[name="theme-color"]');
+                if (themeMeta) {
+                    themeMeta.setAttribute(
+                        "content",
+                        initialTheme === "light"
+                            ? "#ffffff"
+                            : initialTheme === "amoled"
+                            ? "#000000"
+                            : "#11221b"
+                    );
+                }
             } catch (e) {
                 root.setAttribute("data-theme", "dark");
             }
@@ -142,19 +156,19 @@
         })();
     </script>
 
-    <link rel="modulepreload" href="js/home.js?v=40">
+    <link rel="modulepreload" href="js/home.js?v=47">
     <link rel="modulepreload" href="js/lib/helpers.js">
     <link rel="modulepreload" href="js/lib/catalog-schema.js">
     <link rel="modulepreload" href="js/lib/data.js">
     <link rel="modulepreload" href="js/lib/cover-fallback.js">
-    <link rel="modulepreload" href="js/ui/categories.js?v=8">
-    <link rel="modulepreload" href="js/ui/game-card.js?v=2">
+    <link rel="modulepreload" href="js/ui/categories.js?v=15">
+    <link rel="modulepreload" href="js/ui/game-card.js?v=8">
 
-    <link rel="stylesheet" href="assets/css/main.css?v=24">
-    <link rel="stylesheet" href="assets/css/components.css?v=41">
+    <link rel="stylesheet" href="assets/css/main.css?v=25">
+    <link rel="stylesheet" href="assets/css/components.css?v=47">
     <link rel="stylesheet" href="assets/css/loading.css?v=7">
-    <link rel="stylesheet" href="assets/css/home.css?v=47">
-    <link rel="stylesheet" href="assets/css/game.css?v=53">
+    <link rel="stylesheet" href="assets/css/home.css?v=48">
+    <link rel="stylesheet" href="assets/css/game.css?v=57">
     <link rel="stylesheet" href="assets/css/compatibility.css?v=11">
     <link rel="stylesheet" href="assets/css/skeleton.css?v=21">
     <!-- Google Tag Manager (deferred to avoid competing with initial paint) -->
@@ -297,6 +311,19 @@
                     <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>
                 </svg>
                 <span>Dark</span>
+            </button>
+            <button
+                type="button"
+                class="side-menu-theme-btn"
+                data-theme-choice="amoled"
+                aria-label="AMOLED theme"
+                aria-pressed="false"
+            >
+                <svg class="theme-toggle-icon" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <circle cx="12" cy="12" r="9"/>
+                    <path d="M12 3a9 9 0 0 0 0 18Z" fill="currentColor" stroke="none"/>
+                </svg>
+                <span>AMOLED</span>
             </button>
             <button
                 type="button"
@@ -1299,7 +1326,7 @@
     </svg>
 </button>
 
-<script type="module" src="js/home.js?v=40"></script>
+<script type="module" src="js/home.js?v=47"></script>
 
 
 </body>

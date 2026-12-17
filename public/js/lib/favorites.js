@@ -79,6 +79,12 @@ if (typeof window !== "undefined") {
     });
 }
 
+export function syncFavoritesFromStorage() {
+    favoriteOrder = readStoredFavorites();
+    favoriteSet = new Set(favoriteOrder);
+    notifyListeners("");
+}
+
 export function getFavoriteSlugs() {
     return [...favoriteOrder];
 }

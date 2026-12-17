@@ -60,6 +60,51 @@
   --shadow-popover: 0 18px 40px rgba(0, 0, 0, 0.48);
 }
 
+html[data-theme="amoled"] {
+  color-scheme: dark;
+
+  /* 60% Canvas — True Pure Black OLED */
+  --bg-canvas: #000000;
+  --bg-radial: rgba(110, 231, 160, 0.11);
+
+  /* 30% Structural Surfaces */
+  --surface-1: #040806;
+  --surface-2: #0a130f;
+  --surface-3: #11201a;
+  --surface-header: rgba(0, 0, 0, 0.88);
+
+  /* Hairlines — Main Theme Emerald Tints */
+  --border-subtle: rgba(110, 231, 160, 0.16);
+  --border-medium: rgba(110, 231, 160, 0.3);
+  --border-strong: rgba(110, 231, 160, 0.65);
+
+  /* Typography */
+  --text-strong: #ffffff;
+  --text-main: #edf6f1;
+  --text-secondary: #add0bd;
+  --text-muted: #7da691;
+
+  /* 10% Accent — Same Emerald Tone as Main Theme */
+  --accent: #6ee7a0;
+  --accent-hover: #98f5be;
+  --accent-surface: rgba(110, 231, 160, 0.16);
+  --cta-bg: #1e7a4e;
+  --cta-hover: #269460;
+
+  /* Semantic */
+  --gold: #f5c451;
+  --error-bg: rgba(153, 27, 27, 0.28);
+  --error-border: rgba(248, 113, 113, 0.45);
+  --error-text: #fecaca;
+
+  /* Elevation */
+  --shadow-card: 0 4px 16px rgba(0, 0, 0, 0.65);
+  --shadow-card-hover: 0 14px 32px rgba(0, 0, 0, 0.88);
+  --shadow-popover: 0 18px 40px rgba(0, 0, 0, 0.94);
+
+  background-color: #000000;
+}
+
 html[data-theme="light"] {
   color-scheme: light;
 
@@ -132,6 +177,12 @@ body {
   letter-spacing: 0.005em;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+}
+
+html[data-theme="amoled"] body {
+  background:
+    radial-gradient(ellipse 90% 400px at 50% -120px, rgba(110, 231, 160, 0.11), transparent 70%),
+    #000000;
 }
 
 html[data-theme="light"] {
@@ -615,6 +666,10 @@ html[data-theme="light"] .notification-item.is-unread {
   justify-content: center;
 }
 
+html[data-theme="amoled"] .notification-item-thumb {
+  background: #000000;
+}
+
 html[data-theme="light"] .notification-item-thumb {
   background: #ebf2f0;
 }
@@ -819,6 +874,10 @@ html[data-theme="light"] .notification-type-tag.is-port-update {
   transition: opacity var(--duration-med) var(--ease-out);
 }
 
+html[data-theme="amoled"] #menu-overlay {
+  background: rgba(0, 0, 0, 0.78);
+}
+
 html[data-theme="light"] #menu-overlay {
   background: rgba(11, 31, 28, 0.34);
 }
@@ -844,6 +903,12 @@ html[data-theme="light"] #menu-overlay {
   transition: transform var(--duration-med) var(--ease-out);
   display: flex;
   flex-direction: column;
+}
+
+html[data-theme="amoled"] #side-menu {
+  background:
+    radial-gradient(ellipse 130% 210px at 0% 0%, rgba(110, 231, 160, 0.12), transparent 72%),
+    #000000;
 }
 
 html[data-theme="light"] #side-menu {
@@ -1421,29 +1486,30 @@ a.side-menu-community-link:focus-visible .side-menu-community-arrow {
   transform: translate(1.5px, -1.5px);
 }
 
-/* Side Menu Theme Switch (Dark & Light buttons) */
+/* Side Menu Theme Switch (Dark, AMOLED & Light buttons) */
 .side-menu-theme-group {
   flex: 1 1 auto;
   min-width: 0;
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 6px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 5px;
 }
 
 .side-menu-theme-btn {
   height: 38px;
   min-height: 38px;
-  padding: 0 10px;
+  padding: 0 6px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  gap: 4px;
   border-radius: var(--radius-md);
   border: 1px solid var(--border-subtle);
   background: var(--surface-1);
   color: var(--text-secondary);
-  font-size: 12.5px;
+  font-size: 11.5px;
   font-weight: 600;
+  letter-spacing: -0.01em;
   white-space: nowrap;
   transition:
     background-color var(--duration-fast) var(--ease-out),
@@ -1463,13 +1529,30 @@ a.side-menu-community-link:focus-visible .side-menu-community-arrow {
 }
 
 .side-menu-theme-btn .theme-toggle-icon {
-  width: 15px;
-  height: 15px;
+  width: 13.5px;
+  height: 13.5px;
   flex-shrink: 0;
   display: inline-block;
   color: currentColor;
   transform-origin: center center;
   will-change: transform;
+}
+
+@media (max-width: 380px) {
+  .side-menu-theme-group {
+    gap: 4px;
+  }
+
+  .side-menu-theme-btn {
+    padding: 0 4px;
+    gap: 3px;
+    font-size: 10.5px;
+  }
+
+  .side-menu-theme-btn .theme-toggle-icon {
+    width: 12px;
+    height: 12px;
+  }
 }
 
 .side-menu-theme-btn.is-active {

@@ -1695,6 +1695,17 @@ html[data-spotlight="hidden"] #game-spotlight {
   );
 }
 
+html[data-theme="amoled"] .spotlight-card::before {
+  background:
+    radial-gradient(ellipse 64% 96% at 12% 18%, rgba(110, 231, 160, 0.12), transparent 60%),
+    linear-gradient(
+      90deg,
+      rgba(0, 0, 0, 0.86) 0%,
+      rgba(0, 0, 0, 0.7) 52%,
+      rgba(0, 0, 0, 0.54) 100%
+    );
+}
+
 html[data-theme="light"] .spotlight-card::before {
   background:
     radial-gradient(ellipse 64% 96% at 12% 18%, rgba(15, 92, 82, 0.06), transparent 60%),
@@ -1939,6 +1950,10 @@ html[data-theme="light"] .spotlight-body {
     transform var(--duration-fast) var(--ease-out);
 }
 
+html[data-theme="amoled"] .spotlight-platform-link {
+  background: rgba(0, 0, 0, 0.7);
+}
+
 html[data-theme="light"] .spotlight-platform-link {
   background: rgba(255, 255, 255, 0.82);
 }
@@ -2144,6 +2159,10 @@ html[data-theme="light"] .spotlight-platform-link:focus-visible .spotlight-platf
     border-color var(--duration-fast) var(--ease-out),
     color var(--duration-fast) var(--ease-out),
     transform var(--duration-fast) var(--ease-out);
+}
+
+html[data-theme="amoled"] .spotlight-nav-btn {
+  background: rgba(0, 0, 0, 0.7);
 }
 
 html[data-theme="light"] .spotlight-nav-btn {
