@@ -15,12 +15,24 @@ let lastLoadedVersion = "";
 // A stalled metadata request must not prevent the catalog from loading.
 // Abort hung requests so the loader can fall back to the static catalog.
 async function fetchWithTimeout(url, options = {}, timeoutMs = 12000) {
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+    const controller =
+        typeof AbortController === "function" ? new AbortController() : null;
+    let timeoutId = 0;
+    const timeoutPromise = new Promise((_, reject) => {
+        timeoutId = setTimeout(() => {
+            controller?.abort();
+            reject(new Error(`Request timed out after ${timeoutMs} ms: ${url}`));
+        }, timeoutMs);
+    });
+
     try {
-        return await fetch(url, { ...options, signal: controller.signal });
+        const request = fetch(url, {
+            ...options,
+            ...(controller ? { signal: controller.signal } : {}),
+        });
+        return await Promise.race([request, timeoutPromise]);
     } finally {
-        clearTimeout(timeoutId);
+        if (timeoutId) clearTimeout(timeoutId);
     }
 }
 
@@ -43,7 +55,13 @@ function getCatalogUrls() {
     if (!mode || isLocalPreviewHost()) {
         return ["/api/public-catalog", staticCatalogUrl];
     }
-    return [staticCatalogUrl];
+
+    // GitHub Pages is the primary source. The data repository's raw file is
+    // an independent fallback if the Pages artifact or its CDN is unavailable.
+    return [
+        staticCatalogUrl,
+        "https://raw.githubusercontent.com/Fe2rr/NAPL-Data/main/public/assets/data/catalog.json",
+    ];
 }
 
 async function fetchCatalogVersion() {
@@ -101,8 +119,8 @@ async function fetchStaticJsonCatalog({ forceRefresh = false } = {}) {
 
             const response = await fetchWithTimeout(url, {
                 method: "GET",
-                cache,
-            }, 20000);
+                cache: isStaticCatalog ? cache : "no-store",
+            }, isStaticCatalog ? 15000 : 18000);
 
             if (!response.ok) {
                 throw new Error(`Catalog JSON returned HTTP ${response.status}.`);
