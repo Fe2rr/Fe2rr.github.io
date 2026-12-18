@@ -1290,10 +1290,10 @@ async function initHomePage() {
             }
         };
 
-        const [catalog] = await Promise.all([
-            initialCatalogPromise.catch(() => loadCatalog()),
-            initialManifestPromise,
-        ]);
+        // The catalog is required to render the page; the cover manifest is
+        // optional and must never keep the entire index stuck on skeletons.
+        // Cover loaders await the manifest independently when they need it.
+        const catalog = await initialCatalogPromise.catch(() => loadCatalog());
         applyCatalog(catalog);
 
         const CATALOG_RECHECK_MS = 10 * 60 * 1000;
