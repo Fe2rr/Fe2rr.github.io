@@ -2,7 +2,7 @@
  * NAPL — SINGLE-PAGE APPLICATION CONTROLLER (ALL GAMES + GAME DETAIL + COMPATIBILITY)
  */
 
-import { checkForCatalogUpdates, loadCatalog } from "./lib/data.js?v=4";
+import { checkForCatalogUpdates, loadCatalog } from "./lib/data.js";
 import { preloadCoverManifest } from "./lib/cover-fallback.js";
 import {
     markGameNotificationsRead,
@@ -1290,10 +1290,10 @@ async function initHomePage() {
             }
         };
 
-        // The catalog is required to render the page; the cover manifest is
-        // optional and must never keep the entire index stuck on skeletons.
-        // Cover loaders await the manifest independently when they need it.
-        const catalog = await initialCatalogPromise.catch(() => loadCatalog());
+        const [catalog] = await Promise.all([
+            initialCatalogPromise.catch(() => loadCatalog()),
+            initialManifestPromise,
+        ]);
         applyCatalog(catalog);
 
         const CATALOG_RECHECK_MS = 10 * 60 * 1000;
