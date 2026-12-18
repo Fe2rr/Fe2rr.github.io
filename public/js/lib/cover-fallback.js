@@ -36,13 +36,7 @@ export function preloadCoverManifest() {
     if (coverManifestData) return Promise.resolve(coverManifestData);
     if (!coverManifestPromise) {
         const manifestUrl = new URL("assets/covers/manifest.json", window.location.href).toString();
-        const controller = new AbortController();
-        const timeoutId = setTimeout(() => controller.abort(), 4000);
-        coverManifestPromise = fetch(manifestUrl, {
-            cache: "default",
-            signal: controller.signal,
-        })
-            .finally(() => clearTimeout(timeoutId))
+        coverManifestPromise = fetch(manifestUrl, { cache: "default" })
             .then((response) => (response.ok ? response.json() : {}))
             .catch(() => ({}))
             .then((data) => {
