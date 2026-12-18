@@ -1,9 +1,9 @@
 /*
  * NAPL — PUBLIC CATALOG LOADER
  *
- * A tiny, uncached metadata request identifies the published catalog.
- * The large catalog remains browser-cacheable under its content hash URL,
- * so visitors download it again only when the catalog actually changes.
+ * Metadata identifies the immutable catalog URL. The full response body,
+ * including JSON parsing, is covered by the timeout so a stalled download
+ * cannot leave the home page in skeleton state indefinitely.
  */
 
 import { hydrateCatalog } from "./catalog-schema.js";
@@ -12,11 +12,21 @@ import { resolveCatalogApiBase } from "./config.js";
 let catalogPromise = null;
 let lastLoadedVersion = "";
 
-async function fetchWithTimeout(url, options = {}, timeoutMs = 20000) {
+async function fetchJsonWithTimeout(url, options = {}, timeoutMs = 20000) {
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
     try {
-        return await fetch(url, { ...options, signal: controller.signal });
+        const response = await fetch(url, {
+            ...options,
+            signal: controller.signal,
+        });
+        if (!response.ok) {
+            throw new Error(`Request returned HTTP ${response.status}.`);
+        }
+
+        // Keep the timeout active while downloading and parsing the body.
+        const data = await response.json();
+        return { response, data };
     } finally {
         clearTimeout(timeoutId);
     }
@@ -52,24 +62,18 @@ async function fetchCatalogVersion() {
         "../../assets/data/catalog-meta.json",
         import.meta.url
     );
-    // Avoid stale browser/intermediary metadata while keeping the request tiny.
     metadataUrl.searchParams.set("check", String(Date.now()));
 
     try {
-        const response = await fetchWithTimeout(metadataUrl.toString(), {
-            method: "GET",
-            cache: "no-store",
-        }, 2500);
-        if (!response.ok) return null;
-
-        const metadata = await response.json();
+        const { data: metadata } = await fetchJsonWithTimeout(
+            metadataUrl.toString(),
+            { method: "GET", cache: "no-store" },
+            2500
+        );
         const version = String(
-            metadata?.catalogHash ||
-            metadata?.catalogVersion ||
-            ""
+            metadata?.catalogHash || metadata?.catalogVersion || ""
         ).trim();
-
-        return version ? version : null;
+        return version || null;
     } catch {
         return null;
     }
@@ -79,45 +83,45 @@ async function fetchStaticJsonCatalog({ forceRefresh = false } = {}) {
     const urls = getCatalogUrls();
     let lastError = null;
 
+    // Resolve the version once; do not repeat the metadata request for fallback.
+    const needsVersion = urls.some(
+        (url) =>
+            url.includes("/assets/data/catalog.json") ||
+            url.includes("raw.githubusercontent.com")
+    );
+    const version = needsVersion ? await fetchCatalogVersion() : null;
+
     for (const originalUrl of urls) {
         try {
-            const isStaticCatalog = originalUrl.includes("/assets/data/catalog.json");
-            const isRawFallback = originalUrl.includes("raw.githubusercontent.com");
+            const needsCatalogVersion =
+                originalUrl.includes("/assets/data/catalog.json") ||
+                originalUrl.includes("raw.githubusercontent.com");
             let url = originalUrl;
             let cache = forceRefresh ? "no-store" : "default";
             let fetchedVersion = "";
 
-            if (isStaticCatalog || isRawFallback) {
-                const version = await fetchCatalogVersion();
-                if (version) {
-                    fetchedVersion = version;
-                    const versionedUrl = new URL(originalUrl);
-                    versionedUrl.searchParams.set("v", version);
-                    url = versionedUrl.toString();
-                    // Content hash changes on every catalog edit, so this URL is immutable.
-                    cache = "default";
-                } else {
-                    cache = "no-store";
-                }
+            if (needsCatalogVersion && version) {
+                fetchedVersion = version;
+                const versionedUrl = new URL(originalUrl);
+                versionedUrl.searchParams.set("v", version);
+                url = versionedUrl.toString();
+                cache = forceRefresh ? "no-store" : "default";
+            } else if (needsCatalogVersion) {
+                cache = "no-store";
             }
 
-            const response = await fetchWithTimeout(url, {
-                method: "GET",
-                cache,
-            }, forceRefresh ? 25000 : 30000);
+            const { data: doc } = await fetchJsonWithTimeout(
+                url,
+                { method: "GET", cache },
+                forceRefresh ? 25000 : 30000
+            );
 
-            if (!response.ok) {
-                throw new Error(`Catalog JSON returned HTTP ${response.status}.`);
-            }
-
-            const doc = await response.json();
             if (!doc || !Array.isArray(doc.games)) {
                 throw new Error("Catalog JSON is invalid.");
             }
 
             lastLoadedVersion =
                 fetchedVersion || String(doc.updatedAt || "").trim();
-
             return doc;
         } catch (error) {
             lastError = error;
