@@ -1290,9 +1290,10 @@ async function initHomePage() {
             }
         };
 
-        // The catalog is critical; cover manifest is optional and must never
-        // block the first render. It continues loading in the background.
-        const catalog = await initialCatalogPromise.catch(() => loadCatalog());
+        const [catalog] = await Promise.all([
+            initialCatalogPromise.catch(() => loadCatalog()),
+            initialManifestPromise,
+        ]);
         applyCatalog(catalog);
 
         const CATALOG_RECHECK_MS = 10 * 60 * 1000;
