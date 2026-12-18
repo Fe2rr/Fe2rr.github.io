@@ -12,6 +12,16 @@ import { resolveCatalogApiBase } from "./config.js";
 let catalogPromise = null;
 let lastLoadedVersion = "";
 
+async function fetchWithTimeout(url, options = {}, timeoutMs = 20000) {
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+        return await fetch(url, { ...options, signal: controller.signal });
+    } finally {
+        clearTimeout(timeoutId);
+    }
+}
+
 function isLocalPreviewHost() {
     if (typeof window === "undefined") return false;
     const host = String(window.location.hostname || "").toLowerCase();
@@ -31,7 +41,10 @@ function getCatalogUrls() {
     if (!mode || isLocalPreviewHost()) {
         return ["/api/public-catalog", staticCatalogUrl];
     }
-    return [staticCatalogUrl];
+    return [
+        staticCatalogUrl,
+        "https://raw.githubusercontent.com/Fe2rr/NAPL-Data/main/public/assets/data/catalog.json",
+    ];
 }
 
 async function fetchCatalogVersion() {
@@ -43,10 +56,10 @@ async function fetchCatalogVersion() {
     metadataUrl.searchParams.set("check", String(Date.now()));
 
     try {
-        const response = await fetch(metadataUrl.toString(), {
+        const response = await fetchWithTimeout(metadataUrl.toString(), {
             method: "GET",
             cache: "no-store",
-        });
+        }, 2500);
         if (!response.ok) return null;
 
         const metadata = await response.json();
@@ -69,11 +82,12 @@ async function fetchStaticJsonCatalog({ forceRefresh = false } = {}) {
     for (const originalUrl of urls) {
         try {
             const isStaticCatalog = originalUrl.includes("/assets/data/catalog.json");
+            const isRawFallback = originalUrl.includes("raw.githubusercontent.com");
             let url = originalUrl;
             let cache = forceRefresh ? "no-store" : "default";
             let fetchedVersion = "";
 
-            if (isStaticCatalog) {
+            if (isStaticCatalog || isRawFallback) {
                 const version = await fetchCatalogVersion();
                 if (version) {
                     fetchedVersion = version;
@@ -87,10 +101,10 @@ async function fetchStaticJsonCatalog({ forceRefresh = false } = {}) {
                 }
             }
 
-            const response = await fetch(url, {
+            const response = await fetchWithTimeout(url, {
                 method: "GET",
                 cache,
-            });
+            }, forceRefresh ? 25000 : 30000);
 
             if (!response.ok) {
                 throw new Error(`Catalog JSON returned HTTP ${response.status}.`);
