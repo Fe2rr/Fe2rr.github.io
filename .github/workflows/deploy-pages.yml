@@ -49,9 +49,6 @@ jobs:
         run: |
           mkdir -p public/assets/data public/assets/covers
           cp -a _napl_data/public/assets/data/. public/assets/data/
-          gzip -9 -c public/assets/data/catalog.json > public/assets/data/catalog.json.gz
-          echo "Catalog sizes:"
-          wc -c public/assets/data/catalog.json public/assets/data/catalog.json.gz
           if [ -d _napl_data/public/assets/covers ]; then
             cp -a _napl_data/public/assets/covers/. public/assets/covers/
           fi
