@@ -94,53 +94,51 @@ async function fetchCatalogVersion() {
 
 async function fetchStaticJsonCatalog({ forceRefresh = false } = {}) {
     const urls = getCatalogUrls();
+    const controllers = [];
     let lastError = null;
 
-    for (const originalUrl of urls) {
-        try {
-            const isStaticCatalog = originalUrl.includes("/assets/data/catalog.json");
-            let url = originalUrl;
-            let cache = forceRefresh ? "no-store" : "default";
-            let fetchedVersion = "";
+    // Start the Pages and raw GitHub requests together. The first valid
+    // catalog wins; a slow metadata/CDN request can no longer serialize startup.
+    const attempts = urls.map(async (originalUrl) => {
+        const controller =
+            typeof AbortController === "function" ? new AbortController() : null;
+        if (controller) controllers.push(controller);
 
-            if (isStaticCatalog) {
-                const version = await fetchCatalogVersion();
-                if (version) {
-                    fetchedVersion = version;
-                    const versionedUrl = new URL(originalUrl);
-                    versionedUrl.searchParams.set("v", version);
-                    url = versionedUrl.toString();
-                    // Content hash changes on every catalog edit, so this URL is immutable.
-                    cache = "default";
-                } else {
-                    cache = "no-store";
-                }
-            }
+        const isStaticCatalog = originalUrl.includes("/assets/data/catalog.json");
+        const response = await fetchWithTimeout(originalUrl, {
+            method: "GET",
+            cache: forceRefresh ? "no-store" : (isStaticCatalog ? "default" : "no-store"),
+            ...(controller ? { signal: controller.signal } : {}),
+        }, 12000);
 
-            const response = await fetchWithTimeout(url, {
-                method: "GET",
-                cache: isStaticCatalog ? cache : "no-store",
-            }, isStaticCatalog ? 15000 : 18000);
-
-            if (!response.ok) {
-                throw new Error(`Catalog JSON returned HTTP ${response.status}.`);
-            }
-
-            const doc = await response.json();
-            if (!doc || !Array.isArray(doc.games)) {
-                throw new Error("Catalog JSON is invalid.");
-            }
-
-            lastLoadedVersion =
-                fetchedVersion || String(doc.updatedAt || "").trim();
-
-            return doc;
-        } catch (error) {
-            lastError = error;
+        if (!response.ok) {
+            throw new Error(`Catalog JSON returned HTTP ${response.status} from ${originalUrl}.`);
         }
-    }
 
-    throw lastError || new Error("Could not load public catalog.");
+        const doc = await response.json();
+        if (!doc || !Array.isArray(doc.games)) {
+            throw new Error("Catalog JSON is invalid.");
+        }
+
+        return doc;
+    });
+
+    // Keep version metadata warm for update checks, but never wait for it
+    // before rendering the initial catalog.
+    fetchCatalogVersion().then((version) => {
+        if (version) lastLoadedVersion = version;
+    }).catch(() => {});
+
+    try {
+        const doc = await Promise.any(attempts);
+        lastLoadedVersion = String(doc.updatedAt || "").trim() || lastLoadedVersion;
+        return doc;
+    } catch (error) {
+        lastError = error;
+        throw lastError || new Error("Could not load public catalog.");
+    } finally {
+        for (const controller of controllers) controller.abort();
+    }
 }
 
 export async function loadCatalog() {
