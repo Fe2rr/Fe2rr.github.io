@@ -1,9 +1,8 @@
 /*
  * NAPL — PUBLIC CATALOG LOADER
  *
- * Metadata identifies the immutable catalog URL. The full response body,
- * including JSON parsing, is covered by the timeout so a stalled download
- * cannot leave the home page in skeleton state indefinitely.
+ * Prefer the pre-compressed gzip catalog on GitHub Pages. Keep the timeout
+ * active through download, decompression and JSON parsing.
  */
 
 import { hydrateCatalog } from "./catalog-schema.js";
@@ -23,9 +22,34 @@ async function fetchJsonWithTimeout(url, options = {}, timeoutMs = 20000) {
         if (!response.ok) {
             throw new Error(`Request returned HTTP ${response.status}.`);
         }
-
-        // Keep the timeout active while downloading and parsing the body.
         const data = await response.json();
+        return { response, data };
+    } finally {
+        clearTimeout(timeoutId);
+    }
+}
+
+async function fetchGzipJsonWithTimeout(url, options = {}, timeoutMs = 20000) {
+    if (typeof DecompressionStream === "undefined") {
+        throw new Error("Gzip decompression is not supported by this browser.");
+    }
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+        const response = await fetch(url, {
+            ...options,
+            signal: controller.signal,
+        });
+        if (!response.ok) {
+            throw new Error(`Request returned HTTP ${response.status}.`);
+        }
+        if (!response.body) {
+            throw new Error("Catalog response has no body.");
+        }
+        const decompressed = response.body.pipeThrough(
+            new DecompressionStream("gzip")
+        );
+        const data = await new Response(decompressed).json();
         return { response, data };
     } finally {
         clearTimeout(timeoutId);
@@ -47,11 +71,13 @@ function getCatalogUrls() {
         "../../assets/data/catalog.json",
         import.meta.url
     ).toString();
+    const compressedCatalogUrl = `${staticCatalogUrl}.gz`;
     const mode = resolveCatalogApiBase();
     if (!mode || isLocalPreviewHost()) {
         return ["/api/public-catalog", staticCatalogUrl];
     }
     return [
+        compressedCatalogUrl,
         staticCatalogUrl,
         "https://raw.githubusercontent.com/Fe2rr/NAPL-Data/main/public/assets/data/catalog.json",
     ];
@@ -82,14 +108,7 @@ async function fetchCatalogVersion() {
 async function fetchStaticJsonCatalog({ forceRefresh = false } = {}) {
     const urls = getCatalogUrls();
     let lastError = null;
-
-    // Resolve the version once; do not repeat the metadata request for fallback.
-    const needsVersion = urls.some(
-        (url) =>
-            url.includes("/assets/data/catalog.json") ||
-            url.includes("raw.githubusercontent.com")
-    );
-    const version = needsVersion ? await fetchCatalogVersion() : null;
+    const version = await fetchCatalogVersion();
 
     for (const originalUrl of urls) {
         try {
@@ -105,16 +124,23 @@ async function fetchStaticJsonCatalog({ forceRefresh = false } = {}) {
                 const versionedUrl = new URL(originalUrl);
                 versionedUrl.searchParams.set("v", version);
                 url = versionedUrl.toString();
-                cache = forceRefresh ? "no-store" : "default";
             } else if (needsCatalogVersion) {
                 cache = "no-store";
             }
 
-            const { data: doc } = await fetchJsonWithTimeout(
-                url,
-                { method: "GET", cache },
-                forceRefresh ? 25000 : 30000
-            );
+            const timeout = forceRefresh ? 25000 : 30000;
+            const result = originalUrl.endsWith(".gz")
+                ? await fetchGzipJsonWithTimeout(
+                    url,
+                    { method: "GET", cache },
+                    timeout
+                )
+                : await fetchJsonWithTimeout(
+                    url,
+                    { method: "GET", cache },
+                    timeout
+                );
+            const doc = result.data;
 
             if (!doc || !Array.isArray(doc.games)) {
                 throw new Error("Catalog JSON is invalid.");
