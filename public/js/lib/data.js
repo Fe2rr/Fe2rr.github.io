@@ -1,8 +1,9 @@
 /*
  * NAPL — PUBLIC CATALOG LOADER
  *
- * Prefer the pre-compressed gzip catalog on GitHub Pages. Keep the timeout
- * active through download, decompression and JSON parsing.
+ * A tiny, uncached metadata request identifies the published catalog.
+ * The large catalog remains browser-cacheable under its content hash URL,
+ * so visitors download it again only when the catalog actually changes.
  */
 
 import { hydrateCatalog } from "./catalog-schema.js";
@@ -10,51 +11,6 @@ import { resolveCatalogApiBase } from "./config.js";
 
 let catalogPromise = null;
 let lastLoadedVersion = "";
-
-async function fetchJsonWithTimeout(url, options = {}, timeoutMs = 20000) {
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
-    try {
-        const response = await fetch(url, {
-            ...options,
-            signal: controller.signal,
-        });
-        if (!response.ok) {
-            throw new Error(`Request returned HTTP ${response.status}.`);
-        }
-        const data = await response.json();
-        return { response, data };
-    } finally {
-        clearTimeout(timeoutId);
-    }
-}
-
-async function fetchGzipJsonWithTimeout(url, options = {}, timeoutMs = 20000) {
-    if (typeof DecompressionStream === "undefined") {
-        throw new Error("Gzip decompression is not supported by this browser.");
-    }
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
-    try {
-        const response = await fetch(url, {
-            ...options,
-            signal: controller.signal,
-        });
-        if (!response.ok) {
-            throw new Error(`Request returned HTTP ${response.status}.`);
-        }
-        if (!response.body) {
-            throw new Error("Catalog response has no body.");
-        }
-        const decompressed = response.body.pipeThrough(
-            new DecompressionStream("gzip")
-        );
-        const data = await new Response(decompressed).json();
-        return { response, data };
-    } finally {
-        clearTimeout(timeoutId);
-    }
-}
 
 function isLocalPreviewHost() {
     if (typeof window === "undefined") return false;
@@ -71,16 +27,11 @@ function getCatalogUrls() {
         "../../assets/data/catalog.json",
         import.meta.url
     ).toString();
-    const compressedCatalogUrl = `${staticCatalogUrl}.gz`;
     const mode = resolveCatalogApiBase();
     if (!mode || isLocalPreviewHost()) {
         return ["/api/public-catalog", staticCatalogUrl];
     }
-    return [
-        compressedCatalogUrl,
-        staticCatalogUrl,
-        "https://raw.githubusercontent.com/Fe2rr/NAPL-Data/main/public/assets/data/catalog.json",
-    ];
+    return [staticCatalogUrl];
 }
 
 async function fetchCatalogVersion() {
@@ -88,18 +39,24 @@ async function fetchCatalogVersion() {
         "../../assets/data/catalog-meta.json",
         import.meta.url
     );
+    // Avoid stale browser/intermediary metadata while keeping the request tiny.
     metadataUrl.searchParams.set("check", String(Date.now()));
 
     try {
-        const { data: metadata } = await fetchJsonWithTimeout(
-            metadataUrl.toString(),
-            { method: "GET", cache: "no-store" },
-            2500
-        );
+        const response = await fetch(metadataUrl.toString(), {
+            method: "GET",
+            cache: "no-store",
+        });
+        if (!response.ok) return null;
+
+        const metadata = await response.json();
         const version = String(
-            metadata?.catalogHash || metadata?.catalogVersion || ""
+            metadata?.catalogHash ||
+            metadata?.catalogVersion ||
+            ""
         ).trim();
-        return version || null;
+
+        return version ? version : null;
     } catch {
         return null;
     }
@@ -108,46 +65,45 @@ async function fetchCatalogVersion() {
 async function fetchStaticJsonCatalog({ forceRefresh = false } = {}) {
     const urls = getCatalogUrls();
     let lastError = null;
-    const version = await fetchCatalogVersion();
 
     for (const originalUrl of urls) {
         try {
-            const needsCatalogVersion =
-                originalUrl.includes("/assets/data/catalog.json") ||
-                originalUrl.includes("raw.githubusercontent.com");
+            const isStaticCatalog = originalUrl.includes("/assets/data/catalog.json");
             let url = originalUrl;
             let cache = forceRefresh ? "no-store" : "default";
             let fetchedVersion = "";
 
-            if (needsCatalogVersion && version) {
-                fetchedVersion = version;
-                const versionedUrl = new URL(originalUrl);
-                versionedUrl.searchParams.set("v", version);
-                url = versionedUrl.toString();
-            } else if (needsCatalogVersion) {
-                cache = "no-store";
+            if (isStaticCatalog) {
+                const version = await fetchCatalogVersion();
+                if (version) {
+                    fetchedVersion = version;
+                    const versionedUrl = new URL(originalUrl);
+                    versionedUrl.searchParams.set("v", version);
+                    url = versionedUrl.toString();
+                    // Content hash changes on every catalog edit, so this URL is immutable.
+                    cache = "default";
+                } else {
+                    cache = "no-store";
+                }
             }
 
-            const timeout = forceRefresh ? 25000 : 30000;
-            const result = originalUrl.endsWith(".gz")
-                ? await fetchGzipJsonWithTimeout(
-                    url,
-                    { method: "GET", cache },
-                    timeout
-                )
-                : await fetchJsonWithTimeout(
-                    url,
-                    { method: "GET", cache },
-                    timeout
-                );
-            const doc = result.data;
+            const response = await fetch(url, {
+                method: "GET",
+                cache,
+            });
 
+            if (!response.ok) {
+                throw new Error(`Catalog JSON returned HTTP ${response.status}.`);
+            }
+
+            const doc = await response.json();
             if (!doc || !Array.isArray(doc.games)) {
                 throw new Error("Catalog JSON is invalid.");
             }
 
             lastLoadedVersion =
                 fetchedVersion || String(doc.updatedAt || "").trim();
+
             return doc;
         } catch (error) {
             lastError = error;
