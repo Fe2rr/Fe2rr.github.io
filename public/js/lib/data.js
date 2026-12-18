@@ -16,7 +16,9 @@ let lastLoadedVersion = "";
 // Abort hung requests so the loader can fall back to the static catalog.
 async function fetchWithTimeout(url, options = {}, timeoutMs = 12000) {
     const controller =
-        typeof AbortController === "function" ? new AbortController() : null;
+        !options.signal && typeof AbortController === "function"
+            ? new AbortController()
+            : null;
     let timeoutId = 0;
     const timeoutPromise = new Promise((_, reject) => {
         timeoutId = setTimeout(() => {
@@ -28,7 +30,11 @@ async function fetchWithTimeout(url, options = {}, timeoutMs = 12000) {
     try {
         const request = fetch(url, {
             ...options,
-            ...(controller ? { signal: controller.signal } : {}),
+            ...(options.signal
+                ? { signal: options.signal }
+                : controller
+                  ? { signal: controller.signal }
+                  : {}),
         });
         return await Promise.race([request, timeoutPromise]);
     } finally {
@@ -131,7 +137,6 @@ async function fetchStaticJsonCatalog({ forceRefresh = false } = {}) {
 
     try {
         const doc = await Promise.any(attempts);
-        lastLoadedVersion = String(doc.updatedAt || "").trim() || lastLoadedVersion;
         return doc;
     } catch (error) {
         lastError = error;
