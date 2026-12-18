@@ -2,7 +2,7 @@
  * NAPL — SINGLE-PAGE APPLICATION CONTROLLER (ALL GAMES + GAME DETAIL + COMPATIBILITY)
  */
 
-import { checkForCatalogUpdates, loadCatalog } from "./lib/data.js";
+import { checkForCatalogUpdates, loadCatalog } from "./lib/data.js?v=2";
 import { preloadCoverManifest } from "./lib/cover-fallback.js";
 import {
     markGameNotificationsRead,
