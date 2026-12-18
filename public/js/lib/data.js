@@ -12,6 +12,18 @@ import { resolveCatalogApiBase } from "./config.js";
 let catalogPromise = null;
 let lastLoadedVersion = "";
 
+// A stalled metadata request must not prevent the catalog from loading.
+// Abort hung requests so the loader can fall back to the static catalog.
+async function fetchWithTimeout(url, options = {}, timeoutMs = 12000) {
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+        return await fetch(url, { ...options, signal: controller.signal });
+    } finally {
+        clearTimeout(timeoutId);
+    }
+}
+
 function isLocalPreviewHost() {
     if (typeof window === "undefined") return false;
     const host = String(window.location.hostname || "").toLowerCase();
@@ -43,10 +55,10 @@ async function fetchCatalogVersion() {
     metadataUrl.searchParams.set("check", String(Date.now()));
 
     try {
-        const response = await fetch(metadataUrl.toString(), {
+        const response = await fetchWithTimeout(metadataUrl.toString(), {
             method: "GET",
             cache: "no-store",
-        });
+        }, 8000);
         if (!response.ok) return null;
 
         const metadata = await response.json();
@@ -87,10 +99,10 @@ async function fetchStaticJsonCatalog({ forceRefresh = false } = {}) {
                 }
             }
 
-            const response = await fetch(url, {
+            const response = await fetchWithTimeout(url, {
                 method: "GET",
                 cache,
-            });
+            }, 20000);
 
             if (!response.ok) {
                 throw new Error(`Catalog JSON returned HTTP ${response.status}.`);
