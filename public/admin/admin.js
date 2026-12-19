@@ -4432,7 +4432,13 @@ $("lookup-metadata").addEventListener("click", async () => {
   setBusy(true, "Consultando metadatos…");
   try {
     const mode = detectMetadataSource(url);
-    const data = await runGithubLookup(mode, url, { timeoutMs:180000, pollIntervalMs:1000 });
+    const data = await runGithubLookup(mode, url, {
+      timeoutMs: 180000,
+      pollIntervalMs: 2500,
+      onStatus: (msg) => {
+        if (busy) $("connection-state").textContent = msg;
+      },
+    });
     const game = readDraft();
     const payload = data?.data || data;
     const isPlaceholderName = !game.name || /^nuevo juego$/i.test(game.name.trim());

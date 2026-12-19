@@ -69,10 +69,13 @@ export function createCompatViewController() {
     const hardwareInput = document.getElementById("hardware-search-input");
     const suggestionsBox = document.getElementById("hardware-suggestions");
     const activeBar = document.getElementById("hardware-active-bar");
+    const activeKind = document.getElementById("hardware-active-kind");
     const activeLabel = document.getElementById("hardware-active-label");
     const activeMeta = document.getElementById("hardware-active-meta");
     const clearHardwareBtn = document.getElementById("hardware-clear-button");
     const myReportsTopBtn = document.getElementById("compat-my-reports-button");
+    const myReportsCountEl = document.getElementById("compat-my-reports-count");
+    const summaryStrip = document.getElementById("compat-summary-strip");
 
     const resultsToolbar = document.getElementById("results-toolbar");
     const filterInput = document.getElementById("results-filter-input");
@@ -88,7 +91,7 @@ export function createCompatViewController() {
 
     const statusLine = document.getElementById("compat-status");
     const emptyPrompt = document.getElementById("compat-empty-prompt");
-    const emptyActionsBox = document.getElementById("compat-empty-actions");
+    const directoryFilterInput = document.getElementById("compat-directory-filter");
     const quickPresetsBox = document.getElementById("compat-quick-presets");
     const resultsContainer = document.getElementById("compat-results");
 
@@ -101,6 +104,7 @@ export function createCompatViewController() {
         popularPresetsPromise: null,
         selection: null,
         rawReports: [],
+        directoryQuery: "",
         filterQuery: "",
         statusFilter: "all",
         sortBy: "best",
@@ -215,7 +219,10 @@ export function createCompatViewController() {
         const isActive = state.selection?.type === "my_reports";
         myReportsTopBtn.classList.toggle("is-active", isActive);
         myReportsTopBtn.setAttribute("aria-pressed", isActive ? "true" : "false");
-        myReportsTopBtn.textContent = count > 0 ? `My Reports (${count})` : "My Reports";
+        if (myReportsCountEl) {
+            myReportsCountEl.hidden = count <= 0;
+            myReportsCountEl.textContent = String(count);
+        }
     }
 
     function renderActiveSelectionBar() {
@@ -224,25 +231,30 @@ export function createCompatViewController() {
 
         if (!state.selection) {
             activeBar.hidden = true;
+            if (activeKind) activeKind.textContent = "";
             return;
         }
 
         activeBar.hidden = false;
 
         if (state.selection.type === "my_reports") {
+            if (activeKind) activeKind.textContent = "Personal";
             activeLabel.textContent = "My Reports";
-            activeMeta.textContent = "Compatibility reports submitted from this browser";
+            activeMeta.textContent = "Reports submitted from this browser";
         } else if (state.selection.type === "device" && state.selection.device) {
             const device = state.selection.device;
+            if (activeKind) activeKind.textContent = "Device";
             activeLabel.textContent = device.model || device.name;
             activeMeta.textContent = [device.soc, device.deviceType]
                 .filter(Boolean)
                 .join(" · ");
         } else if (state.selection.type === "soc") {
-            activeLabel.textContent = `SoC: ${state.selection.soc}`;
-            activeMeta.textContent = "SoC chipset filter";
+            if (activeKind) activeKind.textContent = "Chipset";
+            activeLabel.textContent = state.selection.soc;
+            activeMeta.textContent = "All devices sharing this SoC";
         } else {
-            activeLabel.textContent = `Search: "${state.selection.query}"`;
+            if (activeKind) activeKind.textContent = "Search";
+            activeLabel.textContent = `"${state.selection.query}"`;
             activeMeta.textContent = "Matching device model or SoC text";
         }
     }
@@ -525,12 +537,124 @@ export function createCompatViewController() {
         });
     }
 
+    function renderSummaryStrip(groupedGames, totalPorts, totalReports) {
+        if (!summaryStrip) return;
+        if (
+            !state.selection ||
+            state.loadingReports ||
+            state.rawReports.length === 0
+        ) {
+            summaryStrip.hidden = true;
+            summaryStrip.replaceChildren();
+            return;
+        }
+
+        const counts = { playable_60: 0, playable_30: 0, low_fps: 0, crash: 0 };
+        for (const r of state.rawReports) {
+            if (counts[r.status] !== undefined) counts[r.status] += 1;
+        }
+        const total = state.rawReports.length;
+        const playable = counts.playable_60 + counts.playable_30;
+        const playablePct = total > 0 ? Math.round((playable / total) * 100) : 0;
+        const issues = counts.low_fps + counts.crash;
+
+        const metricsWrap = document.createElement("div");
+        metricsWrap.className = "compat-summary-metrics";
+
+        const makeMetric = (value, label, extraClass = "") => {
+            const box = document.createElement("div");
+            box.className = "compat-summary-metric";
+            const val = document.createElement("span");
+            val.className = `compat-summary-value${extraClass ? ` ${extraClass}` : ""}`;
+            val.textContent = value;
+            const lbl = document.createElement("span");
+            lbl.className = "compat-summary-label";
+            lbl.textContent = label;
+            box.append(val, lbl);
+            return box;
+        };
+
+        metricsWrap.append(
+            makeMetric(
+                String(groupedGames.length),
+                `Game${groupedGames.length === 1 ? "" : "s"} · ${totalPorts} port${totalPorts === 1 ? "" : "s"}`
+            ),
+            makeMetric(`${playablePct}%`, "Playable (30+ fps)", "is-accent"),
+            makeMetric(String(counts.playable_60), "60 fps reports", "is-60"),
+            makeMetric(
+                String(issues),
+                `Issue${issues === 1 ? "" : "s"} (low/crash)`,
+                issues > 0 ? "is-warn" : ""
+            )
+        );
+
+        const breakdown = document.createElement("div");
+        breakdown.className = "compat-summary-breakdown";
+
+        const bar = document.createElement("div");
+        bar.className = "compat-summary-bar";
+        bar.setAttribute("role", "img");
+        bar.setAttribute(
+            "aria-label",
+            `${playablePct}% playable across ${totalReports} reports`
+        );
+
+        const legend = document.createElement("div");
+        legend.className = "compat-summary-legend";
+
+        for (const tier of COMPAT_STATUSES) {
+            const count = counts[tier.id] || 0;
+            if (count <= 0) continue;
+            const key = tier.id.replace(/_/g, "-");
+
+            const seg = document.createElement("div");
+            seg.className = `compat-meter-segment is-${key}`;
+            seg.style.width = `${(count / total) * 100}%`;
+            bar.appendChild(seg);
+
+            const item = document.createElement("span");
+            item.className = "compat-legend-item";
+            const swatch = document.createElement("span");
+            swatch.className = `compat-legend-swatch is-${key}`;
+            swatch.setAttribute("aria-hidden", "true");
+            const txt = document.createElement("span");
+            txt.textContent = `${count} ${tier.shortLabel}`;
+            item.append(swatch, txt);
+            legend.appendChild(item);
+        }
+
+        breakdown.append(bar, legend);
+        summaryStrip.replaceChildren(metricsWrap, breakdown);
+        summaryStrip.hidden = false;
+    }
+
+    function renderEmptyResultsBox(message, actionLabel, onAction) {
+        const empty = document.createElement("div");
+        empty.className = "compat-empty-results";
+        const p = document.createElement("p");
+        p.textContent = message;
+        empty.appendChild(p);
+        if (actionLabel && typeof onAction === "function") {
+            const btn = document.createElement("button");
+            btn.type = "button";
+            btn.className = "compat-empty-results-action";
+            btn.textContent = actionLabel;
+            btn.addEventListener("click", onAction);
+            empty.appendChild(btn);
+        }
+        resultsContainer.appendChild(empty);
+    }
+
     function renderGroupedResults() {
         if (!resultsContainer) return;
 
         if (!state.selection) {
             resultsContainer.hidden = true;
             resultsContainer.replaceChildren();
+            if (summaryStrip) {
+                summaryStrip.hidden = true;
+                summaryStrip.replaceChildren();
+            }
             if (resultsToolbar) resultsToolbar.hidden = true;
             if (emptyPrompt) emptyPrompt.hidden = false;
             setStatusMessage("");
@@ -541,6 +665,10 @@ export function createCompatViewController() {
         if (resultsToolbar) resultsToolbar.hidden = false;
 
         if (state.loadingReports) {
+            if (summaryStrip) {
+                summaryStrip.hidden = true;
+                summaryStrip.replaceChildren();
+            }
             renderLoadingSkeletons();
             return;
         }
@@ -555,40 +683,50 @@ export function createCompatViewController() {
             0
         );
 
+        renderSummaryStrip(groupedGames, totalVisiblePorts, totalVisibleReports);
+
         resultsContainer.hidden = false;
         resultsContainer.replaceChildren();
 
         if (state.rawReports.length === 0) {
             if (state.selection.type === "my_reports") {
                 setStatusMessage("0 personal reports saved in this browser.");
-                const empty = document.createElement("div");
-                empty.className = "no-results";
-                empty.textContent =
-                    "You haven't submitted any compatibility reports from this browser yet. Open any game port page and tap Works? to add your first report.";
-                resultsContainer.appendChild(empty);
+                renderEmptyResultsBox(
+                    "You haven't submitted any compatibility reports from this browser yet. Open any game port page and tap Works? to log your first test.",
+                    "Browse hardware directory",
+                    () => selectHardware(null)
+                );
                 return;
             }
             setStatusMessage("0 reports found for this hardware.");
-            const empty = document.createElement("div");
-            empty.className = "no-results";
-            empty.textContent =
-                "No community compatibility reports found for this device or SoC yet. Open any game port page and submit the first report!";
-            resultsContainer.appendChild(empty);
+            renderEmptyResultsBox(
+                "No community compatibility reports found for this device or chipset yet. Open any game port page to add the first report.",
+                "Browse other hardware",
+                () => selectHardware(null)
+            );
             return;
         }
 
         if (groupedGames.length === 0) {
             setStatusMessage("0 matching games after current filters.");
-            const empty = document.createElement("div");
-            empty.className = "no-results";
-            empty.textContent =
-                "No tested ports match your active filter text or FPS tier filter.";
-            resultsContainer.appendChild(empty);
+            renderEmptyResultsBox(
+                "No tested ports match your active filter text or performance tier.",
+                "Reset filters",
+                () => {
+                    state.filterQuery = "";
+                    state.statusFilter = "all";
+                    if (filterInput) filterInput.value = "";
+                    statusFilterBtns.forEach((b) => {
+                        b.classList.toggle("active", (b.dataset.status || "all") === "all");
+                    });
+                    renderGroupedResults();
+                }
+            );
             return;
         }
 
         setStatusMessage(
-            `${groupedGames.length} game${groupedGames.length === 1 ? "" : "s"} · ${totalVisiblePorts} port${totalVisiblePorts === 1 ? "" : "s"} · ${totalVisibleReports} report${totalVisibleReports === 1 ? "" : "s"}`
+            `Showing ${groupedGames.length} game${groupedGames.length === 1 ? "" : "s"} · ${totalVisiblePorts} port${totalVisiblePorts === 1 ? "" : "s"} · ${totalVisibleReports} report${totalVisibleReports === 1 ? "" : "s"}`
         );
 
         const fragment = document.createDocumentFragment();
@@ -825,10 +963,18 @@ export function createCompatViewController() {
                 popoverHeader.className = "compat-reports-popover-title";
                 popoverHeader.textContent = `Reported devices (${total})`;
 
+                const tableHead = document.createElement("div");
+                tableHead.className = "compat-report-table-head";
+                for (const colTitle of ["Device / SoC", "Version", "Date", "Status"]) {
+                    const col = document.createElement("span");
+                    col.textContent = colTitle;
+                    tableHead.appendChild(col);
+                }
+
                 const reportsEl = document.createElement("div");
                 reportsEl.className = "compat-report-rows";
 
-                reportsPopover.append(popoverHeader, reportsEl);
+                reportsPopover.append(popoverHeader, tableHead, reportsEl);
                 reportsTrigger.append(toggleReportsBtn, reportsPopover);
 
                 toggleReportsBtn.addEventListener("click", (event) => {
@@ -862,37 +1008,35 @@ export function createCompatViewController() {
                     if (item.soc) {
                         const devSoc = document.createElement("span");
                         devSoc.className = "compat-report-soc";
-                        devSoc.textContent = ` · ${item.soc}`;
+                        devSoc.textContent = item.soc;
                         devWrap.appendChild(devSoc);
                     }
 
-                    const right = document.createElement("div");
-                    right.className = "compat-report-right";
+                    const metaWrap = document.createElement("div");
+                    metaWrap.className = "compat-report-meta-mobile";
 
                     const cleanVersion = normalizeCompatPortVersion(item.portVersion);
+                    const versionEl = document.createElement("span");
+                    versionEl.className = "compat-report-version";
+                    versionEl.textContent = cleanVersion || "—";
                     if (cleanVersion) {
-                        const versionEl = document.createElement("span");
-                        versionEl.className = "compat-report-version";
-                        versionEl.textContent = cleanVersion;
                         versionEl.title = `Tested on port version ${cleanVersion}`;
-                        right.appendChild(versionEl);
                     }
 
                     const dateText = formatReportDate(item.updatedAt);
-                    if (dateText) {
-                        const dateEl = document.createElement("span");
-                        dateEl.className = "compat-report-date";
-                        dateEl.textContent = dateText;
-                        right.appendChild(dateEl);
-                    }
+                    const dateEl = document.createElement("span");
+                    dateEl.className = "compat-report-date";
+                    dateEl.textContent = dateText || "—";
+
+                    metaWrap.append(versionEl, dateEl);
 
                     const tier = getCompatStatusMeta(item.status, item.works);
                     const statusEl = document.createElement("span");
                     statusEl.className = `compat-report-status is-${tier.id.replace(/_/g, "-")}`;
-                    statusEl.textContent = tier.label;
-                    right.appendChild(statusEl);
+                    statusEl.textContent = tier.shortLabel;
+                    statusEl.title = tier.label;
 
-                    row.append(devWrap, right);
+                    row.append(devWrap, metaWrap, statusEl);
                     reportsEl.appendChild(row);
                 }
 
@@ -1068,51 +1212,52 @@ export function createCompatViewController() {
         return svg;
     }
 
-    function createPresetButton({
+    function createDirectoryRow({
         label,
         kind = "device",
         count = null,
-        metaTag = "",
-        title = "",
+        maxCount = 0,
         isUser = false,
-        isMyReports = false,
-        isListItem = false,
+        title = "",
         onClick,
     }) {
         const btn = document.createElement("button");
         btn.type = "button";
-        btn.className = "compat-preset-button";
+        btn.className = "compat-dir-row";
         if (isUser) btn.classList.add("is-user");
-        if (isMyReports) btn.classList.add("is-my-reports");
-        if (isListItem) btn.classList.add("is-list-item");
         if (title) btn.title = title;
 
+        if (!isUser && Number.isFinite(count) && count > 0 && maxCount > 0) {
+            const pct = Math.max(4, Math.round((count / maxCount) * 100));
+            btn.style.setProperty("--bar-pct", `${pct}%`);
+        }
+
         const lead = document.createElement("span");
-        lead.className = "compat-preset-lead";
+        lead.className = "compat-dir-lead";
         lead.appendChild(createPresetTypeIcon(kind));
 
         const textSpan = document.createElement("span");
-        textSpan.className = "compat-preset-label";
+        textSpan.className = "compat-dir-label";
         textSpan.textContent = label;
         lead.appendChild(textSpan);
 
         btn.appendChild(lead);
 
         const hasCount = Number.isFinite(count) && count > 0;
-        if (metaTag || hasCount) {
+        if (isUser || hasCount) {
             const trail = document.createElement("span");
-            trail.className = "compat-preset-trail";
+            trail.className = "compat-dir-trail";
 
-            if (metaTag) {
-                const tagSpan = document.createElement("span");
-                tagSpan.className = "compat-preset-mine";
-                tagSpan.textContent = metaTag;
-                trail.appendChild(tagSpan);
+            if (isUser) {
+                const yours = document.createElement("span");
+                yours.className = "compat-dir-yours";
+                yours.textContent = "Yours";
+                trail.appendChild(yours);
             }
 
             if (hasCount) {
                 const countSpan = document.createElement("span");
-                countSpan.className = "compat-preset-count";
+                countSpan.className = "compat-dir-count";
                 countSpan.textContent = String(count);
                 trail.appendChild(countSpan);
             }
@@ -1194,23 +1339,7 @@ export function createCompatViewController() {
 
         const myReports = getMyCompatReportsList();
         const storedDevice = getStoredUserDevice();
-
-        if (emptyActionsBox) {
-            emptyActionsBox.replaceChildren(
-                createPresetButton({
-                    label: "My Reports",
-                    kind: "my_reports",
-                    count: myReports.length,
-                    title:
-                        myReports.length > 0
-                            ? `View your ${myReports.length} submitted report${myReports.length === 1 ? "" : "s"}`
-                            : "View compatibility reports submitted from this browser",
-                    isUser: true,
-                    isMyReports: true,
-                    onClick: () => selectHardware({ type: "my_reports" }),
-                })
-            );
-        }
+        const filterText = normalizeText(state.directoryQuery);
 
         const catalogById = new Map();
         for (const dev of state.hardwareIndex?.devices || []) {
@@ -1271,7 +1400,6 @@ export function createCompatViewController() {
                 soc,
                 count: communityCount,
                 isUser: true,
-                metaTag: "Yours",
                 device: cat || (devId ? {
                     id: devId,
                     name: rawDev.deviceName || rawDev.name || label,
@@ -1292,7 +1420,6 @@ export function createCompatViewController() {
                 value: soc,
                 count: communityCount,
                 isUser: true,
-                metaTag: "Yours",
                 title: `Your chipset: ${soc}`,
             });
         };
@@ -1334,69 +1461,75 @@ export function createCompatViewController() {
         for (const dev of state.popularPresets?.devices || []) pushUniqueDevice(dev);
         for (const fallback of FALLBACK_POPULAR_DEVICES) pushUniqueDevice(fallback);
 
-        const combinedSocs = [...userSocs, ...popularSocs];
-        const combinedDevices = [...userDevices, ...popularDevices];
+        const matchesDirFilter = (item) => {
+            if (!filterText) return true;
+            return normalizeText(`${item.value} ${item.soc || ""}`).includes(filterText);
+        };
+
+        const combinedSocs = [...userSocs, ...popularSocs].filter(matchesDirFilter);
+        const combinedDevices = [...userDevices, ...popularDevices].filter(matchesDirFilter);
 
         const buildHardwareColumn = (headingText, kind, items) => {
             const col = document.createElement("div");
-            col.className = "compat-presets-section compat-popular-column";
+            col.className = "compat-popular-column";
 
             const header = document.createElement("div");
             header.className = "compat-popular-column-header";
 
-            const heading = document.createElement("span");
-            heading.className = "compat-presets-group-label";
-            heading.textContent = headingText;
+            const titleWrap = document.createElement("span");
+            titleWrap.className = "compat-popular-column-title";
+            titleWrap.appendChild(createPresetTypeIcon(kind));
+            const titleText = document.createElement("span");
+            titleText.textContent = headingText;
+            titleWrap.appendChild(titleText);
 
             const total = document.createElement("span");
-            total.className = "compat-popular-column-count";
-            total.textContent = `${items.length}`;
+            total.className = "compat-popular-column-meta";
+            total.textContent = `${items.length} listed`;
 
-            header.append(heading, total);
+            header.append(titleWrap, total);
 
             const list = document.createElement("div");
             list.className = "compat-popular-list";
 
-            for (const preset of items) {
-                list.appendChild(
-                    createPresetButton({
-                        label: preset.value,
-                        kind,
-                        count: preset.count || null,
-                        metaTag: preset.metaTag || "",
-                        title: preset.isUser
-                            ? preset.title
-                            : preset.count
-                            ? `${preset.value} — ${preset.count} report${preset.count === 1 ? "" : "s"}`
-                            : preset.value,
-                        isUser: Boolean(preset.isUser),
-                        isListItem: true,
-                        onClick: () => selectPresetItem(preset),
-                    })
+            if (items.length === 0) {
+                const empty = document.createElement("div");
+                empty.className = "compat-dir-empty";
+                empty.textContent = `No matching ${kind === "soc" ? "chipsets" : "devices"}.`;
+                list.appendChild(empty);
+            } else {
+                const maxCount = items.reduce(
+                    (max, it) => (!it.isUser && (it.count || 0) > max ? it.count : max),
+                    0
                 );
+                for (const preset of items) {
+                    list.appendChild(
+                        createDirectoryRow({
+                            label: preset.value,
+                            kind,
+                            count: preset.count || null,
+                            maxCount,
+                            isUser: Boolean(preset.isUser),
+                            title: preset.isUser
+                                ? preset.title
+                                : preset.count
+                                ? `${preset.value} — ${preset.count} report${preset.count === 1 ? "" : "s"}`
+                                : preset.value,
+                            onClick: () => selectPresetItem(preset),
+                        })
+                    );
+                }
             }
 
             col.append(header, list);
             return col;
         };
 
-        if (combinedSocs.length > 0 || combinedDevices.length > 0) {
-            const grid = document.createElement("div");
-            grid.className = "compat-popular-grid";
-
-            if (combinedSocs.length > 0) {
-                grid.appendChild(
-                    buildHardwareColumn("Chipsets (SoC)", "soc", combinedSocs)
-                );
-            }
-            if (combinedDevices.length > 0) {
-                grid.appendChild(
-                    buildHardwareColumn("Devices", "device", combinedDevices)
-                );
-            }
-
-            quickPresetsBox.appendChild(grid);
-        }
+        const grid = document.createElement("div");
+        grid.className = "compat-popular-grid";
+        grid.appendChild(buildHardwareColumn("Chipsets (SoC)", "soc", combinedSocs));
+        grid.appendChild(buildHardwareColumn("Devices", "device", combinedDevices));
+        quickPresetsBox.appendChild(grid);
 
         updateMyReportsButtonUI();
     }
@@ -1436,6 +1569,11 @@ export function createCompatViewController() {
             } else {
                 selectHardware({ type: "my_reports" });
             }
+        });
+
+        directoryFilterInput?.addEventListener("input", () => {
+            state.directoryQuery = directoryFilterInput.value || "";
+            renderQuickPresets();
         });
 
         let hardwareInputTimer = 0;

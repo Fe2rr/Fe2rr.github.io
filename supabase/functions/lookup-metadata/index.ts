@@ -61,7 +61,7 @@ async function verifyGithubAdminPat(request: Request): Promise<boolean> {
     if (!response.ok) return false;
     const repository = await response.json();
     const allowed = repository?.permissions?.push === true || repository?.permissions?.admin === true;
-    githubPermissionCache.set(token, { allowed, expiresAt: Date.now() + 60_000 });
+    githubPermissionCache.set(token, { allowed, expiresAt: Date.now() + 5 * 60_000 });
     return allowed;
   } catch {
     return false;

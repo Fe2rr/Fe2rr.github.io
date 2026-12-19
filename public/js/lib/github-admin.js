@@ -691,7 +691,10 @@ async function readBlobText(cfg, blobSha, pat) {
     }
 }
 
-async function readRepoJsonFile(repoPath, { pat, configOverrides = {}, optional = false } = {}) {
+async function readRepoJsonFile(
+    repoPath,
+    { pat, configOverrides = {}, optional = false, maxAttempts = 4 } = {}
+) {
     const cfg = { ...getSessionConfig(), ...configOverrides };
     const cleanPath = String(repoPath || "").replace(/^\/+/, "");
     try {
@@ -699,7 +702,7 @@ async function readRepoJsonFile(repoPath, { pat, configOverrides = {}, optional 
             try {
                 const { data } = await githubApi(
                     `/repos/${cfg.dataRepo}/contents/${cleanPath}?ref=${encodeURIComponent(cfg.branch)}`,
-                    { pat }
+                    { pat, maxAttempts }
                 );
                 if (data && typeof data === "object" && typeof data.content === "string" && data.encoding === "base64") {
                     const text = decodeBase64Utf8(data.content);
@@ -1173,8 +1176,11 @@ async function tryLocalLookup(mode, url) {
     }
 }
 
+let edgeLookupMissingUntil = 0;
+
 async function tryEdgeLookup(mode, url, pat) {
     if (!LOOKUP_METADATA_API_URL || !pat) return null;
+    if (Date.now() < edgeLookupMissingUntil) return null;
     try {
         const res = await fetch(LOOKUP_METADATA_API_URL, {
             method: "POST",
@@ -1185,13 +1191,15 @@ async function tryEdgeLookup(mode, url, pat) {
             },
             body: JSON.stringify({ mode, url }),
             cache: "no-store",
-            signal: AbortSignal.timeout(9000),
+            signal: AbortSignal.timeout(14_000),
         });
+        if (res.status === 404 || res.status === 405 || res.status === 501) {
+            // Avoid wasting a round trip on every lookup when the Edge Function isn't deployed yet
+            edgeLookupMissingUntil = Date.now() + 5 * 60_000;
+            return null;
+        }
         if (
             res.status === 401 ||
-            res.status === 404 ||
-            res.status === 405 ||
-            res.status === 501 ||
             res.status === 502 ||
             res.status === 503 ||
             res.status === 504
@@ -1211,6 +1219,7 @@ async function tryEdgeLookup(mode, url, pat) {
             }
             return null;
         }
+        edgeLookupMissingUntil = 0;
         return payload.data || null;
     } catch (error) {
         if (error?.fromLookupApi) throw error;
@@ -1416,36 +1425,28 @@ async function waitForLookupResultFile(
     cfg,
     requestId,
     dispatchedAt,
-    { pat, timeoutMs = 180_000, pollIntervalMs = 1000 } = {}
+    { pat, timeoutMs = 180_000, pollIntervalMs = 2500, onStatus } = {}
 ) {
     const resultPath = `private/lookup-results/${requestId}.json`;
     const startedAt = Date.now();
-    const intervalMs = Math.max(750, Math.min(Number(pollIntervalMs) || 1000, 1500));
+    const baseIntervalMs = Math.max(2000, Math.min(Number(pollIntervalMs) || 2500, 4000));
     let matchedRunId = null;
+    let lastRunStatus = "";
     let lastRunCheckAt = 0;
 
-    // Wait briefly so GitHub has time to create the workflow run before the first poll
-    await new Promise((r) => setTimeout(r, 1600));
+    // Wait briefly so GitHub creates the workflow run before polling
+    await new Promise((r) => setTimeout(r, 2200));
 
     while (Date.now() - startedAt < timeoutMs) {
-        const fileRes = await readRepoJsonFile(resultPath, {
-            pat,
-            configOverrides: cfg,
-            optional: true,
-        });
-        if (!fileRes.missing && fileRes.data) {
-            if (!fileRes.data.ok) {
-                throw new Error(fileRes.data.error || "La consulta en GitHub Actions falló.");
-            }
-            return fileRes.data.data;
-        }
+        const elapsedMs = Date.now() - startedAt;
+        const shouldCheckRun = Date.now() - lastRunCheckAt >= 3500 || !matchedRunId;
 
-        if (Date.now() - lastRunCheckAt >= 3000) {
+        if (shouldCheckRun) {
             lastRunCheckAt = Date.now();
             try {
                 const { data } = await githubApi(
-                    `/repos/${cfg.codeRepo}/actions/workflows/${encodeURIComponent(cfg.lookupWorkflow)}/runs?event=workflow_dispatch&per_page=5`,
-                    { pat }
+                    `/repos/${cfg.codeRepo}/actions/workflows/${encodeURIComponent(cfg.lookupWorkflow)}/runs?event=workflow_dispatch&per_page=8`,
+                    { pat, maxAttempts: 2 }
                 );
                 const runs = Array.isArray(data?.workflow_runs) ? data.workflow_runs : [];
                 const matchedRun = matchedRunId
@@ -1453,6 +1454,17 @@ async function waitForLookupResultFile(
                     : runs.find((r) => Date.parse(r.created_at || "") >= dispatchedAt);
                 if (matchedRun) {
                     matchedRunId = matchedRun.id;
+                    const nextStatus = String(matchedRun.status || "");
+                    if (nextStatus !== lastRunStatus && typeof onStatus === "function") {
+                        lastRunStatus = nextStatus;
+                        if (nextStatus === "queued" || nextStatus === "waiting") {
+                            onStatus("En cola en GitHub Actions…");
+                        } else if (nextStatus === "in_progress") {
+                            onStatus("Ejecutando consulta en GitHub Actions…");
+                        }
+                    } else {
+                        lastRunStatus = nextStatus;
+                    }
                     if (matchedRun.status === "completed") {
                         if (matchedRun.conclusion !== "success") {
                             throw new Error(
@@ -1463,6 +1475,7 @@ async function waitForLookupResultFile(
                             pat,
                             configOverrides: cfg,
                             optional: true,
+                            maxAttempts: 2,
                         });
                         if (!finalRes.missing && finalRes.data) {
                             if (!finalRes.data.ok) {
@@ -1474,14 +1487,34 @@ async function waitForLookupResultFile(
                     }
                 }
             } catch (statusErr) {
-                if (statusErr?.message?.includes(cfg.lookupWorkflow) || statusErr?.message?.includes("archivo de resultado")) {
+                if (
+                    statusErr?.message?.includes(cfg.lookupWorkflow) ||
+                    statusErr?.message?.includes("archivo de resultado")
+                ) {
                     throw statusErr;
                 }
                 // Keep polling result file if run-status check hit transient error
             }
         }
 
-        await new Promise((r) => setTimeout(r, intervalMs));
+        // Skip redundant /contents/ checks while the Actions runner hasn't started yet
+        if (lastRunStatus !== "queued" && lastRunStatus !== "waiting") {
+            const fileRes = await readRepoJsonFile(resultPath, {
+                pat,
+                configOverrides: cfg,
+                optional: true,
+                maxAttempts: 2,
+            });
+            if (!fileRes.missing && fileRes.data) {
+                if (!fileRes.data.ok) {
+                    throw new Error(fileRes.data.error || "La consulta en GitHub Actions falló.");
+                }
+                return fileRes.data.data;
+            }
+        }
+
+        const nextDelayMs = elapsedMs > 35_000 ? Math.max(baseIntervalMs, 4000) : baseIntervalMs;
+        await new Promise((r) => setTimeout(r, nextDelayMs));
     }
 
     throw new Error(`Tiempo de espera agotado esperando ${cfg.lookupWorkflow}.`);
@@ -1492,6 +1525,7 @@ export async function runGithubLookup(mode, url, options = {}) {
     const cleanUrl = String(url || "").trim();
     const cfg = { ...getSessionConfig(), ...options.configOverrides };
     const pat = options.pat || getStoredGithubPat();
+    const onStatus = typeof options.onStatus === "function" ? options.onStatus : null;
     const cacheKey = cleanMode !== "optimize_cover" ? `${cleanMode}|${cleanUrl}` : "";
 
     if (!options.bypassCache && cacheKey && lookupResultCache.has(cacheKey)) {
@@ -1535,6 +1569,14 @@ export async function runGithubLookup(mode, url, options = {}) {
         }
     }
 
+    if (onStatus) {
+        onStatus(
+            cleanMode === "optimize_cover"
+                ? "Iniciando optimización en GitHub Actions…"
+                : "Iniciando consulta en GitHub Actions…"
+        );
+    }
+
     const requestId = `req_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
     const { dispatchedAt } = await dispatchWorkflow(
         cfg.lookupWorkflow,
@@ -1549,7 +1591,8 @@ export async function runGithubLookup(mode, url, options = {}) {
     const result = await waitForLookupResultFile(cfg, requestId, dispatchedAt, {
         pat,
         timeoutMs: options.timeoutMs || 180_000,
-        pollIntervalMs: options.pollIntervalMs || 1000,
+        pollIntervalMs: options.pollIntervalMs || 2500,
+        onStatus,
     });
     setCachedLookupResult(cacheKey, result);
     return result;

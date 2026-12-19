@@ -25,7 +25,7 @@ on:
         default: ""
 
 concurrency:
-  group: napl-metadata-lookup
+  group: napl-metadata-lookup-${{ inputs.mode == 'optimize_cover' && 'cover' || (inputs.request_id || inputs.mode) }}
   cancel-in-progress: false
 
 permissions:

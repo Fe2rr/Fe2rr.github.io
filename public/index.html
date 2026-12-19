@@ -156,7 +156,7 @@
         })();
     </script>
 
-    <link rel="modulepreload" href="js/home.js?v=51">
+    <link rel="modulepreload" href="js/home.js?v=52">
     <link rel="modulepreload" href="js/lib/helpers.js">
     <link rel="modulepreload" href="js/lib/catalog-schema.js">
     <link rel="modulepreload" href="js/lib/data.js">
@@ -169,7 +169,7 @@
     <link rel="stylesheet" href="assets/css/loading.css?v=7">
     <link rel="stylesheet" href="assets/css/home.css?v=48">
     <link rel="stylesheet" href="assets/css/game.css?v=58">
-    <link rel="stylesheet" href="assets/css/compatibility.css?v=15">
+    <link rel="stylesheet" href="assets/css/compatibility.css?v=16">
     <link rel="stylesheet" href="assets/css/skeleton.css?v=21">
     <!-- Google Tag Manager (deferred to avoid competing with initial paint) -->
     <script>
@@ -1122,38 +1122,31 @@
                 ← Back to Catalog
             </button>
             <button id="compat-my-reports-button" type="button" class="compat-my-reports-btn">
-                My Reports
+                <svg class="compat-btn-icon" xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <rect x="8" y="2" width="8" height="4" rx="1" ry="1"/>
+                    <path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/>
+                    <path d="M9 12h6"/>
+                    <path d="M9 16h4"/>
+                </svg>
+                <span id="compat-my-reports-label">My Reports</span>
+                <span id="compat-my-reports-count" class="compat-my-reports-count" hidden>0</span>
             </button>
         </div>
 
         <section class="compat-hero">
             <div class="compat-hero-copy">
-                <h2 class="compat-hero-title">Check Device &amp; SoC Compatibility</h2>
+                <h2 class="compat-hero-title">Check Compatibility</h2>
                 <p class="compat-hero-subtitle">
-                    Search your Android phone, tablet, handheld, or chipset to inspect which game ports people have tested.
+                    Look up any Android phone, tablet, handheld, or chipset to see how game ports perform in community tests.
+                </p>
+                <p class="compat-hero-note">
+                    Results reflect each reporter's port version, GPU drivers, and Android build — treat them as a practical reference.
                 </p>
             </div>
-        </section>
 
-        <div class="compat-advisory" role="note">
-            <svg class="compat-advisory-icon" xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <circle cx="12" cy="12" r="10"/>
-                <path d="M12 16v-4"/>
-                <path d="M12 8h.01"/>
-            </svg>
-            <p class="compat-advisory-text">
-                <strong>Community reports:</strong> statuses reflect each user's tested device, port version, GPU drivers, and Android build — use them as a practical reference rather than a guarantee.
-            </p>
-        </div>
-
-        <section class="compat-hardware-panel" aria-label="Device or SoC search">
-            <label for="hardware-search-input" class="compat-panel-label">
-                Device model or SoC chipset
-            </label>
-
-            <form id="hardware-search-form" class="compat-hardware-form" autocomplete="off">
+            <form id="hardware-search-form" class="compat-hardware-form" autocomplete="off" aria-label="Device or SoC search">
                 <div class="compat-hardware-input-wrap">
-                    <svg class="compat-input-icon" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <svg class="compat-input-icon" xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                         <circle cx="11" cy="11" r="8"/>
                         <path d="m21 21-4.3-4.3"/>
                     </svg>
@@ -1161,7 +1154,7 @@
                         type="search"
                         id="hardware-search-input"
                         class="compat-hardware-input"
-                        placeholder="Type device or SoC (e.g. Poco F5, Odin 2, Snapdragon 8 Gen 2, Helio G99)"
+                        placeholder="Search device or chipset (e.g. Poco F6, Odin 2, Snapdragon 8 Gen 2)"
                         aria-label="Search device model or SoC"
                         autocomplete="off"
                     >
@@ -1175,23 +1168,26 @@
                     Search
                 </button>
             </form>
-
-            <div id="hardware-active-bar" class="compat-active-bar" hidden>
-                <div class="compat-active-info">
-                    <span id="hardware-active-label" class="compat-active-label"></span>
-                    <span id="hardware-active-meta" class="compat-active-meta"></span>
-                </div>
-                <div class="compat-active-actions">
-                    <button
-                        type="button"
-                        id="hardware-clear-button"
-                        class="compat-clear-button"
-                    >
-                        Clear
-                    </button>
-                </div>
-            </div>
         </section>
+
+        <div id="hardware-active-bar" class="compat-active-bar" hidden>
+            <div class="compat-active-info">
+                <span id="hardware-active-kind" class="compat-active-kind"></span>
+                <span id="hardware-active-label" class="compat-active-label"></span>
+                <span id="hardware-active-meta" class="compat-active-meta"></span>
+            </div>
+            <div class="compat-active-actions">
+                <button
+                    type="button"
+                    id="hardware-clear-button"
+                    class="compat-clear-button"
+                >
+                    Clear selection
+                </button>
+            </div>
+        </div>
+
+        <section id="compat-summary-strip" class="compat-summary-strip" hidden aria-label="Compatibility summary"></section>
 
         <section id="results-toolbar" class="compat-results-toolbar" hidden>
             <div class="compat-filter-row">
@@ -1204,7 +1200,7 @@
                         type="search"
                         id="results-filter-input"
                         class="compat-filter-input"
-                        placeholder="Filter tested games, port projects, developers, or platforms..."
+                        placeholder="Filter games, projects, developers, or platforms..."
                         aria-label="Filter compatibility results"
                         autocomplete="off"
                     >
@@ -1279,16 +1275,16 @@
                         All tiers
                     </button>
                     <button type="button" class="compat-status-filter" data-status="playable_60">
-                        Playable 60fps
+                        60 fps
                     </button>
                     <button type="button" class="compat-status-filter" data-status="playable_30">
-                        Playable 30fps
+                        30 fps
                     </button>
                     <button type="button" class="compat-status-filter" data-status="low_fps">
                         Low FPS
                     </button>
                     <button type="button" class="compat-status-filter" data-status="crash">
-                        Crash / No boot
+                        Crash
                     </button>
                 </div>
             </div>
@@ -1297,15 +1293,27 @@
         <div id="compat-status" class="compat-status-line" role="status" aria-live="polite"></div>
 
         <section id="compat-empty-prompt" class="compat-empty-prompt">
-            <div class="compat-empty-top">
-                <div class="compat-empty-heading">
-                    <span class="compat-empty-kicker">Quick Access</span>
-                    <p class="compat-empty-title">Select a chipset or device to start</p>
-                    <p class="compat-empty-description">
-                        Your saved and reported hardware appear first in each list, followed by popular chipsets and devices.
+            <div class="compat-directory-toolbar">
+                <div class="compat-directory-heading">
+                    <h3 class="compat-directory-title">Hardware directory</h3>
+                    <p class="compat-directory-subtitle">
+                        Your saved hardware is pinned at the top of each list, ranked by community reports.
                     </p>
                 </div>
-                <div id="compat-empty-actions" class="compat-empty-actions"></div>
+                <div class="compat-directory-filter-wrap">
+                    <svg class="compat-input-icon" xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <circle cx="11" cy="11" r="8"/>
+                        <path d="m21 21-4.3-4.3"/>
+                    </svg>
+                    <input
+                        type="search"
+                        id="compat-directory-filter"
+                        class="compat-directory-filter"
+                        placeholder="Filter lists..."
+                        aria-label="Filter chipsets and devices directory"
+                        autocomplete="off"
+                    >
+                </div>
             </div>
             <div id="compat-quick-presets" class="compat-quick-presets"></div>
         </section>
@@ -1334,7 +1342,7 @@
     </svg>
 </button>
 
-<script type="module" src="js/home.js?v=51"></script>
+<script type="module" src="js/home.js?v=52"></script>
 
 
 </body>
