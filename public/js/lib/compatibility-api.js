@@ -1158,6 +1158,53 @@ export async function loadGameCompatibility(portIds, fresh = false) {
     }
 }
 
+let allCompatCache = null;
+let allCompatPromise = null;
+
+export async function loadAllCompatibilitySummaries(forceRefresh = false) {
+    if (!forceRefresh && allCompatCache) {
+        return { ...allCompatCache, ...readCompatOverrides() };
+    }
+
+    if (!forceRefresh && allCompatPromise) {
+        const base = await allCompatPromise;
+        return { ...(base || {}), ...readCompatOverrides() };
+    }
+
+    const request = (async () => {
+        try {
+            const snapshot = await loadCommunitySummary(forceRefresh);
+            const rawCompat = snapshot?.compatibility;
+            const normalized = {};
+
+            if (rawCompat && typeof rawCompat === "object") {
+                for (const [portId, entry] of Object.entries(rawCompat)) {
+                    const cleanId = String(portId || "").trim();
+                    if (!cleanId || !entry || typeof entry !== "object") continue;
+                    normalized[cleanId] = normalizeCompatSummary(entry);
+                }
+            }
+
+            allCompatCache = normalized;
+            return normalized;
+        } catch (error) {
+            console.warn(
+                "NAPL: could not load static compatibility summaries.",
+                error
+            );
+            return allCompatCache || {};
+        } finally {
+            if (allCompatPromise === request) {
+                allCompatPromise = null;
+            }
+        }
+    })();
+
+    allCompatPromise = request;
+    const base = await request;
+    return { ...(base || {}), ...readCompatOverrides() };
+}
+
 export function createCompatibilityActions() {
     return {
         async loadSummary(portId) {

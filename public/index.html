@@ -156,21 +156,21 @@
         })();
     </script>
 
-    <link rel="modulepreload" href="js/home.js?v=52">
+    <link rel="modulepreload" href="js/home.js?v=64">
     <link rel="modulepreload" href="js/lib/helpers.js">
     <link rel="modulepreload" href="js/lib/catalog-schema.js">
     <link rel="modulepreload" href="js/lib/data.js">
     <link rel="modulepreload" href="js/lib/cover-fallback.js">
-    <link rel="modulepreload" href="js/ui/categories.js?v=15">
-    <link rel="modulepreload" href="js/ui/game-card.js?v=8">
+    <link rel="modulepreload" href="js/ui/categories.js?v=20">
+    <link rel="modulepreload" href="js/ui/game-card.js?v=12">
 
     <link rel="stylesheet" href="assets/css/main.css?v=25">
-    <link rel="stylesheet" href="assets/css/components.css?v=47">
+    <link rel="stylesheet" href="assets/css/components.css?v=55">
     <link rel="stylesheet" href="assets/css/loading.css?v=7">
-    <link rel="stylesheet" href="assets/css/home.css?v=48">
-    <link rel="stylesheet" href="assets/css/game.css?v=58">
-    <link rel="stylesheet" href="assets/css/compatibility.css?v=16">
-    <link rel="stylesheet" href="assets/css/skeleton.css?v=21">
+    <link rel="stylesheet" href="assets/css/home.css?v=50">
+    <link rel="stylesheet" href="assets/css/game.css?v=59">
+    <link rel="stylesheet" href="assets/css/compatibility.css?v=23">
+    <link rel="stylesheet" href="assets/css/skeleton.css?v=26">
     <!-- Google Tag Manager (deferred to avoid competing with initial paint) -->
     <script>
         (function(w,d,s,l,i){
@@ -1158,6 +1158,19 @@
                         aria-label="Search device model or SoC"
                         autocomplete="off"
                     >
+                    <button
+                        type="button"
+                        id="hardware-clear-button"
+                        class="compat-input-clear"
+                        aria-label="Clear search"
+                        title="Clear"
+                        hidden
+                    >
+                        <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <path d="M18 6 6 18"/>
+                            <path d="m6 6 12 12"/>
+                        </svg>
+                    </button>
                     <div
                         id="hardware-suggestions"
                         class="compat-hardware-suggestions"
@@ -1175,15 +1188,6 @@
                 <span id="hardware-active-kind" class="compat-active-kind"></span>
                 <span id="hardware-active-label" class="compat-active-label"></span>
                 <span id="hardware-active-meta" class="compat-active-meta"></span>
-            </div>
-            <div class="compat-active-actions">
-                <button
-                    type="button"
-                    id="hardware-clear-button"
-                    class="compat-clear-button"
-                >
-                    Clear selection
-                </button>
             </div>
         </div>
 
@@ -1293,27 +1297,8 @@
         <div id="compat-status" class="compat-status-line" role="status" aria-live="polite"></div>
 
         <section id="compat-empty-prompt" class="compat-empty-prompt">
-            <div class="compat-directory-toolbar">
-                <div class="compat-directory-heading">
-                    <h3 class="compat-directory-title">Hardware directory</h3>
-                    <p class="compat-directory-subtitle">
-                        Your saved hardware is pinned at the top of each list, ranked by community reports.
-                    </p>
-                </div>
-                <div class="compat-directory-filter-wrap">
-                    <svg class="compat-input-icon" xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                        <circle cx="11" cy="11" r="8"/>
-                        <path d="m21 21-4.3-4.3"/>
-                    </svg>
-                    <input
-                        type="search"
-                        id="compat-directory-filter"
-                        class="compat-directory-filter"
-                        placeholder="Filter lists..."
-                        aria-label="Filter chipsets and devices directory"
-                        autocomplete="off"
-                    >
-                </div>
+            <div class="compat-directory-heading">
+                <h2 class="compat-directory-title">Popular hardware</h2>
             </div>
             <div id="compat-quick-presets" class="compat-quick-presets"></div>
         </section>
@@ -1342,7 +1327,7 @@
     </svg>
 </button>
 
-<script type="module" src="js/home.js?v=52"></script>
+<script type="module" src="js/home.js?v=64"></script>
 
 
 </body>

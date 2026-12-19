@@ -96,6 +96,298 @@ function getActivityPortForSort(game, fallbackPort, sortMode) {
     return bestPort || fallbackPort || getRepresentativePort(game);
 }
 
+export function getBestPortRating(game, ratingsMap) {
+    if (!game || !Array.isArray(game.ports) || !ratingsMap || typeof ratingsMap !== "object") {
+        return null;
+    }
+
+    let best = null;
+    for (const port of game.ports) {
+        const portId = String(port?.portId || "").trim();
+        if (!portId) continue;
+        const entry = ratingsMap[portId];
+        const votes = Number(entry?.votes) || 0;
+        const avg = Number(entry?.avg) || 0;
+        const score = Number(entry?.score) || 0;
+        if (votes <= 0 || avg <= 0) continue;
+
+        if (
+            !best ||
+            avg > best.avg ||
+            (avg === best.avg && votes > best.votes) ||
+            (avg === best.avg && votes === best.votes && score > best.score)
+        ) {
+            best = { avg, votes, score, portId };
+        }
+    }
+
+    return best;
+}
+
+function resolveNotificationPortId(game, notification) {
+    if (!notification || !Array.isArray(game?.ports)) return "";
+    const portKey = String(notification.portKey || "").trim();
+    if (portKey.startsWith("id:")) {
+        const rawId = portKey.slice(3).trim();
+        if (rawId) return rawId;
+    }
+    const targetName = String(notification.portName || "").trim().toLowerCase();
+    if (targetName) {
+        const matched = game.ports.find(
+            (p) => getPortDisplayName(p).toLowerCase() === targetName
+        );
+        if (matched?.portId) return String(matched.portId).trim();
+    }
+    return "";
+}
+
+function createCardRatingElement(bestRating) {
+    const ratingEl = document.createElement("span");
+    ratingEl.className = "home-game-rating";
+    if (!bestRating) {
+        ratingEl.hidden = true;
+        return ratingEl;
+    }
+
+    const formatted = bestRating.avg.toFixed(1);
+    const voteWord = bestRating.votes === 1 ? "vote" : "votes";
+    ratingEl.title = `Top port rating: ${formatted} / 5 (${bestRating.votes} ${voteWord})`;
+    ratingEl.setAttribute(
+        "aria-label",
+        `Top port rating ${formatted} out of 5 from ${bestRating.votes} ${voteWord}`
+    );
+
+    const star = document.createElement("span");
+    star.className = "home-game-rating-star";
+    star.setAttribute("aria-hidden", "true");
+    star.textContent = "★";
+
+    const value = document.createElement("span");
+    value.className = "home-game-rating-value";
+    value.textContent = formatted;
+
+    ratingEl.append(star, value);
+    return ratingEl;
+}
+
+export function updateHomeCardRating(cardElement, game, ratingsMap) {
+    if (!cardElement || !game) return;
+    const bestRating = getBestPortRating(game, ratingsMap);
+    const existing = cardElement.querySelector(".home-game-rating");
+    if (!existing) {
+        if (!bestRating) return;
+        const topActions = cardElement.querySelector(".home-game-top-actions");
+        if (topActions) {
+            topActions.prepend(createCardRatingElement(bestRating));
+        }
+        return;
+    }
+
+    if (!bestRating) {
+        existing.hidden = true;
+        return;
+    }
+
+    const replacement = createCardRatingElement(bestRating);
+    existing.replaceWith(replacement);
+}
+
+export function getGameCompatibilityAggregate(game, compatMap) {
+    const empty = {
+        total: 0,
+        playable: 0,
+        playablePct: null,
+        dominantTier: "empty",
+        counts: {
+            playable_60: 0,
+            playable_30: 0,
+            low_fps: 0,
+            crash: 0,
+        },
+    };
+
+    if (!game || !Array.isArray(game.ports) || !compatMap || typeof compatMap !== "object") {
+        return empty;
+    }
+
+    let playable_60 = 0;
+    let playable_30 = 0;
+    let low_fps = 0;
+    let crash = 0;
+
+    for (const port of game.ports) {
+        const portId = String(port?.portId || "").trim();
+        if (!portId) continue;
+        const entry = compatMap[portId];
+        if (!entry || typeof entry !== "object") continue;
+        const counts = entry.counts;
+        if (counts && typeof counts === "object") {
+            playable_60 += Math.max(0, Number(counts.playable_60) || 0);
+            playable_30 += Math.max(0, Number(counts.playable_30) || 0);
+            low_fps += Math.max(0, Number(counts.low_fps) || 0);
+            crash += Math.max(0, Number(counts.crash) || 0);
+        } else {
+            playable_30 += Math.max(0, Number(entry.yes) || 0);
+            crash += Math.max(0, Number(entry.no) || 0);
+        }
+    }
+
+    const playable = playable_60 + playable_30;
+    const total = playable + low_fps + crash;
+    if (total <= 0) {
+        return empty;
+    }
+
+    const playablePct = Math.round((playable / total) * 100);
+    let dominantTier = "playable-30";
+    if (playablePct >= 70 && playable_60 >= playable_30) {
+        dominantTier = "playable-60";
+    } else if (playablePct >= 60) {
+        dominantTier = "playable-30";
+    } else if (low_fps >= crash && playablePct >= 30) {
+        dominantTier = "low-fps";
+    } else {
+        dominantTier = "crash";
+    }
+
+    return {
+        total,
+        playable,
+        playablePct,
+        dominantTier,
+        counts: { playable_60, playable_30, low_fps, crash },
+    };
+}
+
+function createCardReportsBar(compatAggregate) {
+    const agg = compatAggregate && compatAggregate.total > 0 ? compatAggregate : null;
+
+    const footer = document.createElement("div");
+    footer.className = `home-game-reports ${agg ? `has-reports is-tier-${agg.dominantTier}` : "is-empty"}`;
+
+    const infoRow = document.createElement("div");
+    infoRow.className = "home-game-reports-info";
+
+    const statusWrap = document.createElement("span");
+    statusWrap.className = "home-game-reports-status";
+
+    const statusDot = document.createElement("span");
+    statusDot.className = "home-game-reports-dot";
+    statusDot.setAttribute("aria-hidden", "true");
+
+    const statusLabel = document.createElement("span");
+    statusLabel.className = "home-game-reports-label";
+
+    const rightWrap = document.createElement("div");
+    rightWrap.className = "home-game-reports-right";
+
+    const countEl = document.createElement("span");
+    countEl.className = "home-game-reports-count";
+
+    const breakdownEl = document.createElement("span");
+    breakdownEl.className = "home-game-reports-breakdown";
+    breakdownEl.setAttribute("aria-hidden", "true");
+
+    const meter = document.createElement("div");
+    meter.className = `home-game-reports-meter${agg ? "" : " is-empty"}`;
+    meter.setAttribute("aria-hidden", "true");
+
+    if (agg) {
+        const { playable_60, playable_30, low_fps, crash } = agg.counts;
+        const reportWord = agg.total === 1 ? "report" : "reports";
+
+        const labelFull = document.createElement("span");
+        labelFull.className = "home-game-reports-text-full";
+        labelFull.textContent = `${agg.playablePct}% playable`;
+
+        const labelShort = document.createElement("span");
+        labelShort.className = "home-game-reports-text-short";
+        labelShort.textContent = `${agg.playablePct}%`;
+
+        statusLabel.append(labelFull, labelShort);
+
+        const countFull = document.createElement("span");
+        countFull.className = "home-game-reports-text-full";
+        countFull.textContent = `${agg.total} ${reportWord}`;
+
+        const countShort = document.createElement("span");
+        countShort.className = "home-game-reports-text-short";
+        countShort.textContent = `${agg.total}`;
+
+        countEl.append(countFull, countShort);
+
+        const breakdownParts = [];
+        if (playable_60 > 0) breakdownParts.push(`${playable_60} at 60fps`);
+        if (playable_30 > 0) breakdownParts.push(`${playable_30} at 30fps`);
+        if (low_fps > 0) breakdownParts.push(`${low_fps} low FPS`);
+        if (crash > 0) breakdownParts.push(`${crash} crash`);
+
+        const detailText = `${agg.playablePct}% playable (${agg.total} ${reportWord}): ${breakdownParts.join(", ")}`;
+        footer.title = detailText;
+        footer.setAttribute("aria-label", `Compatibility reports: ${detailText}`);
+
+        const segments = [
+            { cls: "is-playable-60", count: playable_60, label: "60fps" },
+            { cls: "is-playable-30", count: playable_30, label: "30fps" },
+            { cls: "is-low-fps", count: low_fps, label: "low" },
+            { cls: "is-crash", count: crash, label: "crash" },
+        ];
+        for (const seg of segments) {
+            if (seg.count <= 0) continue;
+            const segEl = document.createElement("span");
+            segEl.className = `home-game-reports-seg ${seg.cls}`;
+            segEl.style.width = `${(seg.count / agg.total) * 100}%`;
+            meter.appendChild(segEl);
+
+            const chip = document.createElement("span");
+            chip.className = `home-game-reports-legend-item ${seg.cls}`;
+            const chipDot = document.createElement("span");
+            chipDot.className = "home-game-reports-legend-dot";
+            const chipText = document.createElement("span");
+            chipText.className = "home-game-reports-legend-text";
+            chipText.textContent = `${seg.label} ${seg.count}`;
+            chip.append(chipDot, chipText);
+            breakdownEl.appendChild(chip);
+        }
+    } else {
+        const labelFull = document.createElement("span");
+        labelFull.className = "home-game-reports-text-full";
+        labelFull.textContent = "No reports yet";
+
+        const labelShort = document.createElement("span");
+        labelShort.className = "home-game-reports-text-short";
+        labelShort.textContent = "No reports";
+
+        statusLabel.append(labelFull, labelShort);
+        footer.title = "No compatibility reports yet";
+        footer.setAttribute("aria-label", "No compatibility reports yet");
+    }
+
+    statusWrap.append(statusDot, statusLabel);
+    rightWrap.append(countEl);
+    if (agg) {
+        rightWrap.append(breakdownEl);
+    }
+    infoRow.append(statusWrap, rightWrap);
+    footer.append(infoRow, meter);
+    return footer;
+}
+
+export function updateHomeCardCompat(cardElement, game, compatMap) {
+    if (!cardElement || !game) return;
+    const agg = getGameCompatibilityAggregate(game, compatMap);
+    const existing = cardElement.querySelector(".home-game-reports");
+    const replacement = createCardReportsBar(agg);
+    if (existing) {
+        existing.replaceWith(replacement);
+    } else {
+        const mainPane =
+            cardElement.querySelector(".home-game-main") ||
+            cardElement.querySelector(".home-game-link");
+        if (mainPane) mainPane.appendChild(replacement);
+    }
+}
+
 export function getGamePlatformLabel(game, port) {
     let platforms = [];
 
@@ -261,10 +553,26 @@ export function createHomeGameCard(game, port, options = {}) {
         element.dataset.gameSlug = game.slug;
     }
 
+    const sortMode = String(options.sortMode || "").trim();
+    const showPortsSummary = options.showPort !== false;
+    const activityPort =
+        showPortsSummary && (sortMode === "added" || sortMode === "updated")
+            ? options.hasScopedPortFilter && port
+                ? port
+                : getActivityPortForSort(game, port, sortMode)
+            : null;
+    const unreadNotification = getUnreadNotificationForGame(game?.slug);
+    const focusPortId =
+        String(activityPort?.portId || "").trim() ||
+        resolveNotificationPortId(game, unreadNotification);
+
     const link = document.createElement("a");
     link.className = "home-game-link";
     const gameUrl = new URL("./", window.location.href);
     gameUrl.searchParams.set("game", game.slug);
+    if (focusPortId) {
+        gameUrl.searchParams.set("port", focusPortId);
+    }
     if (options.returnUrl && options.returnUrl !== "./") {
         gameUrl.searchParams.set("return", options.returnUrl);
     }
@@ -275,7 +583,14 @@ export function createHomeGameCard(game, port, options = {}) {
 
     const coverUrl = String(game.coverUrl || "").trim();
 
+    let ambientLayer = null;
+
     if (isRenderableCoverUrl(coverUrl)) {
+        ambientLayer = document.createElement("div");
+        ambientLayer.className = "home-game-ambient-layer";
+        ambientLayer.setAttribute("aria-hidden", "true");
+        element.appendChild(ambientLayer);
+
         const cover = document.createElement("img");
         cover.className = "home-game-cover";
         cover.alt = `${game.name} cover`;
@@ -284,6 +599,37 @@ export function createHomeGameCard(game, port, options = {}) {
         cover.decoding = "async";
         cover.referrerPolicy = "no-referrer";
         const GRID_COVER_TARGET_RATIO = 130 / 183;
+        const syncAmbientCover = () => {
+            if (!ambientLayer || !ambientLayer.isConnected) return;
+            const resolvedSrc = cover.currentSrc || cover.src;
+            if (!resolvedSrc) return;
+            if (ambientLayer.childElementCount > 0) return;
+            const ambientImg = document.createElement("img");
+            ambientImg.className = "home-game-ambient";
+            ambientImg.alt = "";
+            ambientImg.decoding = "async";
+            ambientImg.referrerPolicy = "no-referrer";
+            ambientImg.setAttribute("aria-hidden", "true");
+            ambientImg.addEventListener(
+                "load",
+                () => ambientImg.classList.add("is-loaded"),
+                { once: true }
+            );
+            ambientImg.addEventListener(
+                "error",
+                () => {
+                    ambientImg.remove();
+                    ambientLayer?.remove();
+                    ambientLayer = null;
+                },
+                { once: true }
+            );
+            ambientImg.src = resolvedSrc;
+            ambientLayer.appendChild(ambientImg);
+            if (ambientImg.complete && ambientImg.naturalWidth > 0) {
+                ambientImg.classList.add("is-loaded");
+            }
+        };
         const markLoaded = () => {
             const imgRatio =
                 cover.naturalWidth > 0 && cover.naturalHeight > 0
@@ -294,6 +640,7 @@ export function createHomeGameCard(game, port, options = {}) {
             coverContainer.classList.toggle("is-cover-contain", isWiderThanFrame);
             coverContainer.classList.toggle("is-cover-crop", !isWiderThanFrame);
             coverContainer.classList.add("is-loaded");
+            syncAmbientCover();
         };
         cover.addEventListener("load", markLoaded, { once: true });
 
@@ -301,6 +648,8 @@ export function createHomeGameCard(game, port, options = {}) {
 
         loadOptimizedCoverImage(cover, coverUrl, () => {
             cover.remove();
+            ambientLayer?.remove();
+            ambientLayer = null;
             coverContainer.classList.remove(
                 "is-loaded",
                 "is-cover-contain",
@@ -316,7 +665,6 @@ export function createHomeGameCard(game, port, options = {}) {
         coverContainer.classList.add("cover-unavailable");
     }
 
-    const unreadNotification = getUnreadNotificationForGame(game?.slug);
     if (unreadNotification) {
         const updateBadge = createCardUpdateBadge(unreadNotification);
         if (updateBadge) {
@@ -342,7 +690,6 @@ export function createHomeGameCard(game, port, options = {}) {
     const portSources = collectGamePortSources(game, {
         includeDuplicates: true,
     });
-    const showPortsSummary = options.showPort !== false;
 
     const headerRow = document.createElement("div");
     headerRow.className = "home-game-header-row";
@@ -351,51 +698,6 @@ export function createHomeGameCard(game, port, options = {}) {
     name.className = "home-game-name";
     name.textContent = game.name;
     headerRow.appendChild(name);
-
-    if ((showPortsSummary && totalPorts > 0) || portSources.length > 0) {
-        const portRow = document.createElement("div");
-        portRow.className = "home-game-port-row";
-
-        if (showPortsSummary && totalPorts > 0) {
-            const portsCount = document.createElement("span");
-            portsCount.className = "home-game-ports-count";
-            portsCount.textContent = `Ports: ${totalPorts}`;
-            portRow.appendChild(portsCount);
-        }
-
-        if (portSources.length > 0) {
-            const sourcesEl = document.createElement("span");
-            sourcesEl.className = "home-game-sources";
-            const maxVisibleSources = 8;
-            const visibleSources = portSources.slice(0, maxVisibleSources);
-            const sourceNames = portSources.map((s) => s.label).join(", ");
-            sourcesEl.title =
-                portSources.length > 1
-                    ? `Sources: ${sourceNames}`
-                    : `Source: ${sourceNames}`;
-            sourcesEl.setAttribute("aria-label", `Sources: ${sourceNames}`);
-
-            for (const source of visibleSources) {
-                const sourceItem = document.createElement("span");
-                sourceItem.className = "home-game-source-item";
-                sourceItem.dataset.source = source.key;
-                sourceItem.title = source.label;
-                sourceItem.appendChild(createSourceIcon(source.key, 14));
-                sourcesEl.appendChild(sourceItem);
-            }
-
-            if (portSources.length > maxVisibleSources) {
-                const extra = document.createElement("span");
-                extra.className = "home-game-source-extra";
-                extra.textContent = `+${portSources.length - maxVisibleSources}`;
-                sourcesEl.appendChild(extra);
-            }
-
-            portRow.appendChild(sourcesEl);
-        }
-
-        headerRow.appendChild(portRow);
-    }
 
     content.appendChild(headerRow);
 
@@ -474,60 +776,139 @@ export function createHomeGameCard(game, port, options = {}) {
         content.appendChild(genreEl);
     }
 
-    const sortMode = String(options.sortMode || "").trim();
-    if (showPortsSummary && (sortMode === "added" || sortMode === "updated")) {
-        const isAddedMode = sortMode === "added";
-        const activityPort =
-            options.hasScopedPortFilter && port
-                ? port
-                : getActivityPortForSort(game, port, sortMode);
-
-        if (activityPort) {
-            const activityRow = document.createElement("div");
-            activityRow.className = `home-game-activity-row ${
-                isAddedMode ? "is-added" : "is-updated"
-            }`;
-
-            const activityPrefix = document.createElement("span");
-            activityPrefix.className = "home-game-activity-label";
-            activityPrefix.textContent = isAddedMode ? "New port:" : "Updated:";
-            activityRow.appendChild(activityPrefix);
-
-            const activitySource = resolvePortSource(activityPort, {
-                ignoreLabelWhenMirror: Boolean(
-                    activityPort.down && activityPort.mirrorUrl
-                ),
-            });
-            if (activitySource) {
-                const activitySourceEl = document.createElement("span");
-                activitySourceEl.className =
-                    "home-game-source-item home-game-activity-source";
-                activitySourceEl.dataset.source = activitySource.key;
-                activitySourceEl.title = activitySource.label;
-                activitySourceEl.appendChild(
-                    createSourceIcon(activitySource.key, 13)
-                );
-                activityRow.appendChild(activitySourceEl);
-            }
-
-            const activityPortName = document.createElement("span");
-            activityPortName.className = "home-game-activity-port";
-            activityPortName.textContent = getPortDisplayName(activityPort);
-            activityRow.appendChild(activityPortName);
-
-            content.appendChild(activityRow);
+    const activityRowNode = (() => {
+        if (!showPortsSummary || (sortMode !== "added" && sortMode !== "updated") || !activityPort) {
+            return null;
         }
+        const isAddedMode = sortMode === "added";
+        const activityRow = document.createElement("div");
+        activityRow.className = `home-game-activity-row ${
+            isAddedMode ? "is-added" : "is-updated"
+        }`;
+
+        const activityPrefix = document.createElement("span");
+        activityPrefix.className = "home-game-activity-label";
+        activityPrefix.textContent = isAddedMode ? "New port:" : "Updated:";
+        activityRow.appendChild(activityPrefix);
+
+        const activitySource = resolvePortSource(activityPort, {
+            ignoreLabelWhenMirror: Boolean(
+                activityPort.down && activityPort.mirrorUrl
+            ),
+        });
+        if (activitySource) {
+            const activitySourceEl = document.createElement("span");
+            activitySourceEl.className =
+                "home-game-source-item home-game-activity-source";
+            activitySourceEl.dataset.source = activitySource.key;
+            activitySourceEl.title = activitySource.label;
+            activitySourceEl.appendChild(
+                createSourceIcon(activitySource.key, 13)
+            );
+            activityRow.appendChild(activitySourceEl);
+        }
+
+        const activityPortName = document.createElement("span");
+        activityPortName.className = "home-game-activity-port";
+        activityPortName.textContent = getPortDisplayName(activityPort);
+        activityRow.appendChild(activityPortName);
+
+        return activityRow;
+    })();
+
+    if (activityRowNode) {
+        content.appendChild(activityRowNode);
     }
 
-    link.append(coverContainer, content);
+    const bestRating = showPortsSummary
+        ? getBestPortRating(game, options.ratings)
+        : null;
+
+    if ((showPortsSummary && totalPorts > 0) || portSources.length > 0) {
+        const portRow = document.createElement("div");
+        portRow.className = "home-game-port-row";
+
+        if (showPortsSummary && totalPorts > 0) {
+            const portsCount = document.createElement("span");
+            portsCount.className = "home-game-ports-count";
+            portsCount.textContent = `Ports: ${totalPorts}`;
+            portRow.appendChild(portsCount);
+        }
+
+        if (portSources.length > 0) {
+            const sourcesEl = document.createElement("span");
+            sourcesEl.className = "home-game-sources";
+            const maxVisibleSources = 8;
+            const visibleSources = portSources.slice(0, maxVisibleSources);
+            const sourceNames = portSources.map((s) => s.label).join(", ");
+            sourcesEl.title =
+                portSources.length > 1
+                    ? `Sources: ${sourceNames}`
+                    : `Source: ${sourceNames}`;
+            sourcesEl.setAttribute("aria-label", `Sources: ${sourceNames}`);
+
+            for (const source of visibleSources) {
+                const sourceItem = document.createElement("span");
+                sourceItem.className = "home-game-source-item";
+                sourceItem.dataset.source = source.key;
+                sourceItem.title = source.label;
+                sourceItem.appendChild(createSourceIcon(source.key, 14));
+                sourcesEl.appendChild(sourceItem);
+            }
+
+            if (portSources.length > maxVisibleSources) {
+                const extra = document.createElement("span");
+                extra.className = "home-game-source-extra";
+                extra.textContent = `+${portSources.length - maxVisibleSources}`;
+                sourcesEl.appendChild(extra);
+            }
+
+            portRow.appendChild(sourcesEl);
+        }
+
+        content.appendChild(portRow);
+    }
+
+    const mainPane = document.createElement("div");
+    mainPane.className = "home-game-main";
+    mainPane.appendChild(content);
+
+    const compatAggregate = showPortsSummary
+        ? getGameCompatibilityAggregate(game, options.compatibility)
+        : null;
+    const reportsBar = showPortsSummary
+        ? createCardReportsBar(compatAggregate)
+        : null;
+
+    if (reportsBar) {
+        mainPane.appendChild(reportsBar);
+    }
+
+    const body = document.createElement("div");
+    body.className = "home-game-body";
+    body.append(coverContainer, mainPane);
+
+    link.appendChild(body);
     element.appendChild(link);
 
-    if (options.showFavorite !== false && game?.slug) {
-        const favoriteButton = createFavoriteButton(game, {
-            variant: "card",
-            iconSize: 17,
-        });
-        element.appendChild(favoriteButton);
+    const showFavoriteButton = options.showFavorite !== false && Boolean(game?.slug);
+    if (showPortsSummary || showFavoriteButton) {
+        const topActions = document.createElement("div");
+        topActions.className = "home-game-top-actions";
+
+        if (showPortsSummary) {
+            topActions.appendChild(createCardRatingElement(bestRating));
+        }
+
+        if (showFavoriteButton) {
+            const favoriteButton = createFavoriteButton(game, {
+                variant: "card",
+                iconSize: 16,
+            });
+            topActions.appendChild(favoriteButton);
+        }
+
+        element.appendChild(topActions);
     }
 
     let cachedRect = null;

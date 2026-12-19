@@ -16,8 +16,8 @@ import { initNotifications, syncGameCardUpdateBadges } from "./ui/notifications.
 import { initSearch } from "./ui/search.js?v=4";
 import { initThemeToggle, syncThemeFromStorage } from "./ui/theme.js?v=5";
 import { renderErrorBox, renderListSkeletons } from "./ui/loading.js";
-import { createCategoryController } from "./ui/categories.js?v=15";
-import { createSpotlightController } from "./ui/spotlight.js?v=2";
+import { createCategoryController } from "./ui/categories.js?v=20";
+import { createSpotlightController } from "./ui/spotlight.js?v=5";
 
 initThemeToggle();
 
@@ -487,7 +487,7 @@ let gameViewControllerPromise = null;
 function getGameViewController() {
     if (gameViewController) return Promise.resolve(gameViewController);
     if (!gameViewControllerPromise) {
-        gameViewControllerPromise = import("./ui/game-view.js?v=18")
+        gameViewControllerPromise = import("./ui/game-view.js?v=21")
             .then(({ createGameViewController }) => {
                 gameViewController = createGameViewController();
                 return gameViewController;
@@ -505,7 +505,7 @@ let compatViewControllerPromise = null;
 function getCompatViewController() {
     if (compatViewController) return Promise.resolve(compatViewController);
     if (!compatViewControllerPromise) {
-        compatViewControllerPromise = import("./ui/compat-view.js?v=8")
+        compatViewControllerPromise = import("./ui/compat-view.js?v=16")
             .then(({ createCompatViewController }) => {
                 compatViewController = createCompatViewController();
                 if (state.catalog) {
@@ -849,7 +849,7 @@ function showHomeRoute(
     requestAnimationFrame(loadAdSense);
 }
 
-function showGameRoute(slug) {
+function showGameRoute(slug, { focusPortId = "" } = {}) {
     const token = ++activeRouteToken;
     markGameNotificationsRead(slug);
     const shouldAnimate = state.hasHydratedRoute && state.activePage !== "game";
@@ -865,7 +865,7 @@ function showGameRoute(slug) {
                         if (token !== activeRouteToken || state.activePage !== "game") {
                             return;
                         }
-                        return ctrl.openGame(slug, state.catalog);
+                        return ctrl.openGame(slug, state.catalog, { focusPortId });
                     })
                     .catch((err) => {
                         console.error("NAPL: could not load game view.", err);
@@ -927,7 +927,8 @@ function applyRouteFromLocation({
         Boolean(params.get("device") || params.get("soc"));
 
     if (requestedGame) {
-        showGameRoute(requestedGame);
+        const requestedPortId = (params.get("port") || "").trim();
+        showGameRoute(requestedGame, { focusPortId: requestedPortId });
         return;
     }
 

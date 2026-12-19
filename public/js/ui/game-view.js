@@ -8,9 +8,9 @@ import { loadPortRatings, createRatingActions } from "../lib/ratings.js";
 import {
     loadGameCompatibility,
     createCompatibilityActions,
-} from "../lib/compatibility-api.js?v=3";
+} from "../lib/compatibility-api.js?v=4";
 import { renderGameDetailSkeletons } from "./loading.js";
-import { displayGame } from "./game-render.js?v=18";
+import { displayGame } from "./game-render.js?v=21";
 
 export function createGameViewController() {
     const gameHeader = document.getElementById("game-header");
@@ -28,7 +28,7 @@ export function createGameViewController() {
         }
     }
 
-    async function openGame(requestedSlug, catalog) {
+    async function openGame(requestedSlug, catalog, { focusPortId = "" } = {}) {
         if (!gameHeader || !portList || !status) {
             console.error("NAPL: required game view elements are missing.");
             return;
@@ -88,7 +88,8 @@ export function createGameViewController() {
                 ratings,
                 createRatingActions(),
                 compatibility,
-                createCompatibilityActions()
+                createCompatibilityActions(),
+                { focusPortId }
             );
         } catch (error) {
             if (requestId !== activeRequestId) return;

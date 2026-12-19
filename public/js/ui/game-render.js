@@ -40,13 +40,13 @@ import {
     setStoredUserDevice,
     parseDeviceDisplayParts,
     groupIdenticalCompatReports,
-} from "../lib/compatibility-api.js?v=3";
+} from "../lib/compatibility-api.js?v=4";
 
 
 let ratingPopoverEventsInitialized = false;
 let activeTitleResizeObserver = null;
 
-const RECENT_UPDATE_WINDOW_MS = 5 * 24 * 60 * 60 * 1000;
+const RECENT_UPDATE_WINDOW_MS = 48 * 60 * 60 * 1000;
 
 function parseLastUpdate(value) {
     const raw = String(value || "").trim();
@@ -2095,6 +2095,9 @@ function displayPortCard(
 
     const card = document.createElement("article");
     card.className = "port port-card";
+    if (port?.portId) {
+        card.dataset.portId = String(port.portId).trim();
+    }
     const isTopRated = Boolean(spotlightLabel && spotlightLabel.includes("Top Rated"));
     if (isSpotlight) {
         card.classList.add("is-spotlight");
@@ -2619,7 +2622,8 @@ export function displayGame(
     ratings = {},
     ratingActions = null,
     compatibility = {},
-    compatibilityActions = null
+    compatibilityActions = null,
+    options = {}
 ) {
     const gameHeader = document.getElementById("game-header");
     const portsHeader = document.getElementById("ports-header");
@@ -2718,6 +2722,12 @@ export function displayGame(
 
         const nowMs = Date.now();
 
+        const rawFocusId = String(options?.focusPortId || "").trim();
+        const normalizedFocusId = rawFocusId.startsWith("id:")
+            ? rawFocusId.slice(3).trim()
+            : rawFocusId;
+        let focusedCardEl = null;
+
         sortedPorts.forEach(({ port, rating }, index) => {
             const isTopPort = index === 0 && sortedPorts.length > 1;
             const hasRating = (Number(rating?.votes) || 0) > 0;
@@ -2748,6 +2758,14 @@ export function displayGame(
                     currentGameName: game.name,
                 }
             );
+
+            const cardPortId = String(port?.portId || "").trim();
+            if (normalizedFocusId && cardPortId && cardPortId === normalizedFocusId) {
+                portCard.classList.add("is-focused");
+                portCard.setAttribute("tabindex", "-1");
+                focusedCardEl = portCard;
+            }
+
             portCard.style.setProperty(
                 "--enter-index",
                 String(Math.min(index, 8))
@@ -2760,6 +2778,21 @@ export function displayGame(
             );
             portList.appendChild(portCard);
         });
+
+        if (focusedCardEl) {
+            const reducedMotion =
+                typeof window !== "undefined" &&
+                window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
+            requestAnimationFrame(() => {
+                requestAnimationFrame(() => {
+                    focusedCardEl.scrollIntoView({
+                        behavior: reducedMotion ? "auto" : "smooth",
+                        block: "center",
+                    });
+                    focusedCardEl.focus({ preventScroll: true });
+                });
+            });
+        }
     }
 
     if (isMultiGameApp(game)) {

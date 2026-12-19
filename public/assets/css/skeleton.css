@@ -71,26 +71,29 @@
   width: 100%;
 }
 
-/* Game List Card Placeholder (matches .home-game detailed list layout) */
+/* Game List Card Placeholder (matches .home-game full-bleed split list layout) */
 .skeleton-card {
   display: flex;
-  align-items: center;
-  gap: 14px;
-  padding: 6px 14px 6px 6px;
+  align-items: stretch;
+  gap: 0;
+  min-height: 172px;
+  padding: 0;
   background: var(--surface-1);
   border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-md);
+  border-radius: 14px;
   box-shadow: var(--shadow-card);
+  overflow: hidden;
   pointer-events: none;
   user-select: none;
 }
 
 .skeleton-cover {
-  flex: 0 0 86px;
-  width: 86px;
-  aspect-ratio: 130 / 183;
-  border-radius: calc(var(--radius-md) - 4px);
-  border: 1px solid var(--border-subtle);
+  flex: 0 0 138px;
+  width: 138px;
+  min-height: 172px;
+  border-radius: 0;
+  border: 0;
+  border-right: 1px solid var(--border-subtle);
 }
 
 .skeleton-content {
@@ -98,29 +101,64 @@
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  justify-content: center;
+  gap: 9px;
+  padding: 14px;
+}
+
+@media (max-width: 559px) {
+  .skeleton-card {
+    min-height: 162px;
+  }
+
+  .skeleton-cover {
+    flex-basis: 124px;
+    width: 124px;
+    min-height: 162px;
+  }
+
+  .skeleton-content {
+    padding: 10px;
+    gap: 7px;
+  }
+}
+
+@media (max-width: 390px) {
+  .skeleton-card {
+    min-height: 156px;
+  }
+
+  .skeleton-cover {
+    flex-basis: 112px;
+    width: 112px;
+    min-height: 156px;
+  }
 }
 
 html[data-home-layout="grid"] #game-list:not(.is-apps-mode) .skeleton-card {
-  flex-direction: column;
-  align-items: stretch;
-  gap: 0;
+  position: relative;
+  display: block;
+  aspect-ratio: 3 / 4;
   padding: 0;
+  border-radius: 14px;
   overflow: hidden;
 }
 
 html[data-home-layout="grid"] #game-list:not(.is-apps-mode) .skeleton-cover {
-  flex: 0 0 auto;
+  position: absolute;
+  inset: 0;
   width: 100%;
-  aspect-ratio: 130 / 183;
+  height: 100%;
+  aspect-ratio: auto;
   border-radius: 0;
   border: 0;
-  border-bottom: 1px solid var(--border-subtle);
 }
 
 html[data-home-layout="grid"] #game-list:not(.is-apps-mode) .skeleton-content {
-  padding: 11px 12px 13px;
-  gap: 7px;
+  position: absolute;
+  inset: auto 0 0 0;
+  padding: 12px;
+  gap: 6px;
 }
 
 /* Game Detail Summary & Port Card Placeholders */
@@ -242,7 +280,7 @@ html[data-home-layout="grid"] #game-list:not(.is-apps-mode) .skeleton-content {
 }
 
 .home-game-cover-container:not(.is-loaded):not(.cover-unavailable) {
-  aspect-ratio: 130 / 183;
+  min-height: 162px;
 }
 
 .spotlight-cover-frame:not(.is-loaded):not(.cover-unavailable),

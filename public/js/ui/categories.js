@@ -26,10 +26,14 @@ import {
     getPopularVisits,
     ensureAllTimePopular,
 } from "../lib/popularity.js";
+import { loadPortRatings } from "../lib/ratings.js";
+import { loadAllCompatibilitySummaries } from "../lib/compatibility-api.js?v=4";
 import {
     createHomeGameCard,
     getRepresentativePort,
-} from "./game-card.js?v=8";
+    updateHomeCardRating,
+    updateHomeCardCompat,
+} from "./game-card.js?v=12";
 import { createPlatformIcon } from "./platform-icons.js";
 import {
     isDualScreen,
@@ -132,7 +136,7 @@ export function createCategoryController(state, options = {}) {
     const showMoreButton = document.getElementById("show-more-button");
 
     const LIST_PAGE_SIZE = 10;
-    const GRID_PAGE_SIZE = 18;
+    const GRID_PAGE_SIZE = 20;
     let homeLayout = readStoredHomeLayout();
     let visibleLimit = homeLayout === "grid" ? GRID_PAGE_SIZE : LIST_PAGE_SIZE;
     let currentList = [];
@@ -162,63 +166,18 @@ export function createCategoryController(state, options = {}) {
         return measured > 0 ? measured : 260;
     }
 
-    function syncMasonryGrid(enable, { forceRebuild = false } = {}) {
+    function syncMasonryGrid(_enable) {
         if (!gameList) return;
-        const shouldUseMasonry = Boolean(enable && renderedCards.length > 0);
-
-        if (!shouldUseMasonry) {
-            const wasMasonry = gameList.classList.contains("is-masonry-grid");
-            gameList.classList.remove("is-masonry-grid");
-            activeMasonryColumnCount = 0;
-            if (wasMasonry && renderedCards.length > 0) {
-                const fragment = document.createDocumentFragment();
-                for (const card of renderedCards) {
-                    fragment.appendChild(card);
-                }
-                gameList.replaceChildren(fragment);
+        const wasMasonry = gameList.classList.contains("is-masonry-grid");
+        gameList.classList.remove("is-masonry-grid");
+        activeMasonryColumnCount = 0;
+        if (wasMasonry && renderedCards.length > 0) {
+            const fragment = document.createDocumentFragment();
+            for (const card of renderedCards) {
+                fragment.appendChild(card);
             }
-            return;
+            gameList.replaceChildren(fragment);
         }
-
-        const colCount = getMasonryColumnCount();
-        const alreadyBuilt =
-            gameList.classList.contains("is-masonry-grid") &&
-            activeMasonryColumnCount === colCount &&
-            gameList.children.length === colCount &&
-            !forceRebuild;
-
-        if (alreadyBuilt) return;
-
-        // Read any already-laid-out heights in a single read pass BEFORE mutating DOM
-        if (gameList.classList.contains("is-masonry-grid")) {
-            for (let i = 0; i < renderedCards.length; i++) {
-                const h = renderedCards[i].offsetHeight;
-                if (h > 0) {
-                    renderedCards[i].dataset.estHeight = String(h);
-                }
-            }
-        }
-
-        gameList.classList.add("is-masonry-grid");
-        activeMasonryColumnCount = colCount;
-
-        const columns = [];
-        const heights = new Array(colCount).fill(0);
-        const outerFragment = document.createDocumentFragment();
-        for (let i = 0; i < colCount; i++) {
-            const col = document.createElement("div");
-            col.className = "masonry-column";
-            columns.push(col);
-            outerFragment.appendChild(col);
-        }
-
-        for (let i = 0; i < renderedCards.length; i++) {
-            const targetIdx = i < colCount ? i : pickShortestIndex(heights);
-            columns[targetIdx].appendChild(renderedCards[i]);
-            heights[targetIdx] += estimateCardHeight(renderedCards[i]);
-        }
-
-        gameList.replaceChildren(outerFragment);
     }
 
     function getPageSize() {
@@ -1206,6 +1165,75 @@ export function createCategoryController(state, options = {}) {
         return qs ? `./?${qs}` : "./";
     }
 
+    let portRatingsMap = null;
+    let portRatingsPromise = null;
+    let portCompatMap = null;
+    let portCompatPromise = null;
+
+    function patchRenderedCardRatings() {
+        if (!portRatingsMap || renderedCards.length === 0 || currentMode !== "games") {
+            return;
+        }
+        const bySlug = new Map();
+        for (const item of currentList) {
+            if (item?.slug) bySlug.set(item.slug, item);
+        }
+        for (const card of renderedCards) {
+            const slug = card?.dataset?.gameSlug;
+            if (!slug) continue;
+            const game = bySlug.get(slug);
+            if (game) {
+                updateHomeCardRating(card, game, portRatingsMap);
+            }
+        }
+    }
+
+    function patchRenderedCardCompat() {
+        if (!portCompatMap || renderedCards.length === 0 || currentMode !== "games") {
+            return;
+        }
+        const bySlug = new Map();
+        for (const item of currentList) {
+            if (item?.slug) bySlug.set(item.slug, item);
+        }
+        for (const card of renderedCards) {
+            const slug = card?.dataset?.gameSlug;
+            if (!slug) continue;
+            const game = bySlug.get(slug);
+            if (game) {
+                updateHomeCardCompat(card, game, portCompatMap);
+            }
+        }
+    }
+
+    function ensurePortRatingsLoaded() {
+        if (portRatingsMap) return Promise.resolve(portRatingsMap);
+        if (!portRatingsPromise) {
+            portRatingsPromise = loadPortRatings()
+                .then((ratings) => {
+                    portRatingsMap = ratings || {};
+                    patchRenderedCardRatings();
+                    return portRatingsMap;
+                })
+                .catch(() => null);
+        }
+        return portRatingsPromise;
+    }
+
+    function ensurePortCompatLoaded() {
+        if (portCompatMap) return Promise.resolve(portCompatMap);
+        if (!portCompatPromise) {
+            portCompatPromise = loadAllCompatibilitySummaries()
+                .then((compat) => {
+                    portCompatMap = compat || {};
+                    patchRenderedCardCompat();
+                    return portCompatMap;
+                })
+                .catch(() => null);
+        }
+        return portCompatPromise;
+    }
+
     function buildGameCardElement(game, returnUrl, loading = "lazy") {
         const hasScopedPortFilter = Boolean(
             state.selectedDeveloper || state.selectedPlatform
@@ -1225,6 +1253,8 @@ export function createCategoryController(state, options = {}) {
             loading,
             sortMode: state.selectedCategorySort,
             hasScopedPortFilter,
+            ratings: portRatingsMap,
+            compatibility: portCompatMap,
         });
     }
 
@@ -1623,7 +1653,6 @@ export function createCategoryController(state, options = {}) {
         }
 
         const returnUrl = currentMode === "games" ? buildActiveReturnUrl() : "";
-        const useMasonry = currentMode === "games" && homeLayout === "grid";
         const newCards = [];
 
         const isInitialBatch = renderedCount === 0;
@@ -1650,44 +1679,11 @@ export function createCategoryController(state, options = {}) {
             }
         }
 
-        if (useMasonry) {
-            const colCount = getMasonryColumnCount();
-            const needsInitialColumns =
-                !gameList.classList.contains("is-masonry-grid") ||
-                activeMasonryColumnCount !== colCount ||
-                gameList.children.length !== colCount;
-
-            if (needsInitialColumns) {
-                syncMasonryGrid(true, { forceRebuild: true });
-            } else {
-                const columns = Array.from(gameList.children);
-                // Read existing column heights ONCE before writing any DOM nodes
-                const heights = columns.map((col) => col.offsetHeight);
-                const colFragments = columns.map(() =>
-                    document.createDocumentFragment()
-                );
-                for (let i = 0; i < newCards.length; i++) {
-                    const globalIdx = renderedCount + i;
-                    const targetIdx =
-                        globalIdx < colCount
-                            ? globalIdx
-                            : pickShortestIndex(heights);
-                    colFragments[targetIdx].appendChild(newCards[i]);
-                    heights[targetIdx] += estimateCardHeight(newCards[i]);
-                }
-                for (let c = 0; c < columns.length; c++) {
-                    if (colFragments[c].childNodes.length > 0) {
-                        columns[c].appendChild(colFragments[c]);
-                    }
-                }
-            }
-        } else {
-            const fragment = document.createDocumentFragment();
-            for (const card of newCards) {
-                fragment.appendChild(card);
-            }
-            gameList.appendChild(fragment);
+        const fragment = document.createDocumentFragment();
+        for (const card of newCards) {
+            fragment.appendChild(card);
         }
+        gameList.appendChild(fragment);
 
         renderedCount = targetCount;
         updatePaginationUI();
@@ -2113,6 +2109,8 @@ export function createCategoryController(state, options = {}) {
     updateCategorySortDirection();
     syncSortControls();
     syncHomeLayoutUI();
+    ensurePortRatingsLoaded();
+    ensurePortCompatLoaded();
 
     return {
         populateFilterOptions,

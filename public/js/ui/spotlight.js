@@ -5,7 +5,7 @@
  * on idle while offering manual Previous / Next navigation.
  */
 
-import { getRepresentativePort } from "./game-card.js?v=8";
+import { getRepresentativePort } from "./game-card.js?v=12";
 import { createPlatformIcon } from "./platform-icons.js";
 import {
     loadOptimizedCoverImage,

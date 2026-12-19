@@ -19,7 +19,7 @@ import {
     getStoredUserDevice,
     getMyCompatReportsList,
     getPopularHardwarePresets,
-} from "../lib/compatibility-api.js?v=3";
+} from "../lib/compatibility-api.js?v=4";
 import { createPlatformIcon } from "./platform-icons.js";
 
 const FALLBACK_POPULAR_SOCS = [
@@ -91,7 +91,6 @@ export function createCompatViewController() {
 
     const statusLine = document.getElementById("compat-status");
     const emptyPrompt = document.getElementById("compat-empty-prompt");
-    const directoryFilterInput = document.getElementById("compat-directory-filter");
     const quickPresetsBox = document.getElementById("compat-quick-presets");
     const resultsContainer = document.getElementById("compat-results");
 
@@ -104,7 +103,6 @@ export function createCompatViewController() {
         popularPresetsPromise: null,
         selection: null,
         rawReports: [],
-        directoryQuery: "",
         filterQuery: "",
         statusFilter: "all",
         sortBy: "best",
@@ -1142,6 +1140,14 @@ export function createCompatViewController() {
         renderGroupedResults();
     }
 
+    function updateClearHardwareButtonUI() {
+        if (!clearHardwareBtn) return;
+        const hasValue = Boolean(
+            String(hardwareInput?.value || "").trim() || state.selection
+        );
+        clearHardwareBtn.hidden = !hasValue;
+    }
+
     function selectHardware(selection, { syncUrl = true } = {}) {
         state.selection = selection;
         closeSuggestions();
@@ -1159,6 +1165,7 @@ export function createCompatViewController() {
             }
         }
 
+        updateClearHardwareButtonUI();
         renderActiveSelectionBar();
         if (syncUrl) {
             syncUrlWithSelection();
@@ -1212,61 +1219,41 @@ export function createCompatViewController() {
         return svg;
     }
 
-    function createDirectoryRow({
+    function createHardwareTag({
         label,
-        kind = "device",
+        kind,
         count = null,
-        maxCount = 0,
         isUser = false,
         title = "",
         onClick,
     }) {
-        const btn = document.createElement("button");
-        btn.type = "button";
-        btn.className = "compat-dir-row";
-        if (isUser) btn.classList.add("is-user");
-        if (title) btn.title = title;
+        const tag = document.createElement("button");
+        tag.type = "button";
+        tag.className = "compat-hw-tag";
+        if (isUser) tag.classList.add("is-user");
+        if (title) tag.title = title;
 
-        if (!isUser && Number.isFinite(count) && count > 0 && maxCount > 0) {
-            const pct = Math.max(4, Math.round((count / maxCount) * 100));
-            btn.style.setProperty("--bar-pct", `${pct}%`);
+        tag.appendChild(createPresetTypeIcon(kind));
+
+        const text = document.createElement("span");
+        text.className = "compat-hw-tag-label";
+        text.textContent = label;
+        tag.appendChild(text);
+
+        if (isUser) {
+            const yours = document.createElement("span");
+            yours.className = "compat-hw-tag-yours";
+            yours.textContent = "Yours";
+            tag.appendChild(yours);
+        } else if (Number.isFinite(count) && count > 0) {
+            const countEl = document.createElement("span");
+            countEl.className = "compat-hw-tag-count";
+            countEl.textContent = String(count);
+            tag.appendChild(countEl);
         }
 
-        const lead = document.createElement("span");
-        lead.className = "compat-dir-lead";
-        lead.appendChild(createPresetTypeIcon(kind));
-
-        const textSpan = document.createElement("span");
-        textSpan.className = "compat-dir-label";
-        textSpan.textContent = label;
-        lead.appendChild(textSpan);
-
-        btn.appendChild(lead);
-
-        const hasCount = Number.isFinite(count) && count > 0;
-        if (isUser || hasCount) {
-            const trail = document.createElement("span");
-            trail.className = "compat-dir-trail";
-
-            if (isUser) {
-                const yours = document.createElement("span");
-                yours.className = "compat-dir-yours";
-                yours.textContent = "Yours";
-                trail.appendChild(yours);
-            }
-
-            if (hasCount) {
-                const countSpan = document.createElement("span");
-                countSpan.className = "compat-dir-count";
-                countSpan.textContent = String(count);
-                trail.appendChild(countSpan);
-            }
-
-            btn.appendChild(trail);
-        }
-
-        btn.addEventListener("click", onClick);
-        return btn;
+        tag.addEventListener("click", onClick);
+        return tag;
     }
 
     function selectPresetItem(preset) {
@@ -1339,7 +1326,6 @@ export function createCompatViewController() {
 
         const myReports = getMyCompatReportsList();
         const storedDevice = getStoredUserDevice();
-        const filterText = normalizeText(state.directoryQuery);
 
         const catalogById = new Map();
         for (const dev of state.hardwareIndex?.devices || []) {
@@ -1461,75 +1447,68 @@ export function createCompatViewController() {
         for (const dev of state.popularPresets?.devices || []) pushUniqueDevice(dev);
         for (const fallback of FALLBACK_POPULAR_DEVICES) pushUniqueDevice(fallback);
 
-        const matchesDirFilter = (item) => {
-            if (!filterText) return true;
-            return normalizeText(`${item.value} ${item.soc || ""}`).includes(filterText);
-        };
+        const tagRank = (item, idx) => ({
+            ...item,
+            kind: item.type === "soc" ? "soc" : "device",
+            _rank: idx,
+        });
 
-        const combinedSocs = [...userSocs, ...popularSocs].filter(matchesDirFilter);
-        const combinedDevices = [...userDevices, ...popularDevices].filter(matchesDirFilter);
+        const userMixed = [
+            ...userDevices.map((item, idx) => tagRank(item, idx)),
+            ...userSocs.map((item, idx) => tagRank(item, idx)),
+        ].sort((a, b) => a._rank - b._rank);
 
-        const buildHardwareColumn = (headingText, kind, items) => {
-            const col = document.createElement("div");
-            col.className = "compat-popular-column";
+        const popularMixed = [
+            ...popularDevices.map((item, idx) => tagRank(item, idx)),
+            ...popularSocs.map((item, idx) => tagRank(item, idx)),
+        ].sort((a, b) => {
+            const countDiff = (b.count || 0) - (a.count || 0);
+            if (countDiff !== 0) return countDiff;
+            return a._rank - b._rank;
+        });
 
-            const header = document.createElement("div");
-            header.className = "compat-popular-column-header";
+        const MAX_MIXED_TAGS = 15;
+        const mixedItems = [...userMixed, ...popularMixed].slice(0, MAX_MIXED_TAGS);
 
-            const titleWrap = document.createElement("span");
-            titleWrap.className = "compat-popular-column-title";
-            titleWrap.appendChild(createPresetTypeIcon(kind));
-            const titleText = document.createElement("span");
-            titleText.textContent = headingText;
-            titleWrap.appendChild(titleText);
+        if (mixedItems.length === 0) {
+            const empty = document.createElement("div");
+            empty.className = "compat-dir-empty";
+            empty.textContent = "No matching chipsets or devices.";
+            quickPresetsBox.appendChild(empty);
+        } else {
+            const wrap = document.createElement("div");
+            wrap.className = "compat-tags-wrap";
 
-            const total = document.createElement("span");
-            total.className = "compat-popular-column-meta";
-            total.textContent = `${items.length} listed`;
+            for (const preset of mixedItems) {
+                const kind = preset.kind;
+                const catalogDev = kind === "device" && preset.deviceId
+                    ? catalogById.get(preset.deviceId)
+                    : null;
+                const resolvedSoc = kind === "device"
+                    ? String(preset.soc || catalogDev?.soc || "").trim()
+                    : "";
+                const tooltip = preset.isUser
+                    ? preset.title
+                    : kind === "device"
+                    ? [preset.value, resolvedSoc].filter(Boolean).join(" · ")
+                    : preset.count
+                    ? `${preset.value} — ${preset.count} report${preset.count === 1 ? "" : "s"}`
+                    : preset.value;
 
-            header.append(titleWrap, total);
-
-            const list = document.createElement("div");
-            list.className = "compat-popular-list";
-
-            if (items.length === 0) {
-                const empty = document.createElement("div");
-                empty.className = "compat-dir-empty";
-                empty.textContent = `No matching ${kind === "soc" ? "chipsets" : "devices"}.`;
-                list.appendChild(empty);
-            } else {
-                const maxCount = items.reduce(
-                    (max, it) => (!it.isUser && (it.count || 0) > max ? it.count : max),
-                    0
+                wrap.appendChild(
+                    createHardwareTag({
+                        label: preset.value,
+                        kind,
+                        count: preset.count || null,
+                        isUser: Boolean(preset.isUser),
+                        title: tooltip,
+                        onClick: () => selectPresetItem(preset),
+                    })
                 );
-                for (const preset of items) {
-                    list.appendChild(
-                        createDirectoryRow({
-                            label: preset.value,
-                            kind,
-                            count: preset.count || null,
-                            maxCount,
-                            isUser: Boolean(preset.isUser),
-                            title: preset.isUser
-                                ? preset.title
-                                : preset.count
-                                ? `${preset.value} — ${preset.count} report${preset.count === 1 ? "" : "s"}`
-                                : preset.value,
-                            onClick: () => selectPresetItem(preset),
-                        })
-                    );
-                }
             }
 
-            col.append(header, list);
-            return col;
-        };
-
-        const grid = document.createElement("div");
-        grid.className = "compat-popular-grid";
-        grid.appendChild(buildHardwareColumn("Chipsets (SoC)", "soc", combinedSocs));
-        grid.appendChild(buildHardwareColumn("Devices", "device", combinedDevices));
-        quickPresetsBox.appendChild(grid);
+            quickPresetsBox.appendChild(wrap);
+        }
 
         updateMyReportsButtonUI();
     }
@@ -1571,13 +1550,9 @@ export function createCompatViewController() {
             }
         });
 
-        directoryFilterInput?.addEventListener("input", () => {
-            state.directoryQuery = directoryFilterInput.value || "";
-            renderQuickPresets();
-        });
-
         let hardwareInputTimer = 0;
         hardwareInput?.addEventListener("input", () => {
+            updateClearHardwareButtonUI();
             if (hardwareInputTimer) {
                 clearTimeout(hardwareInputTimer);
                 hardwareInputTimer = 0;
@@ -1620,10 +1595,20 @@ export function createCompatViewController() {
         });
 
         clearHardwareBtn?.addEventListener("click", () => {
+            const hadSelection = Boolean(state.selection);
+            if (hardwareInput) hardwareInput.value = "";
             state.filterQuery = "";
             if (filterInput) filterInput.value = "";
-            selectHardware(null);
+            closeSuggestions();
+            if (hadSelection) {
+                selectHardware(null);
+            } else {
+                updateClearHardwareButtonUI();
+            }
+            hardwareInput?.focus();
         });
+
+        updateClearHardwareButtonUI();
 
         let filterInputTimer = 0;
         filterInput?.addEventListener("input", () => {

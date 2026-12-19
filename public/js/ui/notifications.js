@@ -274,6 +274,10 @@ export function initNotifications(options = {}) {
             link.className = "notification-item-link";
             const gameUrl = new URL("./", window.location.href);
             gameUrl.searchParams.set("game", item.slug);
+            const rawPortKey = String(item.portKey || "").trim();
+            if (rawPortKey.startsWith("id:") && rawPortKey.slice(3).trim()) {
+                gameUrl.searchParams.set("port", rawPortKey.slice(3).trim());
+            }
             link.href = gameUrl.href;
 
             const thumb = document.createElement("div");

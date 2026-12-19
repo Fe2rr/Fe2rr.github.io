@@ -1003,6 +1003,51 @@ html[data-theme="light"] .port-card.is-top-rated.is-recently-updated {
     var(--surface-1);
 }
 
+@keyframes napl-port-focus-pulse {
+  0% {
+    box-shadow:
+      0 0 0 0 rgba(110, 231, 160, 0.52),
+      0 10px 28px rgba(110, 231, 160, 0.2),
+      var(--shadow-card);
+  }
+  55% {
+    box-shadow:
+      0 0 0 6px rgba(110, 231, 160, 0),
+      0 10px 28px rgba(110, 231, 160, 0.22),
+      var(--shadow-card);
+  }
+  100% {
+    box-shadow:
+      0 0 0 2px rgba(110, 231, 160, 0.45),
+      0 10px 28px rgba(110, 231, 160, 0.16),
+      var(--shadow-card);
+  }
+}
+
+.port-card.is-focused {
+  border-color: var(--accent);
+  outline: none;
+  box-shadow:
+    0 0 0 2px rgba(110, 231, 160, 0.45),
+    0 10px 28px rgba(110, 231, 160, 0.16),
+    var(--shadow-card);
+  scroll-margin-top: 96px;
+  animation: napl-port-focus-pulse 900ms var(--ease-out) 1;
+}
+
+.port-card.is-focused:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+html[data-theme="light"] .port-card.is-focused {
+  border-color: var(--accent);
+  box-shadow:
+    0 0 0 2px rgba(15, 92, 82, 0.32),
+    0 8px 24px rgba(15, 92, 82, 0.14),
+    var(--shadow-card);
+}
+
 @media (min-width: 780px) {
   #port-list.has-spotlight-full > .port-card:first-child {
     grid-column: 1 / -1;
@@ -2542,6 +2587,7 @@ html[data-theme="light"] .port-compat-input-choice.selected {
   .game-summary-card.is-entering,
   .game-hero.is-entering,
   .port-card.is-entering,
+  .port-card.is-focused,
   .game-share-popover:not([hidden]),
   .port-rating-popover:not([hidden]),
   .port-compat-popover:not([hidden]),
