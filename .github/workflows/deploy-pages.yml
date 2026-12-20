@@ -83,7 +83,7 @@ jobs:
           ads_js='public/js/ui/ads.js'
           index_html='public/index.html'
 
-          # AdSense must be loaded dynamically from home.js, after the view is rendered.
+          # AdSense must load dynamically from home.js after the view is rendered.
           required_home_patterns=(
             'function loadAdSense()'
             'https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-6826586907052847'
@@ -97,33 +97,17 @@ jobs:
             fi
           done
 
-          # Prevent reintroducing the regression: no eager AdSense loader in index.html
-          # and no direct top-level invocation in home.js.
-          if grep -Eqi 'adsbygoogle\.js|ca-pub-6826586907052847' "$index_html"; then
+          # Prevent loading AdSense from index.html or invoking the loader eagerly.
+          if grep -Eqi 'adsbygoogle.js|ca-pub-6826586907052847' "$index_html"; then
             echo "::error::AdSense must not be loaded from index.html; use the deferred loader in home.js."
             exit 1
           fi
-          if grep -Eq '^[[:space:]]*loadAdSense\(\);[[:space:]]*
-        uses: actions/upload-pages-artifact@v3
-        with:
-          path: public
-
-  deploy:
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
-    runs-on: ubuntu-latest
-    needs: build
-    steps:
-      - name: Deploy to GitHub Pages
-        id: deployment
-        uses: actions/deploy-pages@v4
- "$home_js"; then
-            echo "::error::A top-level eager loadAdSense() call was detected in home.js."
+          if grep -Fq 'loadAdSense();' "$home_js"; then
+            echo "::error::A direct loadAdSense() call was detected; keep AdSense loading deferred."
             exit 1
           fi
 
-          # Keep the ad-zone separator module and its key observer behavior intact.
+          # Preserve the ad-zone separator module and its observer behavior.
           required_ads_patterns=(
             'const AD_CANDIDATE_SELECTOR = ".google-auto-placed, ins.adsbygoogle, [data-ad-zone]";'
             'export function initAdSeparators()'
