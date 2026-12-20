@@ -1,41 +1,48 @@
 # NAPL — Native Android Port List
 
-NAPL is a community-driven index for discovering, exploring, and tracking native game ports available on Android.
+**Discover, explore, and compare native game ports available on Android.**
 
-The project brings together port information, community ratings, and device/SoC compatibility reports to help users research Android game ports.
+NAPL is a community-driven catalog of native Android game ports. It brings together port details, platform and category information, community ratings, and device compatibility reports to help users find games and understand how they may run on different hardware.
 
 ## Features
 
 - Browse and search native Android game ports.
-- Explore categories, platforms, and multi-game apps.
-- View community ratings and port information.
+- Explore games by platform, category, and other filters.
+- View port details, community ratings, and related projects.
+- Save favorite games and follow their updates.
 - Search Android devices and SoCs for community-submitted compatibility reports.
-- Compare reported playability across tested devices.
+- Compare reported performance and playability across devices.
 
-## Data sources
+## How it works
 
-- **Google Play Device Catalog:** Source for the Android device database used by NAPL. The source data was processed and deduplicated, resulting in 18,384 unique device entries. [Google Play supported devices](https://support.google.com/googleplay/android-developer/answer/9859371).
-- **LaunchBox Games Database:** Source/reference for game metadata and associated artwork used in the catalog. [Visit the LaunchBox Games Database](https://gamesdb.launchbox-app.com/).
+NAPL combines a curated game-port catalog with community-provided information. Compatibility reports are associated with Android devices or chipsets and include the tested port version, input methods, and reported performance. Results are intended as practical references: actual behavior can vary with the device, Android version, drivers, port build, and settings.
 
-Game information and media remain the property of their respective owners and contributors. NAPL is not affiliated with Google or LaunchBox.
+The website is delivered as a static application. Catalog data is prepared for deployment, while backend services support community and compatibility features.
+
+## Data sources and attribution
+
+- **Google Play Device Catalog** — source for the Android device database. The imported dataset was processed and deduplicated. [Google Play supported devices](https://support.google.com/googleplay/android-developer/answer/9859371).
+- **LaunchBox Games Database** — reference for game metadata and associated artwork. [LaunchBox Games Database](https://gamesdb.launchbox-app.com/).
+
+Game titles, artwork, trademarks, and other third-party materials remain the property of their respective owners. NAPL is not affiliated with Google, LaunchBox, game publishers, developers, or device manufacturers.
 
 ## Technology
 
-The project uses a combination of:
+- HTML, CSS, and JavaScript for the website.
+- Supabase for database and backend services.
+- Cloudflare Workers for supporting API functionality.
+- GitHub Pages for website hosting.
 
-- JavaScript, HTML, and CSS for the main website.
-- React and Vite for the supporting application/tooling.
-- Supabase for backend services and data storage.
-- Lucide for iconography where used.
+## License
 
-## Content, trademarks, and disclaimer
+No project-wide license is currently identified in this repository. Until a license is added, the project's original code should not be assumed to be open for reuse or redistribution. Third-party libraries, datasets, and media remain subject to their own licenses and terms.
 
-Game titles, trademarks, logos, and other third-party materials belong to their respective owners. NAPL is an independent community project and is not affiliated with, endorsed by, or sponsored by the game publishers, developers, or platform manufacturers mentioned on the site.
+## Disclaimer
 
-Compatibility information and performance ratings are submitted by community members and reflect individual configurations and testing conditions. They are provided for reference only and do not guarantee that a game port will work the same way on every device.
+NAPL is an independent community project. Compatibility reports and performance ratings are submitted by users and reflect individual testing conditions; they do not guarantee the same results on other devices.
 
-If you are a rights holder and have a concern about content displayed on NAPL, please contact the project maintainer through the [GitHub repository](https://github.com/Fe2rr/Fe2rr.github.io).
+If you are a rights holder and have a concern about material displayed on NAPL, please contact the maintainer through the [GitHub repository](https://github.com/Fe2rr/Fe2rr.Github.io).
 
 ---
 
-NAPL — Native Android Port List
+**NAPL — Native Android Port List**
