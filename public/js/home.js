@@ -1497,5 +1497,4 @@ function initScrollTopButton() {
 
 initFeatureBanners();
 initScrollTopButton();
-loadAdSense();
 initHomePage();
