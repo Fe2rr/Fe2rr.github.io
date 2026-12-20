@@ -234,7 +234,13 @@ export function getMultiGameApps(games) {
         const coverRankedGames = [];
         for (const compatibleGame of app.games) {
             const gameSlug = compatibleGame.slug || createSlug(compatibleGame.name);
-            const visits = Number(getAllTimeVisits(gameSlug)) || 0;
+            const visits =
+                Number(
+                    getAllTimeVisits(
+                        compatibleGame.popularityKey || gameSlug,
+                        compatibleGame.legacyPopularityKey
+                    )
+                ) || 0;
             totalVisits += visits;
             if (compatibleGame.coverUrl) {
                 coverRankedGames.push({

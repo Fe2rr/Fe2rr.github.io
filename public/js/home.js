@@ -16,8 +16,8 @@ import { initNotifications, syncGameCardUpdateBadges } from "./ui/notifications.
 import { initSearch } from "./ui/search.js?v=5";
 import { initThemeToggle, syncThemeFromStorage } from "./ui/theme.js?v=5";
 import { renderErrorBox, renderListSkeletons } from "./ui/loading.js";
-import { createCategoryController } from "./ui/categories.js?v=24";
-import { createSpotlightController } from "./ui/spotlight.js?v=7";
+import { createCategoryController } from "./ui/categories.js?v=26";
+import { createSpotlightController } from "./ui/spotlight.js?v=9";
 
 initThemeToggle();
 
@@ -505,7 +505,7 @@ let compatViewControllerPromise = null;
 function getCompatViewController() {
     if (compatViewController) return Promise.resolve(compatViewController);
     if (!compatViewControllerPromise) {
-        compatViewControllerPromise = import("./ui/compat-view.js?v=17")
+        compatViewControllerPromise = import("./ui/compat-view.js?v=18")
             .then(({ createCompatViewController }) => {
                 compatViewController = createCompatViewController();
                 if (state.catalog) {

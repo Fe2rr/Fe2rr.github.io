@@ -195,7 +195,7 @@
 #game-list:not(.is-grid-layout):not(.is-apps-mode) .home-game {
   --home-card-radius: 14px;
   align-self: stretch;
-  height: 204px;
+  height: 184px;
 }
 
 html[data-theme="light"] .home-game {
@@ -406,16 +406,15 @@ html[data-theme="light"] .home-game:focus-within {
   width: 138px;
   height: 100%;
   align-self: stretch;
-  border-radius: 0;
+  border-radius: var(--home-card-radius, 14px);
   overflow: hidden;
   display: flex;
   align-items: center;
   justify-content: center;
   background: #0d1b15;
   border: 0;
-  border-right: 1px solid var(--border-subtle);
-  box-shadow: none;
-  transition: border-color var(--duration-fast) var(--ease-out);
+  box-shadow: 0 0 0 1px var(--border-subtle), 4px 0 14px rgba(0, 0, 0, 0.22);
+  transition: box-shadow var(--duration-fast) var(--ease-out);
 }
 
 .home-game-cover-container.is-loaded {
@@ -424,11 +423,12 @@ html[data-theme="light"] .home-game:focus-within {
 
 html[data-theme="amoled"] .home-game-cover-container {
   background: #030604;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.08), 4px 0 14px rgba(0, 0, 0, 0.45);
 }
 
 html[data-theme="light"] .home-game-cover-container {
   background: #e9f0ee;
-  border-right-color: rgba(15, 92, 82, 0.12);
+  box-shadow: 0 0 0 1px rgba(15, 92, 82, 0.12), 4px 0 12px rgba(15, 92, 82, 0.08);
 }
 
 .home-game-cover-container.cover-unavailable::after {
@@ -446,7 +446,7 @@ html[data-theme="light"] .home-game-cover-container {
   height: 100%;
   object-fit: cover;
   object-position: center top;
-  border-radius: 0;
+  border-radius: inherit;
   background: transparent;
   border: 0;
   box-shadow: none;
@@ -594,8 +594,8 @@ html[data-theme="light"] .home-game-cover-container.is-cover-contain .home-game-
   min-height: 0;
   display: flex;
   flex-direction: column;
-  gap: 3px;
-  padding: 11px 14px 9px 14px;
+  gap: 2px;
+  padding: 9px 14px 7px 14px;
   overflow: hidden;
 }
 
@@ -628,11 +628,11 @@ html[data-theme="light"] .home-game-cover-container.is-cover-contain .home-game-
   flex: 1 1 120px;
   min-width: 0;
   font-family: var(--font-display);
-  font-size: 17.5px;
+  font-size: 16.5px;
   font-weight: 700;
   letter-spacing: -0.02em;
   color: var(--text-strong);
-  line-height: 1.22;
+  line-height: 1.18;
   overflow: hidden;
   text-overflow: ellipsis;
   display: -webkit-box;
@@ -752,7 +752,7 @@ html[data-theme="light"] .home-game:focus-visible .home-game-platform-emblem {
   gap: 6px;
   min-width: 0;
   margin-top: auto;
-  padding: 3.5px 8px 3.5px 4px;
+  padding: 2.5px 8px 2.5px 4px;
   border-radius: 7px;
   border: 1px solid transparent;
   overflow: hidden;
@@ -1023,9 +1023,9 @@ html[data-theme="light"] .port-source-icon--image[data-source="androidoyun"] {
   z-index: 2;
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: 4px;
   width: 100%;
-  padding: 7px 14px 10px;
+  padding: 6px 14px 8px;
   border-top: 1px solid rgba(167, 243, 208, 0.11);
   background: rgba(7, 17, 13, 0.22);
   transition: background-color var(--duration-fast) var(--ease-out);
@@ -1407,7 +1407,7 @@ html[data-theme="light"] .favorite-heart-button--card.is-favorited {
 
 @media (max-width: 559px) {
   #game-list:not(.is-grid-layout):not(.is-apps-mode) .home-game {
-    height: 186px;
+    height: 170px;
   }
 
   .home-game-cover-container {
@@ -1416,21 +1416,21 @@ html[data-theme="light"] .favorite-heart-button--card.is-favorited {
   }
 
   .home-game-content {
-    padding: 9px 10px 7px 10px;
+    padding: 8px 10px 6px 10px;
   }
 
   .home-game-name {
-    font-size: 15px;
-    line-height: 1.2;
+    font-size: 14.5px;
+    line-height: 1.18;
   }
 
   .home-game-reports {
-    padding: 6px 10px 9px;
+    padding: 5px 10px 7px;
   }
 
   .home-game-activity-row {
     gap: 5px;
-    padding: 3px 6px 3px 3px;
+    padding: 2.5px 6px 2.5px 3px;
   }
 
   .home-game-activity-label {
@@ -1445,7 +1445,7 @@ html[data-theme="light"] .favorite-heart-button--card.is-favorited {
 
 @media (max-width: 390px) {
   #game-list:not(.is-grid-layout):not(.is-apps-mode) .home-game {
-    height: 176px;
+    height: 162px;
   }
 
   .home-game-cover-container {
@@ -1454,7 +1454,7 @@ html[data-theme="light"] .favorite-heart-button--card.is-favorited {
   }
 
   .home-game-content {
-    padding: 8px 9px 6px 9px;
+    padding: 7px 9px 5px 9px;
   }
 
   .home-game-activity-arrow {

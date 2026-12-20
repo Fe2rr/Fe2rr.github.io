@@ -2849,3 +2849,48 @@ html[data-theme="light"] .port-compat-status.is-crash {
     gap: 16px;
   }
 }
+
+/* Multi-platform support chips inside individual port cards */
+.port-detail-platforms {
+  grid-column: 1 / -1;
+}
+
+.port-platforms-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 2px;
+}
+
+.port-platform-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--border-subtle);
+  background: var(--accent-surface);
+  color: var(--text-strong);
+  font-family: var(--font-display);
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+.port-platform-chip-icon {
+  width: 12px;
+  height: 12px;
+  flex: 0 0 auto;
+  color: var(--accent);
+}
+
+html[data-theme="amoled"] .port-platform-chip {
+  background: rgba(110, 231, 160, 0.08);
+  border-color: rgba(110, 231, 160, 0.2);
+}
+
+html[data-theme="light"] .port-platform-chip {
+  background: rgba(15, 92, 82, 0.08);
+  border-color: rgba(15, 92, 82, 0.18);
+  color: var(--text-strong);
+}

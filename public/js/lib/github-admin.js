@@ -513,45 +513,82 @@ async function githubApi(
     }
 }
 
+function collectUniquePlatforms(primary, ...lists) {
+    const seen = new Set();
+    const out = [];
+    const push = (val) => {
+        const clean = String(val || "").trim();
+        if (!clean) return;
+        const key = clean.toLowerCase();
+        if (seen.has(key)) return;
+        seen.add(key);
+        out.push(clean);
+    };
+    push(primary);
+    for (const list of lists) {
+        if (!Array.isArray(list)) continue;
+        for (const item of list) push(item);
+    }
+    return out;
+}
+
 export function buildPublicCatalogProjection(catalog) {
     return {
         version: Number(catalog?.version) || 1,
         updatedAt: catalog?.updatedAt || new Date().toISOString(),
         platformOrder: Array.isArray(catalog?.platformOrder) ? catalog.platformOrder : [],
-        games: (catalog?.games || []).map((game) => ({
-            name: game.name,
-            slug: game.slug,
-            year: game.year || "",
-            coverUrl: game.coverUrl || "",
-            genre: game.genre || "",
-            description: game.description || "",
-            platform: game.platform || "",
-            ...(game.launchboxUrl ? { launchboxUrl: game.launchboxUrl } : {}),
-            ...(game.steamUrl ? { steamUrl: game.steamUrl } : {}),
-            ports: (game.ports || []).map((port) => {
-                const publicPort = {
-                    portId: port.portId,
-                    project: port.project || "",
-                    developer: port.developer || "",
-                    year: port.year || "",
-                    version: port.version || "",
-                    controller: port.controller || "",
-                    files: port.files || "",
-                    works: port.works || "",
-                    link: port.link || "",
-                    url: port.url || "",
-                    dataUrl: port.dataUrl || "",
-                    lastUpdate: port.lastUpdate || "",
-                    dateAdded: port.dateAdded || "",
-                    notes: port.notes || "",
-                };
-                if (port.githubRepo) publicPort.githubRepo = port.githubRepo;
-                if (port.down) publicPort.down = true;
-                if (port.dualScreen) publicPort.dualScreen = true;
-                if (port.mirrorUrl) publicPort.mirrorUrl = String(port.mirrorUrl);
-                return publicPort;
-            }),
-        })),
+        games: (catalog?.games || []).map((game) => {
+            const gamePlatforms = collectUniquePlatforms(
+                game.platform,
+                game.platforms,
+                ...(game.ports || []).map((port) => port?.platforms)
+            );
+            return {
+                name: game.name,
+                slug: game.slug,
+                year: game.year || "",
+                coverUrl: game.coverUrl || "",
+                genre: game.genre || "",
+                description: game.description || "",
+                platform: game.platform || "",
+                ...(gamePlatforms.length > 1 ? { platforms: gamePlatforms } : {}),
+                ...(game.launchboxUrl ? { launchboxUrl: game.launchboxUrl } : {}),
+                ...(game.steamUrl ? { steamUrl: game.steamUrl } : {}),
+                ports: (game.ports || []).map((port) => {
+                    const publicPort = {
+                        portId: port.portId,
+                        project: port.project || "",
+                        developer: port.developer || "",
+                        year: port.year || "",
+                        version: port.version || "",
+                        controller: port.controller || "",
+                        files: port.files || "",
+                        works: port.works || "",
+                        link: port.link || "",
+                        url: port.url || "",
+                        dataUrl: port.dataUrl || "",
+                        lastUpdate: port.lastUpdate || "",
+                        dateAdded: port.dateAdded || "",
+                        notes: port.notes || "",
+                    };
+                    const portPlatforms = collectUniquePlatforms(
+                        game.platform || port.platform,
+                        port.platforms
+                    );
+                    const hasExtraPlatform = portPlatforms.some(
+                        (p) => p.toLowerCase() !== String(game.platform || "").trim().toLowerCase()
+                    );
+                    if (portPlatforms.length > 1 || hasExtraPlatform) {
+                        publicPort.platforms = portPlatforms;
+                    }
+                    if (port.githubRepo) publicPort.githubRepo = port.githubRepo;
+                    if (port.down) publicPort.down = true;
+                    if (port.dualScreen) publicPort.dualScreen = true;
+                    if (port.mirrorUrl) publicPort.mirrorUrl = String(port.mirrorUrl);
+                    return publicPort;
+                }),
+            };
+        }),
     };
 }
 

@@ -402,6 +402,7 @@ export function createCompatViewController() {
                         game.genre,
                         port.project,
                         port.platform,
+                        ...(Array.isArray(port.platforms) ? port.platforms : []),
                         port.developer,
                         port.version,
                         report.deviceName,
@@ -822,19 +823,28 @@ export function createCompatViewController() {
                 const portMeta = document.createElement("span");
                 portMeta.className = "compat-port-meta";
 
-                if (port.platform) {
+                const portPlatforms = Array.isArray(port.platforms) && port.platforms.length > 0
+                    ? [...new Set(port.platforms.map((p) => String(p || "").trim()).filter(Boolean))]
+                    : port.platform
+                      ? [port.platform]
+                      : [];
+                if (portPlatforms.length > 0) {
                     const platformChip = document.createElement("span");
                     platformChip.className = "compat-port-platform";
                     const iconWrap = document.createElement("span");
                     iconWrap.className = "compat-port-platform-icon";
                     iconWrap.setAttribute("aria-hidden", "true");
                     iconWrap.appendChild(
-                        createPlatformIcon(port.platform, {
+                        createPlatformIcon(portPlatforms[0], {
                             className: "compat-port-platform-svg",
                         })
                     );
                     const platformLabel = document.createElement("span");
-                    platformLabel.textContent = port.platform;
+                    platformLabel.textContent =
+                        portPlatforms.length <= 2
+                            ? portPlatforms.join(" · ")
+                            : `${portPlatforms[0]} · ${portPlatforms[1]} +${portPlatforms.length - 2}`;
+                    platformChip.title = portPlatforms.join(", ");
                     platformChip.append(iconWrap, platformLabel);
                     portMeta.appendChild(platformChip);
                 }

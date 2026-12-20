@@ -33,14 +33,14 @@ import {
     getRepresentativePort,
     updateHomeCardRating,
     updateHomeCardCompat,
-} from "./game-card.js?v=14";
+} from "./game-card.js?v=15";
 import { createPlatformIcon } from "./platform-icons.js";
 import {
     isDualScreen,
     getMultiGameApps,
     sortMultiGameApps,
     createGamesUsingAppSection,
-} from "./multi-game-apps.js?v=3";
+} from "./multi-game-apps.js?v=4";
 import {
     isFavoriteGame,
     subscribeFavorites,
@@ -1120,7 +1120,8 @@ export function createCategoryController(state, options = {}) {
                         game,
                         visits: getPopularVisits(
                             game.popularityKey || game.name,
-                            period
+                            period,
+                            game.legacyPopularityKey
                         ),
                     };
                 }

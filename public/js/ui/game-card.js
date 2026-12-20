@@ -736,9 +736,20 @@ export function createHomeGameCard(game, port, options = {}) {
 
             const platformShort = document.createElement("span");
             platformShort.className = "home-game-platform-short";
+            const uniqueShortPlatforms = [
+                ...new Set(
+                    (Array.isArray(game?.platforms) && game.platforms.length > 0
+                        ? game.platforms
+                        : [primaryPlatform || platformLabel]
+                    )
+                        .map((p) => getShortPlatformLabel(p) || String(p || "").trim())
+                        .filter(Boolean)
+                ),
+            ];
             platformShort.textContent =
-                getShortPlatformLabel(primaryPlatform || platformLabel) ||
-                platformLabel;
+                uniqueShortPlatforms.length <= 2
+                    ? uniqueShortPlatforms.join(" · ")
+                    : `${uniqueShortPlatforms[0]} · ${uniqueShortPlatforms[1]} +${uniqueShortPlatforms.length - 2}`;
 
             platformBadge.append(emblem, platformText, platformShort);
             metaRow.appendChild(platformBadge);

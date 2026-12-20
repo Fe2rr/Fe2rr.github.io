@@ -5,7 +5,7 @@
  * on idle while offering manual Previous / Next navigation.
  */
 
-import { getRepresentativePort } from "./game-card.js?v=14";
+import { getRepresentativePort } from "./game-card.js?v=15";
 import { createPlatformIcon } from "./platform-icons.js";
 import {
     loadOptimizedCoverImage,
@@ -77,7 +77,12 @@ function interleaveCategories(groups) {
 
 function buildSpotlightQueue(games) {
     const eligible = buildEligibleEntries(games);
-    const visits = (item, period) => getPopularVisits(item.game.popularityKey || item.game.name, period);
+    const visits = (item, period) =>
+        getPopularVisits(
+            item.game.popularityKey || item.game.name,
+            period,
+            item.game.legacyPopularityKey
+        );
     const score = (item) => visits(item, "week") * 4 + visits(item, "alltime");
 
     // Trending: los cinco mejores según visitas semanales (x4) + históricas.

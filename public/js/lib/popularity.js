@@ -11,6 +11,97 @@ const VISIT_PENDING_STORAGE_KEY = "napl_popularity_visit_pending_v1";
 const BOT_UA_PATTERN =
     /bot|crawl|spider|slurp|mediapartners|facebookexternalhit|bingpreview|headless|lighthouse|pagespeed|gtmetrix|pingdom|uptimerobot|curl|wget|python-requests|go-http-client|scrapy/i;
 
+const LEGACY_SPLIT_AT_MS = Date.parse("2026-12-20T05:16:32.318Z");
+const LEGACY_WEEK_DECAY_MS = 7 * 24 * 60 * 60 * 1000;
+const LEGACY_MONTH_DECAY_MS = 30 * 24 * 60 * 60 * 1000;
+// Frozen [week, month, alltime] totals captured right before splitting duplicate-name games per platform.
+const LEGACY_POPULARITY_BASELINES = Object.freeze({
+    "batman-arkham-asylum": [159, 159, 159],
+    "bioshock": [70, 277, 1261],
+    "borderlands-2": [151, 482, 1775],
+    "broforce": [9, 48, 128],
+    "brotato": [18, 33, 85],
+    "call-of-duty-4-modern-warfare": [93, 503, 4440],
+    "call-of-duty-black-ops": [85, 569, 579],
+    "call-of-duty-black-ops-ii": [66, 349, 4139],
+    "call-of-duty-modern-warfare-2": [40, 316, 354],
+    "carmageddon": [7, 25, 334],
+    "castlevania-symphony-of-the-night": [16, 66, 1199],
+    "cult-of-the-lamb": [20, 125, 976],
+    "devil-may-cry-3-special-edition": [173, 613, 2287],
+    "dishonored": [340, 340, 340],
+    "disney-s-aladdin": [0, 98, 98],
+    "divinity-original-sin-ii-definitive-edition": [121, 195, 807],
+    "doom-3": [17, 151, 272],
+    "dragon-ball-fighterz": [143, 193, 193],
+    "flatout-2": [87, 140, 286],
+    "grand-theft-auto-liberty-city-stories": [20, 91, 567],
+    "grand-theft-auto-san-andreas": [250, 1209, 1209],
+    "grand-theft-auto-v": [699, 2634, 11494],
+    "grand-theft-auto-vice-city-stories": [32, 140, 812],
+    "hades": [158, 378, 1928],
+    "hades-2": [50, 236, 1683],
+    "heart-of-darkness": [18, 21, 0],
+    "hollow-knight": [49, 224, 747],
+    "hollow-knight-silksong": [71, 241, 815],
+    "inscryption": [44, 60, 166],
+    "left-4-dead-2": [369, 879, 2354],
+    "lego-marvel-super-heroes": [93, 500, 2149],
+    "luigi-s-mansion": [46, 88, 1061],
+    "max-payne-2-the-fall-of-max-payne": [21, 95, 360],
+    "mina-the-hollower": [18, 75, 272],
+    "minecraft-dungeons": [87, 268, 884],
+    "monster-hunter-3-ultimate": [15, 206, 366],
+    "motorstorm-arctic-edge": [5, 122, 369],
+    "naruto-shippuden-ultimate-ninja-storm-2": [102, 147, 675],
+    "naruto-x-boruto-ultimate-ninja-storm-connections": [102, 231, 231],
+    "need-for-speed-carbon": [155, 336, 2717],
+    "need-for-speed-most-wanted-2005": [287, 808, 6256],
+    "need-for-speed-the-run": [170, 172, 172],
+    "need-for-speed-underground": [87, 171, 1563],
+    "need-for-speed-underground-2": [117, 633, 4978],
+    "nine-sols": [40, 176, 851],
+    "operation-carnage": [0, 29, 0],
+    "ori-and-the-blind-forest-definitive-edition": [185, 185, 185],
+    "plants-vs-zombies": [10, 34, 338],
+    "prince-of-persia": [22, 295, 606],
+    "prince-of-persia-the-sands-of-time": [15, 85, 1274],
+    "rayman-origins": [20, 164, 468],
+    "resident-evil-4": [152, 715, 3314],
+    "shadow-of-the-colossus": [148, 737, 3157],
+    "shrek-2": [0, 26, 135],
+    "sonic-shuffle": [0, 41, 0],
+    "steven-universe-unleash-the-light": [55, 55, 0],
+    "story-of-seasons-a-wonderful-life": [66, 66, 0],
+    "the-amazing-spider-man": [133, 619, 1557],
+    "top-gear-2": [15, 0, 0],
+    "torchlight": [10, 46, 937],
+    "ultra-street-fighter-iv": [90, 301, 967],
+    "unicorn-overlord": [28, 149, 149],
+    "untitled-goose-game": [11, 103, 185],
+});
+
+function getLegacyBaselineVisits(legacyKey, period) {
+    const cleanLegacy = normalizePopularityKey(legacyKey);
+    if (!cleanLegacy) return 0;
+    const entry = LEGACY_POPULARITY_BASELINES[cleanLegacy];
+    if (Array.isArray(entry)) {
+        if (period === "alltime") return Number(entry[2]) || 0;
+        const elapsed = Math.max(0, Date.now() - LEGACY_SPLIT_AT_MS);
+        if (period === "week") {
+            const factor = Math.max(0, 1 - elapsed / LEGACY_WEEK_DECAY_MS);
+            return Math.round((Number(entry[0]) || 0) * factor);
+        }
+        if (period === "month") {
+            const factor = Math.max(0, 1 - elapsed / LEGACY_MONTH_DECAY_MS);
+            return Math.round((Number(entry[1]) || 0) * factor);
+        }
+        return 0;
+    }
+    // Fallback for future duplicate-name groups not in the initial snapshot.
+    return popularByPeriod.get(period)?.get(cleanLegacy) || 0;
+}
+
 const popularByPeriod = new Map();
 const popularFetchedAt = new Map();
 const popularPromises = new Map();
@@ -162,21 +253,23 @@ export async function ensurePopularPeriod(period = "alltime") {
     return promise;
 }
 
-export function getPopularVisits(popularityKey, period = "alltime") {
+export function getPopularVisits(popularityKey, period = "alltime", legacyKey = "") {
+    const normalizedPeriod = String(period || "alltime").trim().toLowerCase();
     const key = normalizePopularityKey(popularityKey);
-    return (
-        popularByPeriod
-            .get(String(period || "alltime").trim().toLowerCase())
-            ?.get(key) || 0
-    );
+    const currentVisits = popularByPeriod.get(normalizedPeriod)?.get(key) || 0;
+    const cleanLegacy = normalizePopularityKey(legacyKey);
+    if (cleanLegacy && cleanLegacy !== key) {
+        return currentVisits + getLegacyBaselineVisits(cleanLegacy, normalizedPeriod);
+    }
+    return currentVisits;
 }
 
 export async function ensureAllTimePopular() {
     return ensurePopularPeriod("alltime");
 }
 
-export function getAllTimeVisits(popularityKey) {
-    return getPopularVisits(popularityKey, "alltime");
+export function getAllTimeVisits(popularityKey, legacyKey = "") {
+    return getPopularVisits(popularityKey, "alltime", legacyKey);
 }
 
 export function registerGameVisit(popularityKey) {

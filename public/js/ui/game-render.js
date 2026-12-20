@@ -1784,7 +1784,12 @@ function collectGamePlatforms(game) {
     const candidates = [
         game?.platform,
         ...(Array.isArray(game?.platforms) ? game.platforms : []),
-        ...(Array.isArray(game?.ports) ? game.ports.map((p) => p?.platform) : []),
+        ...(Array.isArray(game?.ports)
+            ? game.ports.flatMap((p) => [
+                  p?.platform,
+                  ...(Array.isArray(p?.platforms) ? p.platforms : []),
+              ])
+            : []),
     ];
     for (const raw of candidates) {
         const label = normalizePlatformLabel(raw);
@@ -2197,6 +2202,43 @@ function displayPortCard(
                   ariaLabel: `View all ${devGameCount} games by ${devDisplay}`,
               }
             : null;
+
+    const portPlatforms = (() => {
+        const seen = new Set();
+        const list = [];
+        const raw = [
+            port.platform,
+            ...(Array.isArray(port.platforms) ? port.platforms : []),
+        ];
+        for (const item of raw) {
+            const label = normalizePlatformLabel(item);
+            if (!label) continue;
+            const key = normalizeText(label);
+            if (!key || seen.has(key)) continue;
+            seen.add(key);
+            list.push(label);
+        }
+        return list;
+    })();
+    if (portPlatforms.length > 1) {
+        const platformsWrap = document.createElement("div");
+        platformsWrap.className = "port-platforms-list";
+        for (const platLabel of portPlatforms) {
+            const chip = document.createElement("span");
+            chip.className = "port-platform-chip";
+            const icon = createPlatformIcon(platLabel, {
+                className: "port-platform-chip-icon",
+            });
+            icon.setAttribute("aria-hidden", "true");
+            const text = document.createElement("span");
+            text.textContent = platLabel;
+            chip.append(icon, text);
+            platformsWrap.appendChild(chip);
+        }
+        const platformsDetail = createPortDetail("Platforms", platformsWrap);
+        platformsDetail.classList.add("port-detail-platforms");
+        details.appendChild(platformsDetail);
+    }
 
     const fields = [
         ["Developer", port.developer, devUrl, devLinkOptions],

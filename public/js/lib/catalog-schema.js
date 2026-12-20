@@ -27,6 +27,22 @@ export function hydrateCatalog(doc) {
     const allRows = [];
     const games = [];
 
+    const baseKeyCounts = new Map();
+    const allNameKeys = new Set();
+    for (const rawGame of doc.games) {
+        if (!rawGame || !rawGame.name) continue;
+        const rawName = String(rawGame.name);
+        const nameKey = createSlug(rawName);
+        if (nameKey) allNameKeys.add(nameKey);
+        const baseKey = createSlug(
+            String(rawGame.popularityKey ?? "").trim() || rawName
+        );
+        if (baseKey) {
+            baseKeyCounts.set(baseKey, (baseKeyCounts.get(baseKey) || 0) + 1);
+        }
+    }
+    const usedSplitKeys = new Set();
+
     for (const rawGame of doc.games) {
         if (!rawGame || !rawGame.name) continue;
         const gameName = String(rawGame.name);
@@ -35,16 +51,69 @@ export function hydrateCatalog(doc) {
         const gameGenre = String(rawGame.genre || "");
         const gameDescription = String(rawGame.description || "");
         const slug = String(rawGame.slug || createSlug(gameName));
-        const popularityKey = createSlug(
-            String(rawGame.popularityKey ?? "").trim() || gameName
+        const explicitPopularityKey = String(rawGame.popularityKey ?? "").trim();
+        const basePopularityKey = createSlug(explicitPopularityKey || gameName);
+        const primaryRawPlatform = String(
+            rawGame.platform || rawGame.platforms?.[0] || ""
         );
+        let popularityKey = basePopularityKey;
+        let legacyPopularityKey = "";
+
+        if (
+            !explicitPopularityKey &&
+            basePopularityKey &&
+            (baseKeyCounts.get(basePopularityKey) || 0) > 1
+        ) {
+            legacyPopularityKey = basePopularityKey;
+            const slugKey = createSlug(slug);
+            const platformKey = createSlug(primaryRawPlatform) || "alt";
+            const collidesWithBase =
+                !slugKey ||
+                slugKey === basePopularityKey ||
+                allNameKeys.has(slugKey) ||
+                usedSplitKeys.has(slugKey);
+            let candidate = collidesWithBase
+                ? `${slugKey || basePopularityKey}-plat-${platformKey}`
+                : slugKey;
+            candidate = candidate.slice(0, 180).replace(/-+$/g, "");
+            if (
+                !candidate ||
+                candidate === basePopularityKey ||
+                allNameKeys.has(candidate) ||
+                usedSplitKeys.has(candidate)
+            ) {
+                const stem = (candidate || basePopularityKey)
+                    .slice(0, 174)
+                    .replace(/-+$/g, "");
+                let suffix = 2;
+                while (
+                    !candidate ||
+                    candidate === basePopularityKey ||
+                    allNameKeys.has(candidate) ||
+                    usedSplitKeys.has(candidate)
+                ) {
+                    candidate = `${stem}-${suffix++}`;
+                }
+            }
+            usedSplitKeys.add(candidate);
+            popularityKey = candidate;
+        }
 
         const platform = String(rawGame.platform || rawGame.platforms?.[0] || "");
-        const platforms = Array.isArray(rawGame.platforms)
-            ? rawGame.platforms.filter(Boolean)
-            : platform
-              ? [platform]
-              : [];
+        const platforms = [];
+        const seenPlatformLabels = new Set();
+        const addGamePlatform = (value) => {
+            const label = String(value || "").trim();
+            if (!label) return;
+            const norm = normalizeText(normalizePlatformLabel(label));
+            if (!norm || seenPlatformLabels.has(norm)) return;
+            seenPlatformLabels.add(norm);
+            platforms.push(label);
+        };
+        addGamePlatform(platform);
+        if (Array.isArray(rawGame.platforms)) {
+            for (const item of rawGame.platforms) addGamePlatform(item);
+        }
 
         const rawPorts = Array.isArray(rawGame.ports) ? rawGame.ports : [];
         const hydratedPorts = [];
@@ -61,6 +130,23 @@ export function hydrateCatalog(doc) {
         for (const rawPort of rawPorts) {
             if (!rawPort) continue;
             const portPlatform = String(rawGame.platform || rawPort.platform || platform || "");
+            const portPlatforms = [];
+            const seenPortPlatformKeys = new Set();
+            const addPortPlatform = (value) => {
+                const label = String(value || "").trim();
+                if (!label) return;
+                const pKey = normalizeText(normalizePlatformLabel(label));
+                if (!pKey || seenPortPlatformKeys.has(pKey)) return;
+                seenPortPlatformKeys.add(pKey);
+                portPlatforms.push(label);
+                platformKeys.add(pKey);
+                addGamePlatform(label);
+            };
+            addPortPlatform(portPlatform);
+            if (Array.isArray(rawPort.platforms)) {
+                for (const item of rawPort.platforms) addPortPlatform(item);
+            }
+
             const portDeveloper = String(rawPort.developer || "");
             const portLastUpdate = String(rawPort.lastUpdate || "");
             const portDateAdded = String(rawPort.dateAdded || "");
@@ -82,6 +168,7 @@ export function hydrateCatalog(doc) {
             const port = {
                 game: gameName,
                 platform: portPlatform,
+                platforms: portPlatforms,
                 year: String(rawPort.year || gameYear || ""),
                 project: String(rawPort.project || ""),
                 portId: String(rawPort.portId || ""),
@@ -105,6 +192,7 @@ export function hydrateCatalog(doc) {
                 genre: gameGenre,
                 description: gameDescription,
                 _platformKey: portPlatformKey,
+                _platformKeys: seenPortPlatformKeys,
                 _devKey: portDevKey,
                 _lastUpdate: parsedLastUpdate,
                 _dateAdded: parsedDateAdded,
@@ -128,6 +216,7 @@ export function hydrateCatalog(doc) {
             year: gameYear,
             slug,
             popularityKey,
+            legacyPopularityKey,
             coverUrl: gameCover,
             genre: gameGenre,
             description: gameDescription,

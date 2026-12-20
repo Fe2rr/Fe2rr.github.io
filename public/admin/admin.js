@@ -180,6 +180,53 @@ function showLogin(message = "") {
   syncLoginModeUi();
   $("login-message").textContent = message;
 }
+function normalizePortPlatformList(rawList, primaryPlatform = "") {
+  const seen = new Set();
+  const out = [];
+  const push = (value) => {
+    const clean = String(value || "").trim();
+    if (!clean) return;
+    const key = clean.toLowerCase();
+    if (seen.has(key)) return;
+    seen.add(key);
+    out.push(clean);
+  };
+  push(primaryPlatform);
+  if (Array.isArray(rawList)) {
+    for (const item of rawList) push(item);
+  }
+  return out;
+}
+
+function getPortExtraPlatforms(port, primaryPlatform = "") {
+  const primaryKey = String(primaryPlatform || "").trim().toLowerCase();
+  return normalizePortPlatformList(port?.platforms, "").filter(
+    (label) => label.toLowerCase() !== primaryKey
+  );
+}
+
+function computeGamePlatformsList(game) {
+  const seen = new Set();
+  const out = [];
+  const push = (value) => {
+    const clean = String(value || "").trim();
+    if (!clean) return;
+    const key = clean.toLowerCase();
+    if (seen.has(key)) return;
+    seen.add(key);
+    out.push(clean);
+  };
+  push(game?.platform);
+  if (Array.isArray(game?.ports)) {
+    for (const port of game.ports) {
+      if (Array.isArray(port?.platforms)) {
+        for (const p of port.platforms) push(p);
+      }
+    }
+  }
+  return out;
+}
+
 function normalizeState(value) {
   const next = value && typeof value === "object" ? value : {};
   next.version = Number(next.version) || 1;
@@ -191,7 +238,17 @@ function normalizeState(value) {
   for (const game of next.catalog.games) {
     if (!Array.isArray(game.ports)) game.ports = [];
     if (!game.year) game.year = game.ports.find(port => port.year)?.year || "";
-    for (const port of game.ports) { delete port.year; delete port.works; }
+    for (const port of game.ports) {
+      delete port.year;
+      delete port.works;
+      const extras = getPortExtraPlatforms(port, game.platform);
+      if (extras.length > 0) {
+        port.platforms = normalizePortPlatformList(extras, game.platform);
+      } else {
+        delete port.platforms;
+      }
+    }
+    game.platforms = computeGamePlatformsList(game);
     delete game.manufacturer;
   }
   next.syncCursor = Number(next.syncCursor) || 0;
@@ -679,6 +736,9 @@ function canonicalizeGame(game) {
           lastUpdate: String(p?.lastUpdate || ""),
           dateAdded: String(p?.dateAdded || ""),
           notes: String(p?.notes || ""),
+          platforms: getPortExtraPlatforms(p, game?.platform)
+            .map((label) => label.toLowerCase())
+            .sort(),
         }))
       : [],
   });
@@ -2623,7 +2683,7 @@ function renderGameList() {
     if (mode === "synced" && !synced) return false;
     if (mode === "unsynced" && synced) return false;
     if (mode === "alerts" && !hasAlerts) return false;
-    return [game.name,game.slug,game.platform,...(game.ports||[]).flatMap(p=>[p.project,p.developer,p.portId,p.url,p.githubRepo])].join(" ").toLowerCase().includes(q);
+    return [game.name,game.slug,game.platform,...(game.platforms||[]),...(game.ports||[]).flatMap(p=>[p.project,p.developer,p.portId,p.url,p.githubRepo,...(p.platforms||[])])].join(" ").toLowerCase().includes(q);
   });
   $("catalog-count").textContent = filtered.length + " / " + games.length + " juegos · " + games.reduce((n,g)=>n+(g.ports||[]).length,0) + " ports";
   const orderedPlatforms = [...platforms, ...[...new Set(filtered.map(g=>g.platform).filter(Boolean))].filter(p=>!platforms.includes(p))]
@@ -2652,7 +2712,9 @@ function renderGameList() {
             const localBadge = isDirty ? `<span class="game-item-local" title="Cambios sin publicar">Local</span>` : "";
             const hasManualCheck = (game.ports || []).some((p) => Boolean(p?.manualCheck));
             const manualBadge = hasManualCheck ? `<span class="game-item-manual" title="Marcado para revisión manual de actualizaciones">Manual</span>` : "";
-            return `<button type="button" class="game-item ${game.slug===selectedSlug?"active":""}" data-select-game="${esc(game.slug)}"><div class="game-item-head"><strong>${esc(game.name||"Sin nombre")}</strong><span class="game-item-badges">${localBadge}${manualBadge}${alertBadge}</span></div><small><span class="sync-dot ${gameSyncStatus(game)?"is-synced":""}"></span>${gameSyncStatus(game)?"Sync":"No sync"} · ${(game.ports||[]).length} ports</small></button>`;
+            const extraPlatCount = Math.max(0, computeGamePlatformsList(game).length - 1);
+            const extraPlatText = extraPlatCount > 0 ? ` · +${extraPlatCount} plat.` : "";
+            return `<button type="button" class="game-item ${game.slug===selectedSlug?"active":""}" data-select-game="${esc(game.slug)}"><div class="game-item-head"><strong>${esc(game.name||"Sin nombre")}</strong><span class="game-item-badges">${localBadge}${manualBadge}${alertBadge}</span></div><small><span class="sync-dot ${gameSyncStatus(game)?"is-synced":""}"></span>${gameSyncStatus(game)?"Sync":"No sync"} · ${(game.ports||[]).length} ports${extraPlatText}</small></button>`;
           }).join("")||'<p class="muted">No hay juegos en esta plataforma.</p>'}
         </div>
       </details>
@@ -2767,6 +2829,29 @@ function renderEditor() {
         ${portField(i,"lastUpdate","Última actualización",port.lastUpdate)}
         ${portField(i,"files","Archivos de juego",port.files)}
         ${portField(i,"dataUrl","URL de archivos",port.dataUrl,"url")}
+        <div class="port-platforms-editor">
+          <span class="port-platforms-editor-label">Plataformas del port</span>
+          <div class="port-platforms-editor-row">
+            <div class="port-platforms-chips">
+              <span class="port-platform-chip is-primary" data-port-primary-chip title="Plataforma principal de la ficha">${esc(game.platform || "Sin plataforma")} <small>(principal)</small></span>
+              ${getPortExtraPlatforms(port, game.platform).map((plat) => `<span class="port-platform-chip">${esc(plat)} <button type="button" class="port-platform-chip-remove" data-remove-port-platform="${i}" data-platform-value="${esc(plat)}" aria-label="Quitar ${esc(plat)}" title="Quitar ${esc(plat)}">×</button></span>`).join("")}
+            </div>
+            <select class="port-platform-add-select" data-port-add-platform="${i}" aria-label="Agregar plataforma compatible al port ${i + 1}">
+              <option value="">＋ Agregar plataforma…</option>
+              ${[...groupedPlatforms.entries()]
+                .map(([group, list]) => {
+                  const usedKeys = new Set(
+                    normalizePortPlatformList(port.platforms, game.platform).map((p) => p.toLowerCase())
+                  );
+                  const available = list.filter((p) => !usedKeys.has(p.toLowerCase()));
+                  if (!available.length) return "";
+                  return `<optgroup label="${esc(group)}">${available.map((p) => `<option value="${esc(p)}">${esc(p)}</option>`).join("")}</optgroup>`;
+                })
+                .join("")}
+              <option value="__add_new__">＋ Nueva plataforma…</option>
+            </select>
+          </div>
+        </div>
         ${portField(i,"notes","Notas",port.notes,"textarea",true)}
       </div>
       <details class="port-data-details"><summary>ID y fecha de alta</summary><div class="port-fields">
@@ -3057,12 +3142,18 @@ function readDraft() {
         next[field.dataset.portField] = field.value.trim();
       }
     });
+    const extras = getPortExtraPlatforms(existing, game.platform);
+    if (extras.length > 0) {
+      next.platforms = normalizePortPlatformList(extras, game.platform);
+    } else {
+      delete next.platforms;
+    }
     delete next.year;
     delete next.works;
     if (!next.portId) next.portId = generateUniquePortId(game);
     return next;
   });
-  game.platforms = game.platform ? [game.platform] : [];
+  game.platforms = computeGamePlatformsList(game);
   ensureUniqueCatalogPortIds();
   return game;
 }
@@ -3878,6 +3969,7 @@ $("game-form").elements.namedItem("platform").addEventListener("change", (event)
     } else if (!activeMultiAppBaseline || activeMultiAppBaseline.gameRef !== game) {
       captureActiveMultiAppBaseline(game);
     }
+    renderEditor();
     renderEditorAlerts();
     renderGameList();
     renderMultiAppBanner();
@@ -4231,6 +4323,37 @@ $("ports-list").addEventListener("change", (event) => {
     readDraft();
     renderGameList();
     updatePublishUi();
+    return;
+  }
+
+  const addPortPlatformSelect = event.target.closest("[data-port-add-platform]");
+  if (addPortPlatformSelect) {
+    const idx = Number(addPortPlatformSelect.dataset.portAddPlatform);
+    let chosen = String(addPortPlatformSelect.value || "").trim();
+    addPortPlatformSelect.value = "";
+    if (!chosen) return;
+    if (chosen === "__add_new__") {
+      const created = prompt("Nombre de la nueva plataforma:");
+      if (!created?.trim()) return;
+      chosen = created.trim();
+      if (!state.catalog.platformOrder.includes(chosen)) {
+        state.catalog.platformOrder.push(chosen);
+      }
+    }
+    const game = readDraft();
+    const port = game?.ports?.[idx];
+    if (!port) return;
+    const extras = getPortExtraPlatforms(port, game.platform);
+    const nextList = normalizePortPlatformList([...extras, chosen], game.platform);
+    if (nextList.length > 1) {
+      port.platforms = nextList;
+    } else {
+      delete port.platforms;
+    }
+    game.platforms = computeGamePlatformsList(game);
+    renderEditor();
+    renderGameList();
+    updatePublishUi();
   }
 });
 $("ports-list").addEventListener("focusout", (event) => {
@@ -4290,6 +4413,27 @@ $("ports-list").addEventListener("keydown", (event) => {
   }
 });
 $("ports-list").addEventListener("click", async (event) => {
+  const removePlatformBtn = event.target.closest("[data-remove-port-platform]");
+  if (removePlatformBtn) {
+    const idx = Number(removePlatformBtn.dataset.removePortPlatform);
+    const targetPlatform = String(removePlatformBtn.dataset.platformValue || "").trim().toLowerCase();
+    const game = readDraft();
+    const port = game?.ports?.[idx];
+    if (!port || !targetPlatform) return;
+    const remainingExtras = getPortExtraPlatforms(port, game.platform).filter(
+      (label) => label.toLowerCase() !== targetPlatform
+    );
+    if (remainingExtras.length > 0) {
+      port.platforms = normalizePortPlatformList(remainingExtras, game.platform);
+    } else {
+      delete port.platforms;
+    }
+    game.platforms = computeGamePlatformsList(game);
+    renderEditor();
+    renderGameList();
+    updatePublishUi();
+    return;
+  }
   const disabledOpenLink = event.target.closest("[data-open-port].is-disabled, [data-open-mirror].is-disabled");
   if (disabledOpenLink) {
     event.preventDefault();
