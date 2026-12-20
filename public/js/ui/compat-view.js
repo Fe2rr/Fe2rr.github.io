@@ -402,6 +402,7 @@ export function createCompatViewController() {
                         game.genre,
                         port.project,
                         port.platform,
+                        ...(Array.isArray(game.platforms) ? game.platforms : []),
                         ...(Array.isArray(port.platforms) ? port.platforms : []),
                         port.developer,
                         port.version,
@@ -825,9 +826,11 @@ export function createCompatViewController() {
 
                 const portPlatforms = Array.isArray(port.platforms) && port.platforms.length > 0
                     ? [...new Set(port.platforms.map((p) => String(p || "").trim()).filter(Boolean))]
-                    : port.platform
-                      ? [port.platform]
-                      : [];
+                    : Array.isArray(game.platforms) && game.platforms.length > 0
+                      ? [...new Set(game.platforms.map((p) => String(p || "").trim()).filter(Boolean))]
+                      : port.platform
+                        ? [port.platform]
+                        : [];
                 if (portPlatforms.length > 0) {
                     const platformChip = document.createElement("span");
                     platformChip.className = "compat-port-platform";

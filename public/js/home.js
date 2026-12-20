@@ -26,15 +26,14 @@ const initialCatalogPromise = loadCatalog();
 const initialManifestPromise = preloadCoverManifest();
 
 const DEFAULT_TITLE = "NAPL — Native Android Port List";
-// Load AdSense after the initial route has rendered meaningful content.
-// Game deep links hydrate asynchronously, so loading it in <head> scans an empty view.
+// Initialize AdSense Auto Ads separators and ensure adsbygoogle.js is loaded (deduplicated with <head>).
 let adSenseLoadPromise = null;
 let adSeparatorsInitialized = false;
 
 function loadAdSense() {
     if (!adSeparatorsInitialized) {
         adSeparatorsInitialized = true;
-        import("./ui/ads.js?v=3")
+        import("./ui/ads.js?v=4")
             .then(({ initAdSeparators }) => initAdSeparators())
             .catch(() => {
                 // Ignore non-critical ad separator init errors
@@ -505,7 +504,7 @@ let compatViewControllerPromise = null;
 function getCompatViewController() {
     if (compatViewController) return Promise.resolve(compatViewController);
     if (!compatViewControllerPromise) {
-        compatViewControllerPromise = import("./ui/compat-view.js?v=18")
+        compatViewControllerPromise = import("./ui/compat-view.js?v=19")
             .then(({ createCompatViewController }) => {
                 compatViewController = createCompatViewController();
                 if (state.catalog) {
@@ -1498,4 +1497,5 @@ function initScrollTopButton() {
 
 initFeatureBanners();
 initScrollTopButton();
+loadAdSense();
 initHomePage();

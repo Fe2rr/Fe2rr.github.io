@@ -2717,6 +2717,46 @@ body > .ad-zone-separator {
   padding: 0 24px;
 }
 
+@media (min-width: 1080px) {
+  body > .ad-zone-separator,
+  body > .google-auto-placed[data-napl-inflow-ad="1"] {
+    box-sizing: border-box;
+    width: min(calc(100% - var(--desktop-rail-width)), 1620px);
+    max-width: 1620px;
+    margin-left: calc(var(--desktop-rail-width) + max(0px, (100% - var(--desktop-rail-width) - 1620px) / 2));
+    margin-right: auto;
+  }
+
+  body > .ad-zone-separator {
+    padding: 0 28px;
+  }
+}
+
+@media (min-width: 1200px) {
+  body > .ad-zone-separator {
+    padding: 0 32px;
+  }
+}
+
+@media (min-width: 1440px) {
+  body > .ad-zone-separator {
+    padding: 0 36px;
+  }
+}
+
+@media (min-width: 1680px) {
+  body > .ad-zone-separator,
+  body > .google-auto-placed[data-napl-inflow-ad="1"] {
+    width: min(calc(100% - var(--desktop-rail-width)), 1840px);
+    max-width: 1840px;
+    margin-left: calc(var(--desktop-rail-width) + max(0px, (100% - var(--desktop-rail-width) - 1840px) / 2));
+  }
+
+  body > .ad-zone-separator {
+    padding: 0 44px;
+  }
+}
+
 @media (max-width: 720px) {
   body > .ad-zone-separator {
     padding: 0 16px;

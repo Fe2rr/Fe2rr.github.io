@@ -150,7 +150,14 @@ export function initAdSeparators() {
                 }
 
                 if (!isVisibleInFlowAd(el) || !el.parentNode) {
+                    if (el.hasAttribute("data-napl-inflow-ad")) {
+                        el.removeAttribute("data-napl-inflow-ad");
+                    }
                     continue;
+                }
+
+                if (el.getAttribute("data-napl-inflow-ad") !== "1") {
+                    el.setAttribute("data-napl-inflow-ad", "1");
                 }
 
                 const prev = el.previousElementSibling;
