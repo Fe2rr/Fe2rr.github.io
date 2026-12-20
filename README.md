@@ -33,7 +33,7 @@ The website itself is a static single-page application built with HTML, CSS, and
 - **Google Play Device Catalog** — used as a source for Android device information. The imported dataset is processed and deduplicated. [Google Play supported devices](https://support.google.com/googleplay/android-developer/answer/9859371).
 - **LaunchBox Games Database** — used as a reference for game metadata and artwork. [LaunchBox Games Database](https://gamesdb.launchbox-app.com/).
 
-Game titles, artwork, trademarks, and other third-party materials remain the property of their respective owners. Their appearance in NAPL does not mean they are owned by or licensed to NAPL. NAPL is an independent project and is not affiliated with Google, LaunchBox, game publishers, developers, or device manufacturers.
+These sources are attribution references, not blanket licenses to reproduce their databases or media. NAPL has not identified an open redistribution license covering the imported device data or LaunchBox artwork. Game titles, artwork, trademarks, and other third-party materials remain subject to their respective owners' rights and terms. NAPL is an independent project and is not affiliated with Google, LaunchBox, game publishers, developers, or device manufacturers.
 
 ## Technology
 
