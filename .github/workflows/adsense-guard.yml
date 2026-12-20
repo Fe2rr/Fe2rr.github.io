@@ -1,0 +1,86 @@
+name: Protect AdSense integration
+
+on:
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "public/index.html"
+      - "public/js/home.js"
+      - "public/js/ui/ads.js"
+      - "public/ads.txt"
+      - ".github/CODEOWNERS"
+      - ".github/workflows/**"
+  push:
+    branches:
+      - main
+    paths:
+      - "public/index.html"
+      - "public/js/home.js"
+      - "public/js/ui/ads.js"
+      - "public/ads.txt"
+      - ".github/CODEOWNERS"
+      - ".github/workflows/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: adsense-guard-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate-adsense:
+    name: Validate protected AdSense files
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Verify Auto Ads integration
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          index_html="public/index.html"
+          home_js="public/js/home.js"
+          ads_js="public/js/ui/ads.js"
+          expected_script='https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-6826586907052847'
+          expected_ads_txt='google.com, pub-6826586907052847, DIRECT, f08c47fec0942fa0'
+
+          test -s "$index_html"
+          test -s "$home_js"
+          test -s "$ads_js"
+          test -s "public/ads.txt"
+          test -s ".github/CODEOWNERS"
+
+          if [ "$(grep -Fc "$expected_script" "$index_html")" -ne 1 ] ||
+             ! grep -Fq 'crossorigin="anonymous"' "$index_html"; then
+            echo "::error::The official Auto Ads script must appear exactly once in index.html with crossorigin=anonymous."
+            exit 1
+          fi
+
+          if grep -Eq 'adsbygoogle.js|ca-pub-6826586907052847|adsbygoogle[.]push|requestAdUnit' "$home_js"; then
+            echo "::error::AdSense must not be injected or initialized from home.js."
+            exit 1
+          fi
+
+          if grep -Eq 'ins[.]adsbygoogle|data-ad-slot|requestAdUnit|adsbygoogle[.]push' "$index_html" "$home_js" "$ads_js"; then
+            echo "::error::Manual ad-unit integration detected. NAPL is configured for Auto Ads only."
+            exit 1
+          fi
+
+          if ! grep -Fqx "$expected_ads_txt" public/ads.txt; then
+            echo "::error::The expected AdSense publisher record is missing from ads.txt."
+            exit 1
+          fi
+
+          for file in public/index.html public/js/home.js public/js/ui/ads.js; do
+            if ! grep -Fq "$file @Fe2rr" .github/CODEOWNERS; then
+              echo "::error::Missing CODEOWNERS entry for $file."
+              exit 1
+            fi
+          done
+
+          echo "AdSense Auto Ads integration and ownership checks passed."
