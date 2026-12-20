@@ -77,49 +77,25 @@ jobs:
             exit 1
           fi
 
-      - name: Validate AdSense integration
+      - name: Validate AdSense Auto Ads
         run: |
-          home_js='public/js/home.js'
-          ads_js='public/js/ui/ads.js'
           index_html='public/index.html'
+          home_js='public/js/home.js'
+          expected='https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-6826586907052847'
 
-          # AdSense must load dynamically from home.js after the view is rendered.
-          required_home_patterns=(
-            'function loadAdSense()'
-            'https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-6826586907052847'
-            'import("./ui/ads.js?v=4")'
-            'requestAnimationFrame(loadAdSense)'
-          )
-          for pattern in "${required_home_patterns[@]}"; do
-            if ! grep -Fq "$pattern" "$home_js"; then
-              echo "::error::$home_js is missing required AdSense integration code: $pattern"
-              exit 1
-            fi
-          done
-
-          # Prevent loading AdSense from index.html or invoking the loader eagerly.
-          if grep -Eqi 'adsbygoogle.js|ca-pub-6826586907052847' "$index_html"; then
-            echo "::error::AdSense must not be loaded from index.html; use the deferred loader in home.js."
+          # Load the official Auto Ads script exactly once from the document head.
+          if [ "$(grep -Fc "$expected" "$index_html")" -ne 1 ] || ! grep -Fq 'crossorigin="anonymous"' "$index_html"; then
+            echo "::error::index.html must contain the official AdSense Auto Ads script exactly once with crossorigin=anonymous."
             exit 1
           fi
-          if grep -Fq 'loadAdSense();' "$home_js"; then
-            echo "::error::A direct loadAdSense() call was detected; keep AdSense loading deferred."
+          if grep -Eq 'adsbygoogle.js|ca-pub-6826586907052847' "$home_js"; then
+            echo "::error::home.js must not inject or initialize AdSense; Auto Ads is loaded by index.html."
             exit 1
           fi
-
-          # Preserve the ad-zone separator module and its observer behavior.
-          required_ads_patterns=(
-            'const AD_CANDIDATE_SELECTOR = ".google-auto-placed, ins.adsbygoogle, [data-ad-zone]";'
-            'export function initAdSeparators()'
-            'new MutationObserver'
-            'new ResizeObserver'
-          )
-          for pattern in "${required_ads_patterns[@]}"; do
-            if ! grep -Fq "$pattern" "$ads_js"; then
-              echo "::error::$ads_js is missing required AdSense support code: $pattern"
-              exit 1
-            fi
-          done
+          if grep -Eq 'ins[.]adsbygoogle|data-ad-slot|requestAdUnit|adsbygoogle[.]push' "$index_html" "$home_js"; then
+            echo "::error::Unexpected manual AdSense ad-unit code found; this site uses Auto Ads only."
+            exit 1
+          fi
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3
