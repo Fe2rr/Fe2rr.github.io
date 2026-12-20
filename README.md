@@ -46,14 +46,6 @@ These sources are attribution references, not blanket licenses to reproduce thei
 
 AI tools were used to assist with parts of the project's development, including implementation, debugging, research, and documentation. The project is maintained and reviewed by its human maintainer.
 
-## License and copyright
-
-NAPL does not currently publish an open-source license for its original code. No license is legally required just to publish or operate the project: copyright protection applies automatically to original software. Without an explicit license, however, visitors are not granted general permission to reuse, modify, or redistribute the project's original code.
-
-This applies only to material owned by the project maintainer. Third-party code, libraries, datasets, game information, artwork, logos, and trademarks are governed by their respective owners' rights and terms. A license added to NAPL's code would not automatically grant rights to those materials.
-
-If NAPL is intended to accept outside contributions or encourage reuse, a clear license should be selected and added. Any such license should explicitly cover only the original project code, with separate notices for third-party materials and datasets.
-
 ## Disclaimer
 
 NAPL is an independent community project. Compatibility reports and performance ratings are submitted by users and reflect individual testing conditions; they do not guarantee the same results on other devices.
