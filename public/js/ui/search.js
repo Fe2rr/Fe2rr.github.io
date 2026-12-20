@@ -10,7 +10,7 @@ import {
     clearHeroViewTransitions,
 } from "../lib/helpers.js";
 
-const MAX_SUGGESTIONS = 5;
+const MAX_SUGGESTIONS = 8;
 
 export function initSearch(options = {}) {
     const {

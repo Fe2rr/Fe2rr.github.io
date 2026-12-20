@@ -54,6 +54,7 @@ const LOCAL_DRAFT_KEY = "Fe2rr/NAPL-Data";
 let remoteStateSha = "";
 let publishedGameSnapshots = new Map();
 let publishedPlatformOrderJson = "[]";
+let publishedLastSyncPortsJson = "[]";
 let hasLocalDraftSaved = false;
 let lastSavedDraftSnapshot = "";
 let pendingReportsByPortId = new Map();
@@ -402,7 +403,7 @@ function loadImageElementFromBlob(blob) {
   });
 }
 
-async function renderCoverToOptimizedBlob(inputBlob, { maxWidth = 400, maxHeight = 600 } = {}) {
+async function renderCoverToOptimizedBlob(inputBlob, { maxWidth = 800, maxHeight = 1200 } = {}) {
   let bitmap = null;
   let imgEl = null;
   try {
@@ -668,6 +669,7 @@ function canonicalizeGame(game) {
           url: String(p?.url || ""),
           down: Boolean(p?.down),
           manualCheck: Boolean(p?.manualCheck),
+          dualScreen: Boolean(p?.dualScreen),
           mirrorUrl: String(p?.mirrorUrl || ""),
           dataUrl: String(p?.dataUrl || ""),
           githubRepo: String(p?.githubRepo || ""),
@@ -689,12 +691,17 @@ function canonicalizeCatalog(catalog) {
   });
 }
 
-function capturePublishedBaseline(catalog) {
+function serializeLastSyncPorts(lastSync) {
+  return JSON.stringify(Array.isArray(lastSync?.ports) ? lastSync.ports : []);
+}
+
+function capturePublishedBaseline(catalog, lastSync = state?.lastSync) {
   publishedGameSnapshots = new Map();
   for (const game of catalog?.games || []) {
     if (game?.slug) publishedGameSnapshots.set(game.slug, canonicalizeGame(game));
   }
   publishedPlatformOrderJson = JSON.stringify(Array.isArray(catalog?.platformOrder) ? catalog.platformOrder : []);
+  publishedLastSyncPortsJson = serializeLastSyncPorts(lastSync);
 }
 
 function computePendingChanges() {
@@ -721,7 +728,8 @@ function computePendingChanges() {
   }
   const currentOrderJson = JSON.stringify(Array.isArray(state?.catalog?.platformOrder) ? state.catalog.platformOrder : []);
   const platformOrderChanged = currentOrderJson !== publishedPlatformOrderJson;
-  const totalChanges = addedCount + modifiedCount + deletedCount + (platformOrderChanged ? 1 : 0);
+  const lastSyncChanged = Boolean(state) && serializeLastSyncPorts(state?.lastSync) !== publishedLastSyncPortsJson;
+  const totalChanges = addedCount + modifiedCount + deletedCount + (platformOrderChanged ? 1 : 0) + (lastSyncChanged ? 1 : 0);
 
   return {
     dirtySlugs,
@@ -729,6 +737,7 @@ function computePendingChanges() {
     modifiedCount,
     deletedCount,
     platformOrderChanged,
+    lastSyncChanged,
     totalChanges,
   };
 }
@@ -913,23 +922,175 @@ function syncPortsPendingReportsUi() {
   });
 }
 
+function portHasAlternateLink(port) {
+  const hasMirror = Boolean(String(port?.mirrorUrl || "").trim());
+  const primaryUrl = String(port?.url || "").trim();
+  const hasExternalPrimaryLink =
+    /^https?:\/\//i.test(primaryUrl) && !/\/\/(?:www\.)?github\.com\//i.test(primaryUrl);
+  return hasMirror || hasExternalPrimaryLink;
+}
+
+function isPortDownAlertState(port) {
+  const ghStatus = String(port?.githubStatus || "").trim().toLowerCase();
+  const hasMirror = Boolean(String(port?.mirrorUrl || "").trim());
+  const hasAlternateLink = portHasAlternateLink(port);
+  const isMarkedDown = Boolean(port?.down);
+  return (
+    (isMarkedDown && !hasMirror) ||
+    (!isMarkedDown && !hasAlternateLink && (ghStatus === "down" || /^(repo|app)\s*down$/i.test(String(port?.link || "").trim())))
+  );
+}
+
+function getDuplicateGameKey(game) {
+  const platformKey = String(game?.platform || "").trim().toLowerCase();
+  const nameKey = String(game?.name || "").trim().toLowerCase();
+  if (!platformKey || !nameKey) return "";
+  return `${platformKey}\u0000${nameKey}`;
+}
+
+function formatSyncAlertDate(iso) {
+  const ms = Date.parse(iso || "");
+  if (!Number.isFinite(ms)) return "";
+  try {
+    return new Date(ms).toLocaleDateString("es-UY", {
+      day: "2-digit",
+      month: "2-digit",
+      year: "numeric",
+    });
+  } catch {
+    return "";
+  }
+}
+
+function clearPortSyncErrors({ portId = "", gameSlug = "" } = {}) {
+  const ports = state?.lastSync?.ports;
+  if (!Array.isArray(ports) || !ports.length) return 0;
+  const targetPortId = String(portId || "").trim();
+  const targetSlug = String(gameSlug || "").trim();
+  if (!targetPortId && !targetSlug) return 0;
+  const nextPorts = ports.filter((entry) => {
+    if (!entry || (entry.status !== "error" && entry.status !== "down")) return true;
+    const entryPortId = String(entry.portId || "").trim();
+    const entrySlug = String(entry.gameSlug || "").trim();
+    if (targetPortId && entryPortId === targetPortId) return false;
+    if (!targetPortId && targetSlug && entrySlug === targetSlug) return false;
+    if (targetPortId && !entryPortId && targetSlug && entrySlug === targetSlug) return false;
+    return true;
+  });
+  const removed = ports.length - nextPorts.length;
+  if (removed > 0) {
+    state.lastSync.ports = nextPorts;
+    state.lastSync.errors = nextPorts.filter((e) => e?.status === "error" || e?.status === "down").length;
+  }
+  return removed;
+}
+
+function clearAllSyncErrors() {
+  const ports = state?.lastSync?.ports;
+  if (!Array.isArray(ports) || !ports.length) return 0;
+  const nextPorts = ports.filter((entry) => entry?.status !== "error" && entry?.status !== "down");
+  const removed = ports.length - nextPorts.length;
+  if (removed > 0) {
+    state.lastSync.ports = nextPorts;
+    state.lastSync.errors = 0;
+  }
+  return removed;
+}
+
 function buildAlertContext() {
   const syncErrorsByPortId = new Map();
   const syncErrorsBySlug = new Map();
-  for (const entry of state?.lastSync?.ports || []) {
-    if (entry?.status === "error" || entry?.status === "down") {
-      if (entry.portId) syncErrorsByPortId.set(entry.portId, entry.message || "Error en la última sincronización");
-      if (entry.gameSlug) syncErrorsBySlug.set(entry.gameSlug, entry.message || "Error en la última sincronización");
+  const gamesBySlug = new Map();
+  const portsById = new Map();
+  const duplicateGamesByKey = new Map();
+
+  for (const game of state?.catalog?.games || []) {
+    if (!game) continue;
+    if (game.slug) gamesBySlug.set(game.slug, game);
+    const dupKey = getDuplicateGameKey(game);
+    if (dupKey) {
+      if (!duplicateGamesByKey.has(dupKey)) duplicateGamesByKey.set(dupKey, []);
+      duplicateGamesByKey.get(dupKey).push(game);
+    }
+    for (const port of game.ports || []) {
+      if (port?.portId) portsById.set(port.portId, { port, game });
     }
   }
-  return { syncErrorsByPortId, syncErrorsBySlug };
+
+  const lastSyncAtIso = String(state?.lastSync?.at || "");
+  const lastSyncAtMs = Date.parse(lastSyncAtIso);
+  const lastSyncDate = formatSyncAlertDate(lastSyncAtIso);
+
+  for (const entry of state?.lastSync?.ports || []) {
+    if (!entry || (entry.status !== "error" && entry.status !== "down")) continue;
+    const message = entry.message || "Error en la última sincronización";
+    const entryPortId = String(entry.portId || "").trim();
+    const entrySlug = String(entry.gameSlug || "").trim();
+
+    if (entryPortId) {
+      const found = portsById.get(entryPortId);
+      // Ignore ghost errors for ports that were deleted or renamed.
+      if (!found) continue;
+      // Ignore errors resolved by a more recent per-port/per-game check.
+      const portCheckedMs = Date.parse(found.port?.lastCheckedAt || "");
+      const portGhStatus = String(found.port?.githubStatus || "").trim().toLowerCase();
+      if (
+        Number.isFinite(portCheckedMs) &&
+        Number.isFinite(lastSyncAtMs) &&
+        portCheckedMs > lastSyncAtMs &&
+        portGhStatus !== "down"
+      ) {
+        continue;
+      }
+      // Ports with mirrors or non-GitHub primary links shouldn't trigger sync errors.
+      if (portHasAlternateLink(found.port)) continue;
+      // Avoid duplicating an error for ports already explicitly marked down or already showing "Caído".
+      if (entry.status === "down" && (found.port.down || isPortDownAlertState(found.port))) continue;
+      syncErrorsByPortId.set(entryPortId, {
+        message,
+        at: lastSyncDate,
+        portId: entryPortId,
+        gameSlug: found.game?.slug || entrySlug,
+      });
+      continue;
+    }
+
+    if (entrySlug && gamesBySlug.has(entrySlug)) {
+      syncErrorsBySlug.set(entrySlug, {
+        message,
+        at: lastSyncDate,
+        portId: "",
+        gameSlug: entrySlug,
+      });
+    }
+  }
+
+  return {
+    syncErrorsByPortId,
+    syncErrorsBySlug,
+    duplicateGamesByKey,
+    totalActiveSyncErrors: syncErrorsByPortId.size + syncErrorsBySlug.size,
+  };
 }
 
 function getGameAlerts(game, ctx = buildAlertContext()) {
   if (!game) return [];
   const alerts = [];
   const ports = Array.isArray(game.ports) ? game.ports : [];
-  let matchedPortSyncError = false;
+
+  const dupKey = getDuplicateGameKey(game);
+  const dupGroup = dupKey ? ctx.duplicateGamesByKey?.get(dupKey) : null;
+  if (dupGroup && dupGroup.length > 1) {
+    const others = dupGroup.filter((g) => g !== game);
+    const otherSlugs = others.map((g) => String(g?.slug || "").trim()).filter(Boolean);
+    alerts.push({
+      level: "warn",
+      short: "Repetido",
+      kind: "duplicate",
+      otherSlugs,
+      detail: `Juego repetido en ${game.platform}: "${String(game.name || "").trim()}" aparece ${dupGroup.length} veces.`,
+    });
+  }
 
   if (!ports.length) {
     alerts.push({ level: "danger", short: "Sin ports", detail: "El juego no tiene ports cargados." });
@@ -945,14 +1106,9 @@ function getGameAlerts(game, ctx = buildAlertContext()) {
     const label = port.project || port.portId || `Port ${idx + 1}`;
     const ghStatus = String(port.githubStatus || "").trim().toLowerCase();
     const hasMirror = Boolean(String(port.mirrorUrl || "").trim());
-    const primaryUrl = String(port.url || "").trim();
-    const hasExternalPrimaryLink =
-      /^https?:\/\//i.test(primaryUrl) && !/\/\/(?:www\.)?github\.com\//i.test(primaryUrl);
-    const hasAlternateLink = hasMirror || hasExternalPrimaryLink;
+    const hasAlternateLink = portHasAlternateLink(port);
     const isMarkedDown = Boolean(port.down);
-    const isDown =
-      (isMarkedDown && !hasMirror) ||
-      (!isMarkedDown && !hasAlternateLink && (ghStatus === "down" || /^(repo|app)\s*down$/i.test(String(port.link || "").trim())));
+    const isDown = isPortDownAlertState(port);
     if (isDown) {
       alerts.push({
         level: "danger",
@@ -965,12 +1121,16 @@ function getGameAlerts(game, ctx = buildAlertContext()) {
       alerts.push({ level: "warn", short: "Movido", detail: `${label}: repositorio movido (revisar enlace).` });
     }
 
-    if (!hasAlternateLink && port.portId && ctx.syncErrorsByPortId.has(port.portId)) {
-      matchedPortSyncError = true;
+    const portSyncError = !hasAlternateLink && port.portId ? ctx.syncErrorsByPortId.get(port.portId) : null;
+    if (portSyncError) {
       alerts.push({
         level: "danger",
         short: "Error sync",
-        detail: `${label}: ${ctx.syncErrorsByPortId.get(port.portId)}`,
+        kind: "sync-error",
+        syncPortId: portSyncError.portId,
+        syncGameSlug: portSyncError.gameSlug || game.slug || "",
+        syncDate: portSyncError.at,
+        detail: `${label}: ${portSyncError.message}`,
       });
     }
 
@@ -988,11 +1148,16 @@ function getGameAlerts(game, ctx = buildAlertContext()) {
     }
   });
 
-  if (!matchedPortSyncError && game.slug && ctx.syncErrorsBySlug.has(game.slug)) {
+  const gameSyncError = game.slug ? ctx.syncErrorsBySlug.get(game.slug) : null;
+  if (gameSyncError) {
     alerts.push({
       level: "danger",
       short: "Error sync",
-      detail: ctx.syncErrorsBySlug.get(game.slug),
+      kind: "sync-error",
+      syncPortId: "",
+      syncGameSlug: gameSyncError.gameSlug || game.slug,
+      syncDate: gameSyncError.at,
+      detail: gameSyncError.message,
     });
   }
 
@@ -1003,16 +1168,33 @@ function renderEditorAlerts() {
   const box = $("editor-alerts");
   if (!box) return;
   const game = currentGame();
-  const alerts = game ? getGameAlerts(game) : [];
+  const ctx = buildAlertContext();
+  const alerts = game ? getGameAlerts(game, ctx) : [];
   if (!alerts.length) {
     box.hidden = true;
     box.innerHTML = "";
     return;
   }
+  const hasSyncAlert = alerts.some((a) => a.kind === "sync-error");
+  const headerAction = hasSyncAlert && ctx.totalActiveSyncErrors > 1
+    ? `<button type="button" class="editor-alert-dismiss-all" data-dismiss-all-sync>Limpiar todos los errores sync (${ctx.totalActiveSyncErrors})</button>`
+    : "";
   box.hidden = false;
   box.innerHTML =
-    `<strong>Alertas detectadas (${alerts.length})</strong><ul>` +
-    alerts.map((a) => `<li>${esc(a.detail)}</li>`).join("") +
+    `<div class="editor-alerts-head"><strong>Alertas detectadas (${alerts.length})</strong>${headerAction}</div><ul>` +
+    alerts.map((a) => {
+      if (a.kind === "sync-error") {
+        const dateTag = a.syncDate ? ` <span class="editor-alert-meta">(${esc(a.syncDate)})</span>` : "";
+        return `<li class="editor-alert-row"><span>${esc(a.detail)}${dateTag}</span><button type="button" class="editor-alert-dismiss" data-dismiss-sync-port="${esc(a.syncPortId || "")}" data-dismiss-sync-slug="${esc(a.syncGameSlug || "")}">Descartar</button></li>`;
+      }
+      if (a.kind === "duplicate" && Array.isArray(a.otherSlugs) && a.otherSlugs.length) {
+        const links = a.otherSlugs
+          .map((slug) => `<button type="button" class="editor-alert-link" data-jump-game="${esc(slug)}">${esc(slug)}</button>`)
+          .join(", ");
+        return `<li>${esc(a.detail)} Ver: ${links}</li>`;
+      }
+      return `<li>${esc(a.detail)}</li>`;
+    }).join("") +
     `</ul>`;
 }
 
@@ -1031,6 +1213,7 @@ const MULTI_APP_SHARED_FIELDS = [
   "url",
   "down",
   "manualCheck",
+  "dualScreen",
   "mirrorUrl",
   "controller",
   "githubRepo",
@@ -1063,7 +1246,7 @@ function getMultiAppSharedSignature(game) {
       ...Object.fromEntries(
         MULTI_APP_SHARED_FIELDS.map((field) => [
           field,
-          field === "down" || field === "manualCheck" ? Boolean(port?.[field]) : String(port?.[field] || ""),
+          field === "down" || field === "manualCheck" || field === "dualScreen" ? Boolean(port?.[field]) : String(port?.[field] || ""),
         ])
       ),
     }))
@@ -1180,7 +1363,7 @@ function propagateMultiGameAppUpdates(appGame, extraKeys = getBaselineKeysForApp
       changed = true;
     }
     for (const field of MULTI_APP_SHARED_FIELDS) {
-      if (field === "down" || field === "manualCheck") {
+      if (field === "down" || field === "manualCheck" || field === "dualScreen") {
         const nextBool = Boolean(sourcePort[field]);
         if (Boolean(targetPort[field]) !== nextBool) {
           targetPort[field] = nextBool;
@@ -2135,7 +2318,7 @@ function findWatcherPortTemplate(watcher) {
       project: String(sourcePort.project || multiApp?.name || watcher.name || "").trim(),
     };
     for (const field of MULTI_APP_SHARED_FIELDS) {
-      out[field] = field === "down" || field === "manualCheck" ? Boolean(sourcePort[field]) : String(sourcePort[field] ?? "");
+      out[field] = field === "down" || field === "manualCheck" || field === "dualScreen" ? Boolean(sourcePort[field]) : String(sourcePort[field] ?? "");
     }
     if (watcherGitea && String(out.url || "").toLowerCase() !== watcherGitea.repoUrl.toLowerCase()) {
       out.developer = watcherGitea.owner;
@@ -2559,6 +2742,7 @@ function renderEditor() {
     const openUrl = resolvePortOpenUrl(port);
     const isDownChecked = Boolean(port.down);
     const isManualChecked = Boolean(port.manualCheck);
+    const isDualScreenChecked = Boolean(port.dualScreen);
     const mirrorOpenUrl = resolveHttpUrl(port.mirrorUrl);
     const isRepoDown = isDownChecked || isRepoDownPortLabel(port.link);
     return `
@@ -2583,7 +2767,6 @@ function renderEditor() {
         ${portField(i,"lastUpdate","Última actualización",port.lastUpdate)}
         ${portField(i,"files","Archivos de juego",port.files)}
         ${portField(i,"dataUrl","URL de archivos",port.dataUrl,"url")}
-        ${portField(i,"controller","Soporte de mando",port.controller)}
         ${portField(i,"notes","Notas",port.notes,"textarea",true)}
       </div>
       <details class="port-data-details"><summary>ID y fecha de alta</summary><div class="port-fields">
@@ -2601,6 +2784,10 @@ function renderEditor() {
         <label class="port-manual-toggle${isManualChecked ? " is-checked" : ""}" title="Marcar este port para revisar actualizaciones manualmente">
           <input type="checkbox" data-port-index="${i}" data-port-field="manualCheck" ${isManualChecked ? "checked" : ""}>
           <span>Manual</span>
+        </label>
+        <label class="port-dual-screen-toggle${isDualScreenChecked ? " is-checked" : ""}" title="Marcar este port como compatible con doble pantalla (Dual Screen)">
+          <input type="checkbox" data-port-index="${i}" data-port-field="dualScreen" ${isDualScreenChecked ? "checked" : ""}>
+          <span>Dual Screen</span>
         </label>
       </div>
     </article>`;
@@ -2883,7 +3070,7 @@ async function loadState({ ignoreLocalDraft = false } = {}) {
   const result = await readAdminCatalogState();
   const remoteState = normalizeState(result.state);
   remoteStateSha = String(result.sha || "");
-  capturePublishedBaseline(remoteState.catalog);
+  capturePublishedBaseline(remoteState.catalog, remoteState.lastSync);
   pendingCoversMap.clear();
   repoCoverPreviewCache.clear();
 
@@ -2895,13 +3082,24 @@ async function loadState({ ignoreLocalDraft = false } = {}) {
     const draft = await readLocalDraftRecord();
     if (draft?.state?.catalog) {
       const candidate = normalizeState(draft.state);
-      const differsFromRemote = canonicalizeCatalog(candidate.catalog) !== canonicalizeCatalog(remoteState.catalog);
+      const sameSyncRun =
+        Boolean(candidate?.lastSync?.at) &&
+        candidate.lastSync.at === remoteState?.lastSync?.at;
+      const lastSyncDiffers =
+        sameSyncRun &&
+        serializeLastSyncPorts(candidate.lastSync) !== serializeLastSyncPorts(remoteState.lastSync);
+      const differsFromRemote =
+        canonicalizeCatalog(candidate.catalog) !== canonicalizeCatalog(remoteState.catalog) ||
+        lastSyncDiffers;
       if (differsFromRemote) {
         const sameRemoteBase = !draft.baseSha || draft.baseSha === remoteStateSha;
         const shouldRestore = sameRemoteBase || confirm(
           "Tenés un borrador local sin publicar, pero el catálogo en GitHub cambió desde entonces. ¿Querés conservar tu borrador local?"
         );
         if (shouldRestore) {
+          if (!sameSyncRun && remoteState.lastSync) {
+            candidate.lastSync = remoteState.lastSync;
+          }
           activeState = candidate;
           hasLocalDraftSaved = true;
           lastSavedDraftSnapshot = canonicalizeCatalog(candidate.catalog);
@@ -3183,14 +3381,14 @@ async function prepareStaticExternalCoverFiles(dirtySlugs) {
         if (!blob) throw new Error("Empty image response");
 
         const optimized = await renderCoverToOptimizedBlob(blob, {
-          maxWidth: 240,
+          maxWidth: 480,
           maxHeight: 1600,
         });
         const outBuffer = await optimized.blob.arrayBuffer();
         const base64 = arrayBufferToBase64(outBuffer);
         const urlBytes = new TextEncoder().encode(url);
         const hash24 = (await computeSha256Hex(urlBytes)).slice(0, 24);
-        const fileName = `${hash24}.${optimized.ext}`;
+        const fileName = `${hash24}-w480.${optimized.ext}`;
         const relativePath = `assets/covers/${fileName}`;
 
         files.push({
@@ -3214,6 +3412,7 @@ async function prepareStaticExternalCoverFiles(dirtySlugs) {
     );
     const nextManifest = {
       version: 1,
+      width: 480,
       generatedAt: new Date().toISOString(),
       covers: Object.fromEntries(sortedEntries),
     };
@@ -3262,17 +3461,29 @@ async function publishCatalog() {
     }
   }
 
+  const onlyLastSyncChanged =
+    pending.lastSyncChanged &&
+    pending.addedCount === 0 &&
+    pending.modifiedCount === 0 &&
+    pending.deletedCount === 0 &&
+    !pending.platformOrderChanged &&
+    stagedCovers.length === 0;
+
   const commitSummary =
-    pending.totalChanges === 1 && activeGame?.name && pending.dirtySlugs.has(activeGame.slug)
-      ? `NAPL Admin: ${activeGame.name}`
-      : `NAPL Admin: publish ${Math.max(1, pending.totalChanges)} catalog change(s)`;
+    onlyLastSyncChanged
+      ? "NAPL Admin: clear dismissed sync error(s)"
+      : pending.totalChanges === 1 && activeGame?.name && pending.dirtySlugs.has(activeGame.slug)
+        ? `NAPL Admin: ${activeGame.name}`
+        : `NAPL Admin: publish ${Math.max(1, pending.totalChanges)} catalog change(s)`;
 
   activeDeployGeneration += 1;
-  setBusy(true, "Preparando portadas y publicando catálogo…");
+  setBusy(true, onlyLastSyncChanged ? "Guardando estado de alertas en GitHub…" : "Preparando portadas y publicando catálogo…");
   let deployRun = null;
   let fallbackOptimizeUrls = [];
   try {
-    const externalCoverSync = await prepareStaticExternalCoverFiles(pending.dirtySlugs);
+    const externalCoverSync = onlyLastSyncChanged
+      ? { files: [], copiedCount: 0, fallbackOptimizeUrls: [] }
+      : await prepareStaticExternalCoverFiles(pending.dirtySlugs);
     fallbackOptimizeUrls = externalCoverSync.fallbackOptimizeUrls;
     const extraFiles = [
       ...stagedCovers.map((entry) => ({
@@ -3284,12 +3495,14 @@ async function publishCatalog() {
     ];
     const totalUploadedCovers = stagedCovers.length + externalCoverSync.copiedCount;
     $("connection-state").textContent =
-      totalUploadedCovers > 0
-        ? `Subiendo ${totalUploadedCovers} portada(s) y publicando catálogo…`
-        : "Publicando catálogo en GitHub…";
+      onlyLastSyncChanged
+        ? "Guardando alertas de sync en GitHub…"
+        : totalUploadedCovers > 0
+          ? `Subiendo ${totalUploadedCovers} portada(s) y publicando catálogo…`
+          : "Publicando catálogo en GitHub…";
 
     const saved = await saveAndPublishCatalogState(state, {
-      publishPublic: true,
+      publishPublic: !onlyLastSyncChanged,
       message: commitSummary,
       extraFiles,
       baseStateSha: remoteStateSha,
@@ -3303,7 +3516,7 @@ async function publishCatalog() {
     await clearPendingCoversStorage();
     state = normalizeState(saved.state);
     remoteStateSha = saved.stateBlobSha || remoteStateSha;
-    capturePublishedBaseline(state.catalog);
+    capturePublishedBaseline(state.catalog, state.lastSync);
     await clearLocalDraftRecord();
     hasLocalDraftSaved = false;
     lastSavedDraftSnapshot = canonicalizeCatalog(state.catalog);
@@ -3313,21 +3526,26 @@ async function publishCatalog() {
     captureActiveMultiAppBaseline(selectedGameRef);
     renderAll();
 
-    try {
-      deployRun = await dispatchWorkflow("deploy-pages.yml", {});
-      $("save-hint").textContent = "Publicado en GitHub · Publicando en Pages en segundo plano…";
-      notice(
-        totalUploadedCovers > 0
-          ? `Publicado en GitHub con ${totalUploadedCovers} portada(s) guardada(s). Publicación en Pages iniciada…`
-          : "Publicado en GitHub. Publicación en GitHub Pages iniciada…",
-        "success"
-      );
-    } catch (deployError) {
-      $("save-hint").textContent = "Publicado en GitHub, pero falló iniciar el workflow de Pages.";
-      notice(
-        `El catálogo se guardó en GitHub, pero no se pudo iniciar GitHub Pages: ${deployError?.message || "error al despachar workflow"}`,
-        "error"
-      );
+    if (onlyLastSyncChanged) {
+      $("save-hint").textContent = "Alertas de sync actualizadas en GitHub.";
+      notice("Errores de sync actualizados en GitHub.", "success");
+    } else {
+      try {
+        deployRun = await dispatchWorkflow("deploy-pages.yml", {});
+        $("save-hint").textContent = "Publicado en GitHub · Publicando en Pages en segundo plano…";
+        notice(
+          totalUploadedCovers > 0
+            ? `Publicado en GitHub con ${totalUploadedCovers} portada(s) guardada(s). Publicación en Pages iniciada…`
+            : "Publicado en GitHub. Publicación en GitHub Pages iniciada…",
+          "success"
+        );
+      } catch (deployError) {
+        $("save-hint").textContent = "Publicado en GitHub, pero falló iniciar el workflow de Pages.";
+        notice(
+          `El catálogo se guardó en GitHub, pero no se pudo iniciar GitHub Pages: ${deployError?.message || "error al despachar workflow"}`,
+          "error"
+        );
+      }
     }
   } finally {
     setBusy(false);
@@ -3660,6 +3878,7 @@ $("game-form").elements.namedItem("platform").addEventListener("change", (event)
     } else if (!activeMultiAppBaseline || activeMultiAppBaseline.gameRef !== game) {
       captureActiveMultiAppBaseline(game);
     }
+    renderEditorAlerts();
     renderGameList();
     renderMultiAppBanner();
     updatePublishUi();
@@ -3677,9 +3896,51 @@ $("game-form").elements.namedItem("platform").addEventListener("change", (event)
   } else {
     captureActiveMultiAppBaseline(game);
   }
+  renderEditorAlerts();
   renderGameList();
   renderMultiAppBanner();
   updatePublishUi();
+});
+$("editor-alerts").addEventListener("click", (event) => {
+  const jumpBtn = event.target.closest("[data-jump-game]");
+  if (jumpBtn) {
+    const targetSlug = jumpBtn.dataset.jumpGame || "";
+    const targetGame = (state?.catalog?.games || []).find((g) => g.slug === targetSlug);
+    if (targetGame) {
+      selectedGameRef = targetGame;
+      selectedSlug = targetGame.slug;
+      if (targetGame.platform) openPlatforms.add(targetGame.platform);
+      captureActiveMultiAppBaseline(targetGame);
+      renderAll();
+    }
+    return;
+  }
+
+  const dismissAllBtn = event.target.closest("[data-dismiss-all-sync]");
+  if (dismissAllBtn) {
+    const removed = clearAllSyncErrors();
+    renderEditorAlerts();
+    renderGameList();
+    updatePublishUi();
+    if (removed > 0) {
+      notice(`Se descartaron ${removed} ${removed === 1 ? "error de sync" : "errores de sync"}. Tocá Publicar para guardarlo.`, "success");
+    }
+    return;
+  }
+
+  const dismissBtn = event.target.closest("[data-dismiss-sync-port], [data-dismiss-sync-slug]");
+  if (dismissBtn) {
+    const removed = clearPortSyncErrors({
+      portId: dismissBtn.dataset.dismissSyncPort || "",
+      gameSlug: dismissBtn.dataset.dismissSyncSlug || "",
+    });
+    renderEditorAlerts();
+    renderGameList();
+    updatePublishUi();
+    if (removed > 0) {
+      notice("Error de sync descartado. Tocá Publicar para guardarlo.", "success");
+    }
+  }
 });
 $("game-list").addEventListener("toggle", (event) => {
   const accordion = event.target.closest("[data-platform-accordion]");
@@ -3848,7 +4109,7 @@ $("game-list").addEventListener("click", (event) => {
     const base = {name:"Nuevo juego",slug:"nuevo-juego",platform,year:"",coverUrl:"",genre:"",description:"",ports:[]};
     let slug=base.slug,n=2; while(state.catalog.games.some(g=>g.slug===slug)) slug=base.slug+"-"+n++;
     base.slug=slug;
-    base.ports.push({portId:generateUniquePortId(base),project:"",developer:"",version:"",controller:"",files:"",link:"",url:"",dataUrl:"",githubRepo:"",lastUpdate:"",dateAdded:new Date().toISOString().slice(0,10),notes:""});
+    base.ports.push({portId:generateUniquePortId(base),project:"",developer:"",version:"",controller:"",dualScreen:false,files:"",link:"",url:"",dataUrl:"",githubRepo:"",lastUpdate:"",dateAdded:new Date().toISOString().slice(0,10),notes:""});
     state.catalog.games.unshift(base);
     selectedGameRef = base;
     selectedSlug = slug;
@@ -3900,7 +4161,7 @@ $("delete-game").addEventListener("click", async () => {
 });
 $("add-port").addEventListener("click", () => {
   const game = readDraft();
-  game.ports.unshift({portId:generateUniquePortId(game),project:"",developer:"",version:"",controller:"",files:"",link:"",url:"",dataUrl:"",githubRepo:"",lastUpdate:"",dateAdded:new Date().toISOString().slice(0,10),notes:""});
+  game.ports.unshift({portId:generateUniquePortId(game),project:"",developer:"",version:"",controller:"",dualScreen:false,files:"",link:"",url:"",dataUrl:"",githubRepo:"",lastUpdate:"",dateAdded:new Date().toISOString().slice(0,10),notes:""});
   renderEditor();
   updatePublishUi();
 });
@@ -3957,6 +4218,16 @@ $("ports-list").addEventListener("change", (event) => {
   if (manualCheckbox) {
     const toggleLabel = manualCheckbox.closest(".port-manual-toggle");
     if (toggleLabel) toggleLabel.classList.toggle("is-checked", Boolean(manualCheckbox.checked));
+    readDraft();
+    renderGameList();
+    updatePublishUi();
+    return;
+  }
+
+  const dualScreenCheckbox = event.target.closest('input[type="checkbox"][data-port-field="dualScreen"]');
+  if (dualScreenCheckbox) {
+    const toggleLabel = dualScreenCheckbox.closest(".port-dual-screen-toggle");
+    if (toggleLabel) toggleLabel.classList.toggle("is-checked", Boolean(dualScreenCheckbox.checked));
     readDraft();
     renderGameList();
     updatePublishUi();
@@ -4129,11 +4400,15 @@ $("ports-list").addEventListener("click", async (event) => {
   try {
     const result = await runGithubLookup("port_source", target, { timeoutMs:180000, pollIntervalMs:1000 });
     const info = result?.data || result;
-    const fields = {project:info.project || info.name,developer:info.developer,version:info.version,controller:info.controller,files:info.files,link:info.link,url:info.repoUrl || info.url || target,githubRepo:info.githubRepo || info.syncTarget,portId:info.portId,lastUpdate:info.lastUpdate};
+    const fields = {project:info.project || info.name,developer:info.developer,version:info.version,files:info.files,link:info.link,url:info.repoUrl || info.url || target,githubRepo:info.githubRepo || info.syncTarget,portId:info.portId,lastUpdate:info.lastUpdate};
     for (const [key,value] of Object.entries(fields)) if (value && !port[key]) port[key] = value;
     if (info?.status) port.githubStatus = info.status;
     if (info?.syncProvider) port.syncProvider = info.syncProvider;
     if (info?.syncTarget) port.syncTarget = info.syncTarget;
+    if (info?.status && info.status !== "down") {
+      port.lastCheckedAt = new Date().toISOString();
+      clearPortSyncErrors({ portId: port.portId, gameSlug: game.slug });
+    }
     const multiSync = propagateMultiGameAppUpdates(game);
     if (multiSync.updatedPorts > 0) captureActiveMultiAppBaseline(game);
     renderAll();
@@ -4278,6 +4553,7 @@ async function syncCurrentGameSources() {
           link: nextLink,
           lastCheckedAt: now,
         });
+        clearPortSyncErrors({ portId: port.portId, gameSlug: game.slug });
         return { status: nextStatus, changed };
       })
     );
@@ -4327,6 +4603,8 @@ $("game-form").addEventListener("input", (event) => {
   }
   if (event.target?.name === "name") {
     $("editor-title").textContent = event.target.value.trim() || "Nuevo juego";
+    renderEditorAlerts();
+    renderGameList();
   }
   if (
     isMultiGameAppsPlatform(game.platform) &&

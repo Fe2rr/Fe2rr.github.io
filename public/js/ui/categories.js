@@ -33,14 +33,14 @@ import {
     getRepresentativePort,
     updateHomeCardRating,
     updateHomeCardCompat,
-} from "./game-card.js?v=12";
+} from "./game-card.js?v=14";
 import { createPlatformIcon } from "./platform-icons.js";
 import {
     isDualScreen,
     getMultiGameApps,
     sortMultiGameApps,
     createGamesUsingAppSection,
-} from "./multi-game-apps.js?v=2";
+} from "./multi-game-apps.js?v=3";
 import {
     isFavoriteGame,
     subscribeFavorites,
@@ -135,8 +135,8 @@ export function createCategoryController(state, options = {}) {
     const showMoreContainer = document.getElementById("show-more-container");
     const showMoreButton = document.getElementById("show-more-button");
 
-    const LIST_PAGE_SIZE = 10;
-    const GRID_PAGE_SIZE = 20;
+    const LIST_PAGE_SIZE = 30;
+    const GRID_PAGE_SIZE = 60;
     let homeLayout = readStoredHomeLayout();
     let visibleLimit = homeLayout === "grid" ? GRID_PAGE_SIZE : LIST_PAGE_SIZE;
     let currentList = [];
@@ -1352,7 +1352,7 @@ export function createCategoryController(state, options = {}) {
                 () => {
                     backdropImg.remove();
                 },
-                120
+                240
             );
             attachCompleteCheck(backdropImg, markBackdropLoaded);
         }
@@ -1416,7 +1416,7 @@ export function createCategoryController(state, options = {}) {
                             renderMonogramFallback();
                         }
                     },
-                    160
+                    320
                 );
                 attachCompleteCheck(img, markTileLoaded);
             });
@@ -1451,7 +1451,7 @@ export function createCategoryController(state, options = {}) {
                         iconImg.remove();
                         renderCoversMosaic();
                     },
-                    180
+                    360
                 );
             } else {
                 iconImg.addEventListener(
@@ -1656,9 +1656,10 @@ export function createCategoryController(state, options = {}) {
         const newCards = [];
 
         const isInitialBatch = renderedCount === 0;
+        const eagerCount = currentMode === "games" && homeLayout === "grid" ? 12 : 6;
         for (let i = renderedCount; i < targetCount; i++) {
             const item = currentList[i];
-            const loadingMode = isInitialBatch && i < 4 ? "eager" : "lazy";
+            const loadingMode = isInitialBatch && i < eagerCount ? "eager" : "lazy";
             const card =
                 currentMode === "apps"
                     ? buildMultiGameAppElement(item)

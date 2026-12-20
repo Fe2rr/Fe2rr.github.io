@@ -1852,7 +1852,7 @@ function displayGameSummary(game, parentElement) {
                 syncBackdrop("");
                 cover.replaceWith(createCoverFallback(game.name));
             },
-            240
+            480
         );
         if (cover.complete && cover.naturalWidth > 0) {
             markLoaded();

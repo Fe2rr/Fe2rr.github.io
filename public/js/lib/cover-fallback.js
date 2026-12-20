@@ -127,7 +127,7 @@ function isNonOptimizableClientHost(hostname) {
     return false;
 }
 
-export function getOptimizedCoverUrl(rawUrl, width = 180) {
+export function getOptimizedCoverUrl(rawUrl, width = 360) {
     try {
         const source = new URL(String(rawUrl || "").trim());
         if (
@@ -359,7 +359,7 @@ export async function loadOptimizedCoverImage(
     imgElement,
     coverUrl,
     onUnavailable,
-    width = 180
+    width = 360
 ) {
     const rawUrl = String(coverUrl || "").trim();
     if (!imgElement || !rawUrl) {

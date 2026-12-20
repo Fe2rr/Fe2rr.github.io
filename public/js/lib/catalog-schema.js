@@ -88,6 +88,7 @@ export function hydrateCatalog(doc) {
                 link: String(rawPort.link || ""),
                 url: String(rawPort.url || ""),
                 down: Boolean(rawPort.down),
+                dualScreen: Boolean(rawPort.dualScreen),
                 mirrorUrl: String(rawPort.mirrorUrl || ""),
                 dataUrl: String(rawPort.dataUrl || ""),
                 githubRepo: String(rawPort.githubRepo || ""),

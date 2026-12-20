@@ -2830,3 +2830,22 @@ html[data-theme="light"] .port-compat-status.is-crash {
     width: 250px;
   }
 }
+
+/* Desktop Widescreen Game Detail (>= 1080px / >= 1640px) */
+@media (min-width: 1080px) {
+  .game-summary-top {
+    grid-template-columns: 196px minmax(0, 1fr);
+    column-gap: 32px;
+  }
+
+  .game-hero-media {
+    width: 196px;
+  }
+}
+
+@media (min-width: 1640px) {
+  #port-list {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 16px;
+  }
+}

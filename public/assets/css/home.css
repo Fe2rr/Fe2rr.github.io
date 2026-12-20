@@ -1295,13 +1295,29 @@ html[data-theme="light"] .favorites-view-banner {
   }
 }
 
-@media (min-width: 1120px) {
+/* Keep list cards roomy when the docked sidebar appears at 1080px */
+@media (min-width: 1080px) and (max-width: 1199px) {
   #game-list:not(.is-grid-layout):not(.is-apps-mode) {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 14px;
+  }
+}
+
+@media (min-width: 1200px) {
+  #game-list:not(.is-grid-layout):not(.is-apps-mode) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 16px;
   }
 }
 
-/* Poster Grid Mode — 2 cols mobile, 3 tablet, 4 laptop, 5 desktop */
+@media (min-width: 1640px) {
+  #game-list:not(.is-grid-layout):not(.is-apps-mode) {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 16px;
+  }
+}
+
+/* Poster Grid Mode — scales with content width on desktop + docked rail */
 #game-list.is-grid-layout,
 html[data-home-layout="grid"] #game-list:not(.is-apps-mode) {
   display: grid;
@@ -1326,11 +1342,27 @@ html[data-home-layout="grid"] #game-list:not(.is-apps-mode) {
   }
 }
 
-@media (min-width: 1120px) {
+@media (min-width: 1280px) {
   #game-list.is-grid-layout,
   html[data-home-layout="grid"] #game-list:not(.is-apps-mode) {
     grid-template-columns: repeat(5, minmax(0, 1fr));
     gap: 16px;
+  }
+}
+
+@media (min-width: 1600px) {
+  #game-list.is-grid-layout,
+  html[data-home-layout="grid"] #game-list:not(.is-apps-mode) {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 16px;
+  }
+}
+
+@media (min-width: 1880px) {
+  #game-list.is-grid-layout,
+  html[data-home-layout="grid"] #game-list:not(.is-apps-mode) {
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    gap: 18px;
   }
 }
 
@@ -2350,6 +2382,40 @@ html[data-theme="light"] .spotlight-progress-bar {
   .spotlight-skeleton-btn {
     width: 40px;
     height: 40px;
+  }
+}
+
+/* Desktop Widescreen Editorial Proportions (>= 1080px) */
+@media (min-width: 1080px) {
+  .home-hero {
+    margin-bottom: 24px;
+    padding-bottom: 20px;
+  }
+
+  .home-banners {
+    gap: 14px;
+    margin-bottom: 20px;
+  }
+
+  .category-filter-tray-grid {
+    max-height: 320px;
+  }
+
+  .spotlight-content,
+  .spotlight-skeleton-content {
+    grid-template-columns: 146px minmax(0, 1fr);
+    column-gap: 28px;
+    row-gap: 14px;
+    padding: 24px 28px 20px;
+  }
+
+  .spotlight-cover-frame,
+  .spotlight-skeleton-cover {
+    width: 146px;
+  }
+
+  .spotlight-title {
+    font-size: clamp(1.55rem, 2.2vw, 2.15rem);
   }
 }
 

@@ -76,7 +76,7 @@
   display: flex;
   align-items: stretch;
   gap: 0;
-  min-height: 172px;
+  height: 204px;
   padding: 0;
   background: var(--surface-1);
   border: 1px solid var(--border-subtle);
@@ -90,7 +90,7 @@
 .skeleton-cover {
   flex: 0 0 138px;
   width: 138px;
-  min-height: 172px;
+  height: 100%;
   border-radius: 0;
   border: 0;
   border-right: 1px solid var(--border-subtle);
@@ -108,13 +108,12 @@
 
 @media (max-width: 559px) {
   .skeleton-card {
-    min-height: 162px;
+    height: 186px;
   }
 
   .skeleton-cover {
     flex-basis: 124px;
     width: 124px;
-    min-height: 162px;
   }
 
   .skeleton-content {
@@ -125,19 +124,20 @@
 
 @media (max-width: 390px) {
   .skeleton-card {
-    min-height: 156px;
+    height: 176px;
   }
 
   .skeleton-cover {
     flex-basis: 112px;
     width: 112px;
-    min-height: 156px;
   }
 }
 
 html[data-home-layout="grid"] #game-list:not(.is-apps-mode) .skeleton-card {
   position: relative;
   display: block;
+  height: auto;
+  min-height: 0;
   aspect-ratio: 3 / 4;
   padding: 0;
   border-radius: 14px;

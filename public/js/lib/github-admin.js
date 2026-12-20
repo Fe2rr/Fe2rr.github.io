@@ -547,6 +547,7 @@ export function buildPublicCatalogProjection(catalog) {
                 };
                 if (port.githubRepo) publicPort.githubRepo = port.githubRepo;
                 if (port.down) publicPort.down = true;
+                if (port.dualScreen) publicPort.dualScreen = true;
                 if (port.mirrorUrl) publicPort.mirrorUrl = String(port.mirrorUrl);
                 return publicPort;
             }),
@@ -2113,7 +2114,7 @@ export async function fetchRemoteCoverForImport(rawUrl, { pat } = {}) {
         return edgeData;
     }
 
-    const wsrvUrl = `https://wsrv.nl/?url=${encodeURIComponent(cleanUrl)}&output=webp&w=400&q=86`;
+    const wsrvUrl = `https://wsrv.nl/?url=${encodeURIComponent(cleanUrl)}&output=webp&w=800&q=86`;
     for (const candidateUrl of [wsrvUrl, cleanUrl]) {
         try {
             const res = await fetch(candidateUrl, {

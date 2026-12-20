@@ -441,7 +441,28 @@ export function initNavigation(options = {}) {
         closeMenu();
     });
 
+    const DESKTOP_RAIL_QUERY =
+        typeof window !== "undefined"
+            ? window.matchMedia?.("(min-width: 1080px)")
+            : null;
+
+    function syncDesktopRailAria() {
+        if (!sideMenu) return;
+        if (DESKTOP_RAIL_QUERY?.matches) {
+            sideMenu.setAttribute("aria-hidden", "false");
+            menuOverlay?.setAttribute("aria-hidden", "true");
+            menuOverlay?.classList.remove("visible");
+            menuButton?.setAttribute("aria-expanded", "false");
+        } else if (!sideMenu.classList.contains("open")) {
+            sideMenu.setAttribute("aria-hidden", "true");
+        }
+    }
+
+    syncDesktopRailAria();
+    DESKTOP_RAIL_QUERY?.addEventListener?.("change", syncDesktopRailAria);
+
     function openMenu() {
+        if (DESKTOP_RAIL_QUERY?.matches) return;
         onBeforeOpenMenu?.();
         sideMenu?.classList.add("open");
         menuOverlay?.classList.add("visible");
@@ -454,7 +475,10 @@ export function initNavigation(options = {}) {
     function closeMenu() {
         sideMenu?.classList.remove("open");
         menuOverlay?.classList.remove("visible");
-        sideMenu?.setAttribute("aria-hidden", "true");
+        sideMenu?.setAttribute(
+            "aria-hidden",
+            DESKTOP_RAIL_QUERY?.matches ? "false" : "true"
+        );
         menuOverlay?.setAttribute("aria-hidden", "true");
         menuButton?.setAttribute("aria-expanded", "false");
     }

@@ -298,7 +298,7 @@ export function initNotifications(options = {}) {
                         img.remove();
                         thumb.classList.add("is-fallback");
                     },
-                    120
+                    240
                 );
             } else {
                 thumb.classList.add("is-fallback");

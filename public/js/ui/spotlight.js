@@ -5,7 +5,7 @@
  * on idle while offering manual Previous / Next navigation.
  */
 
-import { getRepresentativePort } from "./game-card.js?v=12";
+import { getRepresentativePort } from "./game-card.js?v=14";
 import { createPlatformIcon } from "./platform-icons.js";
 import {
     loadOptimizedCoverImage,
@@ -168,7 +168,7 @@ function preloadSpotlightCover(game) {
     if (!rawUrl || isCoverUrlFailed(rawUrl)) return;
 
     const effectiveUrl =
-        getOptimizedCoverUrl(rawUrl, 280) ||
+        getOptimizedCoverUrl(rawUrl, 560) ||
         getCachedResolvedCoverUrl(rawUrl) ||
         rawUrl;
     if (getMemoryCachedImageSrc(effectiveUrl)) return;
@@ -605,7 +605,7 @@ export function createSpotlightController() {
                         handleBrokenCurrentEntry(game.slug, direction);
                     }
                 },
-                280
+                560
             );
 
             if (coverImg.complete && coverImg.naturalWidth > 0) {

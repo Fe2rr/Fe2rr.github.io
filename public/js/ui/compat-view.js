@@ -758,7 +758,7 @@ export function createCompatViewController() {
                     img.remove();
                     coverWrap.classList.remove("is-loaded");
                     coverWrap.classList.add("cover-unavailable");
-                }, 120);
+                }, 240);
                 if (img.complete && img.naturalWidth > 0) {
                     markCompatLoaded();
                 }

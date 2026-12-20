@@ -11,13 +11,13 @@ import {
 } from "./lib/favorite-notifications.js";
 import { syncFavoritesFromStorage } from "./lib/favorites.js";
 import { clearHeroViewTransitions } from "./lib/helpers.js";
-import { initNavigation } from "./ui/navigation.js?v=7";
+import { initNavigation } from "./ui/navigation.js?v=8";
 import { initNotifications, syncGameCardUpdateBadges } from "./ui/notifications.js";
-import { initSearch } from "./ui/search.js?v=4";
+import { initSearch } from "./ui/search.js?v=5";
 import { initThemeToggle, syncThemeFromStorage } from "./ui/theme.js?v=5";
 import { renderErrorBox, renderListSkeletons } from "./ui/loading.js";
-import { createCategoryController } from "./ui/categories.js?v=20";
-import { createSpotlightController } from "./ui/spotlight.js?v=5";
+import { createCategoryController } from "./ui/categories.js?v=24";
+import { createSpotlightController } from "./ui/spotlight.js?v=7";
 
 initThemeToggle();
 
@@ -505,7 +505,7 @@ let compatViewControllerPromise = null;
 function getCompatViewController() {
     if (compatViewController) return Promise.resolve(compatViewController);
     if (!compatViewControllerPromise) {
-        compatViewControllerPromise = import("./ui/compat-view.js?v=16")
+        compatViewControllerPromise = import("./ui/compat-view.js?v=17")
             .then(({ createCompatViewController }) => {
                 compatViewController = createCompatViewController();
                 if (state.catalog) {
