@@ -26,39 +26,6 @@ const initialCatalogPromise = loadCatalog();
 const initialManifestPromise = preloadCoverManifest();
 
 const DEFAULT_TITLE = "NAPL — Native Android Port List";
-// Initialize AdSense Auto Ads separators and ensure adsbygoogle.js is loaded (deduplicated with <head>).
-let adSenseLoadPromise = null;
-let adSeparatorsInitialized = false;
-
-function loadAdSense() {
-    if (!adSeparatorsInitialized) {
-        adSeparatorsInitialized = true;
-        import("./ui/ads.js?v=4")
-            .then(({ initAdSeparators }) => initAdSeparators())
-            .catch(() => {
-                // Ignore non-critical ad separator init errors
-            });
-    }
-    if (adSenseLoadPromise) return adSenseLoadPromise;
-    adSenseLoadPromise = new Promise((resolve) => {
-        const existing = document.querySelector(
-            'script[src*="pagead2.googlesyndication.com/pagead/js/adsbygoogle.js"]'
-        );
-        if (existing) {
-            resolve();
-            return;
-        }
-        const script = document.createElement("script");
-        script.async = true;
-        script.crossOrigin = "anonymous";
-        script.src = "https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-6826586907052847";
-        script.addEventListener("load", resolve, { once: true });
-        script.addEventListener("error", resolve, { once: true });
-        document.head.appendChild(script);
-    });
-    return adSenseLoadPromise;
-}
-
 const state = {
     catalog: null,
     games: [],
@@ -845,7 +812,6 @@ function showHomeRoute(
         !restoreSnapshot;
     state.hasHydratedRoute = true;
     runWithViewTransition(applyHomeDom, { animate: shouldAnimate });
-    requestAnimationFrame(loadAdSense);
 }
 
 function showGameRoute(slug, { focusPortId = "" } = {}) {
@@ -871,7 +837,6 @@ function showGameRoute(slug, { focusPortId = "" } = {}) {
                     })
                     .finally(() => {
                         if (token === activeRouteToken) {
-                            requestAnimationFrame(loadAdSense);
                         }
                     });
             }
@@ -906,7 +871,6 @@ function showCompatRoute(params = new URLSearchParams()) {
                 })
                 .finally(() => {
                     if (token === activeRouteToken) {
-                        requestAnimationFrame(loadAdSense);
                     }
                 });
         },
@@ -1275,7 +1239,6 @@ async function initHomePage() {
             syncSpotlightVisibility();
 
             if (state.activePage === "home") {
-                requestAnimationFrame(loadAdSense);
             }
 
             if (typeof window.requestAnimationFrame === "function") {
