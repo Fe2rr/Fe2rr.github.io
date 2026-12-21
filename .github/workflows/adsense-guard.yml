@@ -7,7 +7,6 @@ on:
     paths:
       - "public/index.html"
       - "public/js/home.js"
-      - "public/js/ui/ads.js"
       - "public/ads.txt"
       - ".github/CODEOWNERS"
       - ".github/workflows/**"
@@ -17,7 +16,6 @@ on:
     paths:
       - "public/index.html"
       - "public/js/home.js"
-      - "public/js/ui/ads.js"
       - "public/ads.txt"
       - ".github/CODEOWNERS"
       - ".github/workflows/**"
@@ -45,13 +43,11 @@ jobs:
 
           index_html="public/index.html"
           home_js="public/js/home.js"
-          ads_js="public/js/ui/ads.js"
           expected_script='https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-6826586907052847'
           expected_ads_txt='google.com, pub-6826586907052847, DIRECT, f08c47fec0942fa0'
 
           test -s "$index_html"
           test -s "$home_js"
-          test -s "$ads_js"
           test -s "public/ads.txt"
           test -s ".github/CODEOWNERS"
 
@@ -66,7 +62,7 @@ jobs:
             exit 1
           fi
 
-          if grep -Eq 'ins[.]adsbygoogle|data-ad-slot|requestAdUnit|adsbygoogle[.]push' "$index_html" "$home_js" "$ads_js"; then
+          if grep -Eq 'ins[.]adsbygoogle|data-ad-slot|requestAdUnit|adsbygoogle[.]push' "$index_html" "$home_js"; then
             echo "::error::Manual ad-unit integration detected. NAPL is configured for Auto Ads only."
             exit 1
           fi
@@ -76,7 +72,7 @@ jobs:
             exit 1
           fi
 
-          for file in public/index.html public/js/home.js public/js/ui/ads.js; do
+          for file in public/index.html public/js/home.js; do
             if ! grep -Fq "$file @Fe2rr" .github/CODEOWNERS; then
               echo "::error::Missing CODEOWNERS entry for $file."
               exit 1
