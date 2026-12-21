@@ -933,6 +933,16 @@ html[data-theme="light"] .home-game-rating {
   height: 14px;
 }
 
+.home-game-source-item .port-source-icon[data-source="web"],
+.home-game-activity-source .port-source-icon[data-source="web"] {
+  color: #38bdf8;
+}
+
+html[data-theme="light"] .home-game-source-item .port-source-icon[data-source="web"],
+html[data-theme="light"] .home-game-activity-source .port-source-icon[data-source="web"] {
+  color: #0284c7;
+}
+
 .port-source-icon--image {
   display: block;
   object-fit: contain;

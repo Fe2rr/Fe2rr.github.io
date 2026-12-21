@@ -10,7 +10,7 @@ import {
     createCompatibilityActions,
 } from "../lib/compatibility-api.js?v=5";
 import { renderGameDetailSkeletons } from "./loading.js";
-import { displayGame } from "./game-render.js?v=25";
+import { displayGame } from "./game-render.js?v=29";
 
 export function createGameViewController() {
     const gameHeader = document.getElementById("game-header");

@@ -1302,7 +1302,7 @@ html[data-theme="light"] .port-down-original-link:hover {
   opacity: 0.96;
 }
 
-.port-link .port-source-icon:not([data-source="github"]):not([data-source="archive"]) {
+.port-link .port-source-icon:not([data-source="github"]):not([data-source="archive"]):not([data-source="web"]) {
   filter: drop-shadow(0 1px 1.5px rgba(0, 0, 0, 0.35));
 }
 
@@ -1333,6 +1333,78 @@ html[data-theme="light"] .port-down-original-link:hover {
 .port-link.is-repo-down:hover {
   background: #991b1b;
   color: #ffffff;
+}
+
+.port-link-row.has-obtainium .port-link,
+.port-link-row.has-obtainium .port-obtainium-link {
+  flex: 1 1 0;
+  min-width: 0;
+  padding: 8px 12px;
+}
+
+.port-link-row.has-obtainium .port-link-label,
+.port-link-row.has-obtainium .port-obtainium-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.port-obtainium-link {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 40px;
+  padding: 8px 14px;
+  border: 1px solid rgba(196, 181, 253, 0.28);
+  background: #6d28d9;
+  color: #ffffff;
+  border-radius: var(--radius-sm);
+  font-family: var(--font-display);
+  font-size: 13.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  transition:
+    background-color var(--duration-fast) var(--ease-out),
+    border-color var(--duration-fast) var(--ease-out),
+    transform var(--duration-fast) var(--ease-out);
+}
+
+.port-obtainium-link:hover {
+  background: #7c3aed;
+  border-color: rgba(221, 214, 254, 0.45);
+  color: #ffffff;
+}
+
+.port-obtainium-link:active {
+  transform: scale(0.98);
+}
+
+html[data-theme="light"] .port-obtainium-link {
+  background: #6d28d9;
+  border-color: #5b21b6;
+  color: #ffffff;
+}
+
+html[data-theme="light"] .port-obtainium-link:hover {
+  background: #5b21b6;
+  border-color: #4c1d95;
+  color: #ffffff;
+}
+
+.port-obtainium-icon {
+  display: block;
+  width: 15px;
+  height: 15px;
+  flex-shrink: 0;
+}
+
+.port-obtainium-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  line-height: 1.25;
 }
 
 .port-report-link-trigger {
@@ -2717,12 +2789,29 @@ html[data-theme="light"] .port-compat-status.is-crash {
     min-height: 34px;
   }
 
+  .port-link-row.has-obtainium {
+    gap: 6px;
+  }
+
+  .port-link-row.has-obtainium .port-link,
+  .port-link-row.has-obtainium .port-obtainium-link {
+    flex: 1 1 0;
+    min-width: 0;
+    padding: 8px 6px;
+    gap: 5px;
+    font-size: 11.5px;
+  }
+
+  .port-link-row.has-obtainium .port-obtainium-link {
+    width: auto;
+  }
+
   .port-report-link-label {
     display: none;
   }
 
   .port-report-link-button {
-    width: 40px;
+    width: 38px;
     padding: 0;
   }
 

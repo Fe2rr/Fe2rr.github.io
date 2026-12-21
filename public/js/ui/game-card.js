@@ -20,7 +20,7 @@ import {
     collectGamePortSources,
     createSourceIcon,
     resolvePortSource,
-} from "./source-icons.js?v=7";
+} from "./source-icons.js?v=10";
 
 const REDUCED_MOTION_QUERY =
     typeof window !== "undefined"

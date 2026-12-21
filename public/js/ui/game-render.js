@@ -20,7 +20,12 @@ import {
 import { loadOptimizedCoverImage } from "../lib/cover-fallback.js";
 import { createFavoriteButton } from "../lib/favorites.js";
 import { createPlatformIcon } from "./platform-icons.js";
-import { createSourceIcon, resolvePortSource } from "./source-icons.js?v=7";
+import {
+    createSourceIcon,
+    resolvePortSource,
+    buildObtainiumUrl,
+    createObtainiumIcon,
+} from "./source-icons.js?v=10";
 import {
     isMultiGameApp,
     isNonUniqueProjectName,
@@ -2468,6 +2473,37 @@ function displayPortCard(
             link.appendChild(arrow);
 
             linkRow.appendChild(link);
+
+            const obtainiumUrl = !useRedButton
+                ? buildObtainiumUrl(activeButtonUrl)
+                : "";
+            if (obtainiumUrl) {
+                linkRow.classList.add("has-obtainium");
+
+                const obtainiumLink = document.createElement("a");
+                obtainiumLink.className = "port-obtainium-link";
+                obtainiumLink.href = obtainiumUrl;
+                obtainiumLink.rel = "noopener noreferrer";
+                obtainiumLink.title = "Open in Obtainium (GitHub auto-updates)";
+                obtainiumLink.setAttribute(
+                    "aria-label",
+                    "Add this GitHub repository to Obtainium"
+                );
+                obtainiumLink.appendChild(createObtainiumIcon(16));
+
+                const obtainiumLabel = document.createElement("span");
+                obtainiumLabel.className = "port-obtainium-label";
+                obtainiumLabel.textContent = "Add to Obtainium";
+                obtainiumLink.appendChild(obtainiumLabel);
+
+                const obtainiumArrow = document.createElement("span");
+                obtainiumArrow.className = "port-link-arrow port-obtainium-arrow";
+                obtainiumArrow.setAttribute("aria-hidden", "true");
+                obtainiumArrow.textContent = "↗";
+                obtainiumLink.appendChild(obtainiumArrow);
+
+                linkRow.appendChild(obtainiumLink);
+            }
 
         const reportTrigger = document.createElement("div");
         reportTrigger.className = "port-report-link-trigger";

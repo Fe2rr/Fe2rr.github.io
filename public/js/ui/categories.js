@@ -35,7 +35,7 @@ import {
     getGameCompatibilityAggregate,
     updateHomeCardRating,
     updateHomeCardCompat,
-} from "./game-card.js?v=15";
+} from "./game-card.js?v=18";
 import { createPlatformIcon } from "./platform-icons.js";
 import {
     isDualScreen,

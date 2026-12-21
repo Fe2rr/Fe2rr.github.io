@@ -1813,7 +1813,7 @@ html[data-theme="light"] .spotlight-backdrop.is-loaded {
   position: relative;
   z-index: 2;
   display: grid;
-  grid-template-columns: 118px minmax(0, 1fr);
+  grid-template-columns: 138px minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr) auto;
   grid-template-areas:
     "cover body"
@@ -1832,7 +1832,7 @@ html[data-theme="light"] .spotlight-backdrop.is-loaded {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 118px;
+  width: 138px;
   border-radius: var(--radius-md);
   overflow: hidden;
 }
@@ -2232,7 +2232,7 @@ html[data-theme="light"] .spotlight-progress-bar {
 .spotlight-skeleton-cover {
   grid-area: cover;
   align-self: center;
-  width: 118px;
+  width: 138px;
   aspect-ratio: 3 / 4;
   border-radius: var(--radius-md);
   border: 1px solid var(--border-subtle);
@@ -2296,7 +2296,7 @@ html[data-theme="light"] .spotlight-progress-bar {
 
   .spotlight-content,
   .spotlight-skeleton-content {
-    grid-template-columns: 84px minmax(0, 1fr);
+    grid-template-columns: 102px minmax(0, 1fr);
     grid-template-rows: auto auto;
     grid-template-areas:
       "cover body"
@@ -2308,7 +2308,7 @@ html[data-theme="light"] .spotlight-progress-bar {
 
   .spotlight-cover-frame,
   .spotlight-skeleton-cover {
-    width: 84px;
+    width: 102px;
     align-self: start;
   }
 
@@ -2368,7 +2368,7 @@ html[data-theme="light"] .spotlight-progress-bar {
 
   .spotlight-content,
   .spotlight-skeleton-content {
-    grid-template-columns: 146px minmax(0, 1fr);
+    grid-template-columns: 172px minmax(0, 1fr);
     column-gap: 28px;
     row-gap: 14px;
     padding: 24px 28px 20px;
@@ -2376,7 +2376,7 @@ html[data-theme="light"] .spotlight-progress-bar {
 
   .spotlight-cover-frame,
   .spotlight-skeleton-cover {
-    width: 146px;
+    width: 172px;
   }
 
   .spotlight-title {
