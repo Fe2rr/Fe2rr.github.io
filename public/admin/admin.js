@@ -1482,6 +1482,11 @@ let activeSyncFilter = "all";
 function gameSyncStatus(game) {
   return (game.ports || []).some((port) => Boolean(port.syncProvider && port.syncTarget && port.githubStatus !== "down"));
 }
+function gameHasUnsyncedPorts(game) {
+  return (game.ports || []).some((port) => !(
+    port.syncProvider && port.syncTarget && port.githubStatus !== "down"
+  ));
+}
 const ADMIN_PLATFORM_GROUP_ORDER = ["Nintendo", "Sega", "Sony", "Xbox", "Others"];
 
 function getAdminPlatformGroup(platform) {
@@ -2675,9 +2680,10 @@ function renderGameList() {
   const { dirtySlugs } = computePendingChanges();
   const filtered = games.filter(game => {
     const synced = gameSyncStatus(game);
+    const hasUnsyncedPorts = gameHasUnsyncedPorts(game);
     const hasAlerts = (alertsBySlug.get(game.slug) || []).length > 0;
     if (mode === "synced" && !synced) return false;
-    if (mode === "unsynced" && synced) return false;
+    if (mode === "unsynced" && !hasUnsyncedPorts) return false;
     if (mode === "alerts" && !hasAlerts) return false;
     return [game.name,game.slug,game.platform,...(game.platforms||[]),...(game.ports||[]).flatMap(p=>[p.project,p.developer,p.portId,p.url,p.githubRepo,...(p.platforms||[])])].join(" ").toLowerCase().includes(q);
   });
