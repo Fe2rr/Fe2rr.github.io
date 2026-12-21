@@ -80,7 +80,7 @@
   padding: 0;
   background: var(--surface-1);
   border: 1px solid var(--border-subtle);
-  border-radius: 14px;
+  border-radius: 10px;
   box-shadow: var(--shadow-card);
   overflow: hidden;
   pointer-events: none;
@@ -91,7 +91,7 @@
   flex: 0 0 138px;
   width: 138px;
   height: 100%;
-  border-radius: 14px;
+  border-radius: 10px;
   border: 0;
 }
 
@@ -139,7 +139,7 @@ html[data-home-layout="grid"] #game-list:not(.is-apps-mode) .skeleton-card {
   min-height: 0;
   aspect-ratio: 3 / 4;
   padding: 0;
-  border-radius: 14px;
+  border-radius: 10px;
   overflow: hidden;
 }
 

@@ -133,11 +133,11 @@ html[data-rate-banner="dismissed"] #home-rate-banner {
 }
 
 .home-feature-banner.is-rating {
-  border-color: rgba(245, 196, 81, 0.24);
+  border-color: var(--border-subtle);
 }
 
 html[data-theme="light"] .home-feature-banner.is-rating {
-  border-color: rgba(180, 83, 9, 0.2);
+  border-color: var(--border-subtle);
 }
 
 .home-feature-banner[hidden] {
@@ -274,14 +274,14 @@ html[data-theme="light"] .home-feature-cta.is-gold:hover {
 }
 
 .popular-tab {
-  min-height: 36px;
+  min-height: 34px;
   padding: 6px 14px;
   border-right: 1px solid var(--border-subtle);
-  font-family: var(--font-mono);
-  font-size: 11px;
+  font-family: var(--font-body);
+  font-size: 12.5px;
   font-weight: 600;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
+  letter-spacing: 0;
+  text-transform: none;
   color: var(--text-secondary);
   white-space: nowrap;
   flex-shrink: 0;
@@ -1701,66 +1701,42 @@ html[data-spotlight="hidden"] #game-spotlight {
   inset: 0;
   z-index: 1;
   pointer-events: none;
-  background:
-    radial-gradient(ellipse 64% 96% at 12% 18%, rgba(110, 231, 160, 0.12), transparent 60%),
-    linear-gradient(
-      90deg,
-      rgba(13, 27, 21, 0.78) 0%,
-      rgba(16, 33, 26, 0.62) 52%,
-      rgba(13, 27, 21, 0.48) 100%
-    );
+  background: linear-gradient(
+    90deg,
+    rgba(15, 31, 28, 0.8) 0%,
+    rgba(18, 37, 33, 0.64) 52%,
+    rgba(15, 31, 28, 0.5) 100%
+  );
 }
 
 .spotlight-card::after {
-  content: "";
-  position: absolute;
-  inset: 0 0 auto 0;
-  z-index: 3;
-  height: 1px;
-  pointer-events: none;
-  background: linear-gradient(
-    90deg,
-    transparent 0%,
-    rgba(167, 243, 208, 0.34) 30%,
-    rgba(110, 231, 160, 0.5) 50%,
-    rgba(167, 243, 208, 0.34) 70%,
-    transparent 100%
-  );
+  display: none;
 }
 
 html[data-theme="amoled"] .spotlight-card::before {
-  background:
-    radial-gradient(ellipse 64% 96% at 12% 18%, rgba(110, 231, 160, 0.12), transparent 60%),
-    linear-gradient(
-      90deg,
-      rgba(0, 0, 0, 0.86) 0%,
-      rgba(0, 0, 0, 0.7) 52%,
-      rgba(0, 0, 0, 0.54) 100%
-    );
-}
-
-html[data-theme="light"] .spotlight-card::before {
-  background:
-    radial-gradient(ellipse 64% 96% at 12% 18%, rgba(15, 92, 82, 0.06), transparent 60%),
-    linear-gradient(
-      90deg,
-      rgba(255, 255, 255, 0.84) 0%,
-      rgba(244, 248, 247, 0.7) 54%,
-      rgba(255, 255, 255, 0.54) 100%
-    );
-}
-
-html[data-theme="light"] .spotlight-card::after {
   background: linear-gradient(
     90deg,
-    transparent 0%,
-    rgba(15, 92, 82, 0.18) 50%,
-    transparent 100%
+    rgba(0, 0, 0, 0.86) 0%,
+    rgba(0, 0, 0, 0.7) 52%,
+    rgba(0, 0, 0, 0.56) 100%
   );
 }
 
+html[data-theme="light"] .spotlight-card::before {
+  background: linear-gradient(
+    90deg,
+    rgba(255, 255, 255, 0.84) 0%,
+    rgba(247, 247, 245, 0.72) 54%,
+    rgba(255, 255, 255, 0.56) 100%
+  );
+}
+
+html[data-theme="light"] .spotlight-card::after {
+  display: none;
+}
+
 .spotlight-card:hover {
-  border-color: var(--border-strong);
+  border-color: var(--border-medium);
   box-shadow: var(--shadow-card-hover);
 }
 
@@ -1777,24 +1753,24 @@ html[data-theme="light"] .spotlight-card::after {
   height: 100%;
   object-fit: cover;
   object-position: center;
-  filter: blur(8px) saturate(1.25) brightness(0.92);
+  filter: blur(10px) saturate(1.18) brightness(0.9);
   transform: scale(1.07);
   opacity: 0;
   pointer-events: none;
   user-select: none;
-  transition: opacity 260ms var(--ease-out);
+  transition: opacity 240ms var(--ease-out);
 }
 
 .spotlight-backdrop.is-loaded {
-  opacity: 1;
+  opacity: 0.96;
 }
 
 html[data-theme="light"] .spotlight-backdrop {
-  filter: blur(8px) saturate(1.2) brightness(0.98);
+  filter: blur(10px) saturate(1.12) brightness(0.98);
 }
 
 html[data-theme="light"] .spotlight-backdrop.is-loaded {
-  opacity: 0.72;
+  opacity: 0.68;
 }
 
 .spotlight-card[hidden],
@@ -1972,8 +1948,7 @@ html[data-theme="light"] .spotlight-body {
   padding: 4px 11px 4px 4px;
   border-radius: var(--radius-sm);
   border: 1px solid var(--border-medium);
-  background: rgba(17, 34, 27, 0.58);
-  backdrop-filter: blur(8px);
+  background: var(--surface-2);
   color: var(--text-strong);
   text-decoration: none;
   text-shadow: none;
@@ -1984,11 +1959,11 @@ html[data-theme="light"] .spotlight-body {
 }
 
 html[data-theme="amoled"] .spotlight-platform-link {
-  background: rgba(0, 0, 0, 0.7);
+  background: var(--surface-2);
 }
 
 html[data-theme="light"] .spotlight-platform-link {
-  background: rgba(255, 255, 255, 0.82);
+  background: var(--surface-1);
 }
 
 .spotlight-platform-emblem {
@@ -2180,12 +2155,10 @@ html[data-theme="light"] .spotlight-platform-link:focus-visible .spotlight-platf
   width: 34px;
   height: 34px;
   padding: 0;
-  background: rgba(17, 34, 27, 0.56);
+  background: var(--surface-2);
   border: 1px solid var(--border-medium);
   border-radius: var(--radius-sm);
   color: var(--text-main);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
   flex-shrink: 0;
   transition:
     background-color var(--duration-fast) var(--ease-out),
@@ -2195,11 +2168,11 @@ html[data-theme="light"] .spotlight-platform-link:focus-visible .spotlight-platf
 }
 
 html[data-theme="amoled"] .spotlight-nav-btn {
-  background: rgba(0, 0, 0, 0.7);
+  background: var(--surface-2);
 }
 
 html[data-theme="light"] .spotlight-nav-btn {
-  background: rgba(255, 255, 255, 0.84);
+  background: var(--surface-1);
 }
 
 .spotlight-nav-btn:hover:not(:disabled) {
@@ -2248,19 +2221,11 @@ html[data-theme="light"] .spotlight-progress {
   transform-origin: left center;
   transform: scaleX(0);
   will-change: transform;
-  background: linear-gradient(
-    90deg,
-    rgba(110, 231, 160, 0.55) 0%,
-    var(--accent) 100%
-  );
+  background: var(--accent);
 }
 
 html[data-theme="light"] .spotlight-progress-bar {
-  background: linear-gradient(
-    90deg,
-    rgba(15, 92, 82, 0.42) 0%,
-    var(--accent) 100%
-  );
+  background: var(--accent);
 }
 
 /* Spotlight Skeleton */

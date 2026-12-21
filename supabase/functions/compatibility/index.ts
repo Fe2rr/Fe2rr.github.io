@@ -87,6 +87,33 @@ function sanitizePortVersion(value: unknown): string {
   return cleaned;
 }
 
+function sanitizeRam(value: unknown): string {
+  if (typeof value !== "string") return "";
+  const cleaned = value
+    .replace(/[\u0000-\u001f\u007f]/g, "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 24);
+  if (!cleaned || cleaned === "-" || cleaned === "—" || /^n\/?a$/i.test(cleaned)) {
+    return "";
+  }
+  return cleaned;
+}
+
+function sanitizeResolution(value: unknown): string {
+  if (typeof value !== "string") return "";
+  const cleaned = value
+    .replace(/[\u0000-\u001f\u007f]/g, "")
+    .replace(/×/g, "x")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 32);
+  if (!cleaned || cleaned === "-" || cleaned === "—" || /^n\/?a$/i.test(cleaned)) {
+    return "";
+  }
+  return cleaned;
+}
+
 function sanitizeInputMethods(value: unknown): string[] {
   if (!Array.isArray(value)) return [];
   const selected = new Set<string>();
@@ -238,6 +265,8 @@ Deno.serve(async (request: Request) => {
 
       const works = resolvedStatus === "playable_30" || resolvedStatus === "playable_60";
       const portVersion = sanitizePortVersion(body.port_version);
+      const ram = sanitizeRam(body.ram);
+      const resolution = sanitizeResolution(body.resolution);
       const inputMethods = sanitizeInputMethods(body.input_methods);
       const tokenHash = await hashToken(token);
       const saved = await rpc("upsert_compatibility_report", {
@@ -248,6 +277,8 @@ Deno.serve(async (request: Request) => {
         p_status: resolvedStatus,
         p_port_version: portVersion,
         p_input_methods: inputMethods,
+        p_ram: ram,
+        p_resolution: resolution,
       }) as { report?: unknown; summary?: unknown } | null;
 
       return json({

@@ -1396,6 +1396,15 @@ html[data-theme="light"] .compat-meter-segment.is-crash {
   white-space: nowrap;
 }
 
+.compat-report-specs {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: var(--text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .compat-report-meta-mobile {
   display: contents;
 }

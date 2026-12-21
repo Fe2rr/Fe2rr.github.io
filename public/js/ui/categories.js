@@ -27,10 +27,12 @@ import {
     ensureAllTimePopular,
 } from "../lib/popularity.js";
 import { loadPortRatings } from "../lib/ratings.js";
-import { loadAllCompatibilitySummaries } from "../lib/compatibility-api.js?v=4";
+import { loadAllCompatibilitySummaries } from "../lib/compatibility-api.js?v=5";
 import {
     createHomeGameCard,
     getRepresentativePort,
+    getBestPortRating,
+    getGameCompatibilityAggregate,
     updateHomeCardRating,
     updateHomeCardCompat,
 } from "./game-card.js?v=15";
@@ -125,6 +127,8 @@ export function createCategoryController(state, options = {}) {
         added: "Added",
         updated: "Updated",
         popular: "Popular",
+        rating: "Top rated",
+        reports: "Most reported",
         name: "A–Z",
     };
     const homeLayoutToggle = document.getElementById("home-layout-toggle");
@@ -1133,6 +1137,79 @@ export function createCategoryController(state, options = {}) {
                 return decorated.map((entry) => entry.game);
             }
 
+            case "rating": {
+                const decorated = new Array(list.length);
+                let totalWeightedSum = 0;
+                let totalVotes = 0;
+
+                for (let i = 0; i < list.length; i++) {
+                    const game = list[i];
+                    const best = getBestPortRating(game, portRatingsMap);
+                    const votes = best ? Number(best.votes) || 0 : 0;
+                    const avg = best ? Number(best.avg) || 0 : 0;
+                    if (votes > 0 && avg > 0) {
+                        totalWeightedSum += avg * votes;
+                        totalVotes += votes;
+                    }
+                    decorated[i] = { game, avg, votes };
+                }
+
+                const priorMean = totalVotes > 0 ? totalWeightedSum / totalVotes : 3.8;
+                const minVotes = 5;
+
+                for (let i = 0; i < decorated.length; i++) {
+                    const entry = decorated[i];
+                    entry.weighted =
+                        entry.votes > 0 && entry.avg > 0
+                            ? (entry.votes / (entry.votes + minVotes)) * entry.avg +
+                              (minVotes / (entry.votes + minVotes)) * priorMean
+                            : -1;
+                }
+
+                decorated.sort((a, b) => {
+                    const aHas = a.votes > 0 && a.avg > 0;
+                    const bHas = b.votes > 0 && b.avg > 0;
+                    if (!aHas && !bHas) return compareText(a.game.name, b.game.name);
+                    if (!aHas) return 1;
+                    if (!bHas) return -1;
+                    const diff = b.weighted - a.weighted;
+                    if (Math.abs(diff) > 1e-6) return diff * dir;
+                    if (b.votes !== a.votes) return (b.votes - a.votes) * dir;
+                    if (b.avg !== a.avg) return (b.avg - a.avg) * dir;
+                    return compareText(a.game.name, b.game.name);
+                });
+
+                return decorated.map((entry) => entry.game);
+            }
+
+            case "reports": {
+                const decorated = new Array(list.length);
+                for (let i = 0; i < list.length; i++) {
+                    const game = list[i];
+                    const agg = getGameCompatibilityAggregate(game, portCompatMap);
+                    decorated[i] = {
+                        game,
+                        total: agg.total,
+                        playable: agg.playable,
+                        playablePct: agg.playablePct ?? -1,
+                    };
+                }
+
+                decorated.sort((a, b) => {
+                    const aHas = a.total > 0;
+                    const bHas = b.total > 0;
+                    if (!aHas && !bHas) return compareText(a.game.name, b.game.name);
+                    if (!aHas) return 1;
+                    if (!bHas) return -1;
+                    if (b.total !== a.total) return (b.total - a.total) * dir;
+                    if (b.playable !== a.playable) return (b.playable - a.playable) * dir;
+                    if (b.playablePct !== a.playablePct) return (b.playablePct - a.playablePct) * dir;
+                    return compareText(a.game.name, b.game.name);
+                });
+
+                return decorated.map((entry) => entry.game);
+            }
+
             default:
                 return [...list];
         }
@@ -1866,6 +1943,18 @@ export function createCategoryController(state, options = {}) {
 
         if (!query && state.selectedCategorySort === "popular") {
             return ensurePopularPeriod(state.selectedPopularPeriod).then(() => {
+                displayGames(sortGames(filtered), { skipAnimation });
+            });
+        }
+
+        if (!query && state.selectedCategorySort === "rating") {
+            return ensurePortRatingsLoaded().then(() => {
+                displayGames(sortGames(filtered), { skipAnimation });
+            });
+        }
+
+        if (!query && state.selectedCategorySort === "reports") {
+            return ensurePortCompatLoaded().then(() => {
                 displayGames(sortGames(filtered), { skipAnimation });
             });
         }

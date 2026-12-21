@@ -11,6 +11,8 @@ import {
     COMPAT_STATUSES,
     getCompatStatusMeta,
     normalizeCompatPortVersion,
+    normalizeCompatRam,
+    normalizeCompatResolution,
     loadDevices,
     buildHardwareIndex,
     searchHardwareCatalog,
@@ -19,7 +21,7 @@ import {
     getStoredUserDevice,
     getMyCompatReportsList,
     getPopularHardwarePresets,
-} from "../lib/compatibility-api.js?v=4";
+} from "../lib/compatibility-api.js?v=5";
 import { createPlatformIcon } from "./platform-icons.js";
 
 const FALLBACK_POPULAR_SOCS = [
@@ -1023,6 +1025,18 @@ export function createCompatViewController() {
                         devWrap.appendChild(devSoc);
                     }
 
+                    const cleanRam = normalizeCompatRam(item.ram);
+                    const cleanResolution = normalizeCompatResolution(item.resolution);
+                    if (cleanRam || cleanResolution) {
+                        const devSpecs = document.createElement("span");
+                        devSpecs.className = "compat-report-specs";
+                        const specParts = [];
+                        if (cleanRam) specParts.push(cleanRam);
+                        if (cleanResolution) specParts.push(cleanResolution);
+                        devSpecs.textContent = specParts.join(" · ");
+                        devWrap.appendChild(devSpecs);
+                    }
+
                     const metaWrap = document.createElement("div");
                     metaWrap.className = "compat-report-meta-mobile";
 
@@ -1094,6 +1108,8 @@ export function createCompatViewController() {
                     status: report.status,
                     works: report.works,
                     portVersion: report.portVersion || "",
+                    ram: report.ram || "",
+                    resolution: report.resolution || "",
                     inputMethods: report.inputMethods || [],
                     updatedAt: report.updatedAt || "",
                 };

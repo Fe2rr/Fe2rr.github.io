@@ -33,6 +33,8 @@ import {
     getCompatStatusMeta,
     normalizeCompatSummary,
     normalizeCompatPortVersion,
+    normalizeCompatRam,
+    normalizeCompatResolution,
     normalizeCompatInputMethods,
     loadDevices,
     searchDevices,
@@ -40,7 +42,7 @@ import {
     setStoredUserDevice,
     parseDeviceDisplayParts,
     groupIdenticalCompatReports,
-} from "../lib/compatibility-api.js?v=4";
+} from "../lib/compatibility-api.js?v=5";
 
 
 let ratingPopoverEventsInitialized = false;
@@ -654,6 +656,18 @@ function createPortCompatibility(
                     nameWrap.appendChild(socLabel);
                 }
 
+                const cleanRam = normalizeCompatRam(item.ram);
+                const cleanResolution = normalizeCompatResolution(item.resolution);
+                if (cleanRam || cleanResolution) {
+                    const specsLabel = document.createElement("span");
+                    specsLabel.className = "port-compat-specs";
+                    const specParts = [];
+                    if (cleanRam) specParts.push(cleanRam);
+                    if (cleanResolution) specParts.push(cleanResolution);
+                    specsLabel.textContent = specParts.join(" · ");
+                    nameWrap.appendChild(specsLabel);
+                }
+
                 const dateCell = document.createElement("span");
                 dateCell.className = "port-compat-date";
                 dateCell.textContent = formatCompatReportDate(item.updatedAt);
@@ -799,6 +813,52 @@ function createPortCompatibility(
 
     versionField.append(versionLabel, versionInput);
 
+    const specFieldSuffix = `${createSlug(
+        port.portId || port.project || "port"
+    )}-${Math.random().toString(36).slice(2, 7)}`;
+
+    const specsRow = document.createElement("div");
+    specsRow.className = "port-compat-specs-row";
+
+    const ramField = document.createElement("div");
+    ramField.className = "port-compat-field";
+
+    const ramInputId = `port-compat-ram-${specFieldSuffix}`;
+    const ramLabel = document.createElement("label");
+    ramLabel.className = "port-compat-label";
+    ramLabel.htmlFor = ramInputId;
+    ramLabel.textContent = "RAM (optional)";
+
+    const ramInput = document.createElement("input");
+    ramInput.id = ramInputId;
+    ramInput.type = "text";
+    ramInput.className = "port-compat-version-input port-compat-spec-input";
+    ramInput.maxLength = 24;
+    ramInput.autocomplete = "off";
+    ramInput.placeholder = "e.g. 8 GB";
+
+    ramField.append(ramLabel, ramInput);
+
+    const resolutionField = document.createElement("div");
+    resolutionField.className = "port-compat-field";
+
+    const resolutionInputId = `port-compat-resolution-${specFieldSuffix}`;
+    const resolutionLabel = document.createElement("label");
+    resolutionLabel.className = "port-compat-label";
+    resolutionLabel.htmlFor = resolutionInputId;
+    resolutionLabel.textContent = "Resolution (optional)";
+
+    const resolutionInput = document.createElement("input");
+    resolutionInput.id = resolutionInputId;
+    resolutionInput.type = "text";
+    resolutionInput.className = "port-compat-version-input port-compat-spec-input";
+    resolutionInput.maxLength = 32;
+    resolutionInput.autocomplete = "off";
+    resolutionInput.placeholder = "e.g. 1280x720";
+
+    resolutionField.append(resolutionLabel, resolutionInput);
+    specsRow.append(ramField, resolutionField);
+
     const inputsField = document.createElement("div");
     inputsField.className = "port-compat-field";
 
@@ -866,6 +926,7 @@ function createPortCompatibility(
         tiersGroup,
         deviceField,
         versionField,
+        specsRow,
         inputsField,
         submitBtn,
         feedback
@@ -1029,6 +1090,8 @@ function createPortCompatibility(
                 deviceSoc: selectedDevice.soc,
                 status: selectedStatus,
                 portVersion: versionInput.value,
+                ram: ramInput.value,
+                resolution: resolutionInput.value,
                 inputMethods: normalizeCompatInputMethods(
                     Array.from(selectedInputs)
                 ),
@@ -1079,6 +1142,8 @@ function createPortCompatibility(
                         }
                     }
                     versionInput.value = myReport.portVersion || defaultPortVersion;
+                    ramInput.value = myReport.ram || "";
+                    resolutionInput.value = myReport.resolution || "";
                     selectedInputs.clear();
                     for (const methodId of myReport.inputMethods || []) {
                         selectedInputs.add(methodId);
@@ -2802,7 +2867,12 @@ export function displayGame(
             );
 
             const cardPortId = String(port?.portId || "").trim();
-            if (normalizedFocusId && cardPortId && cardPortId === normalizedFocusId) {
+            if (
+                sortedPorts.length > 1 &&
+                normalizedFocusId &&
+                cardPortId &&
+                cardPortId === normalizedFocusId
+            ) {
                 portCard.classList.add("is-focused");
                 portCard.setAttribute("tabindex", "-1");
                 focusedCardEl = portCard;

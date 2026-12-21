@@ -6,7 +6,7 @@
     <meta name='impact-site-verification' value='88b755ae-d245-4d83-975f-129cdbbc9971'>
 <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <meta name="theme-color" content="#11221b">
+    <meta name="theme-color" content="#0f1f1c">
     <meta name="napl-community-api" content="https://napl-community-api.federicoxastro.workers.dev">
 
     <meta
@@ -51,12 +51,12 @@
     <link
         rel="preload"
         as="style"
-        href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600;700&family=Outfit:wght@600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+        href="https://fonts.googleapis.com/css2?family=Archivo:wght@600;700;800&family=IBM+Plex+Mono:wght@500;600&family=Public+Sans:wght@400;500;600;700&display=swap"
         onload="this.onload=null;this.rel='stylesheet'"
     >
     <noscript>
         <link
-            href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600;700&family=Outfit:wght@600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+            href="https://fonts.googleapis.com/css2?family=Archivo:wght@600;700;800&family=IBM+Plex+Mono:wght@500;600&family=Public+Sans:wght@400;500;600;700&display=swap"
             rel="stylesheet"
         >
     </noscript>
@@ -78,10 +78,10 @@
                     themeMeta.setAttribute(
                         "content",
                         initialTheme === "light"
-                            ? "#ffffff"
+                            ? "#f7f7f5"
                             : initialTheme === "amoled"
                             ? "#000000"
-                            : "#11221b"
+                            : "#0f1f1c"
                     );
                 }
             } catch (e) {
@@ -156,21 +156,21 @@
         })();
     </script>
 
-    <link rel="modulepreload" href="js/home.js?v=73">
+    <link rel="modulepreload" href="js/home.js?v=75">
     <link rel="modulepreload" href="js/lib/helpers.js">
     <link rel="modulepreload" href="js/lib/catalog-schema.js">
     <link rel="modulepreload" href="js/lib/data.js">
     <link rel="modulepreload" href="js/lib/cover-fallback.js">
-    <link rel="modulepreload" href="js/ui/categories.js?v=26">
+    <link rel="modulepreload" href="js/ui/categories.js?v=27">
     <link rel="modulepreload" href="js/ui/game-card.js?v=15">
 
-    <link rel="stylesheet" href="assets/css/main.css?v=26">
-    <link rel="stylesheet" href="assets/css/components.css?v=63">
+    <link rel="stylesheet" href="assets/css/main.css?v=28">
+    <link rel="stylesheet" href="assets/css/components.css?v=66">
     <link rel="stylesheet" href="assets/css/loading.css?v=7">
-    <link rel="stylesheet" href="assets/css/home.css?v=51">
-    <link rel="stylesheet" href="assets/css/game.css?v=61">
-    <link rel="stylesheet" href="assets/css/compatibility.css?v=24">
-    <link rel="stylesheet" href="assets/css/skeleton.css?v=30">
+    <link rel="stylesheet" href="assets/css/home.css?v=53">
+    <link rel="stylesheet" href="assets/css/game.css?v=64">
+    <link rel="stylesheet" href="assets/css/compatibility.css?v=25">
+    <link rel="stylesheet" href="assets/css/skeleton.css?v=31">
     <!-- Google Tag Manager (deferred to avoid competing with initial paint) -->
     <script>
         (function(w,d,s,l,i){
@@ -926,6 +926,30 @@
                                 class="category-sort-option"
                                 role="option"
                                 aria-selected="false"
+                                data-sort="rating"
+                            >
+                                <span>Top rated</span>
+                                <svg class="category-sort-check" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                    <polyline points="20 6 9 17 4 12"/>
+                                </svg>
+                            </button>
+                            <button
+                                type="button"
+                                class="category-sort-option"
+                                role="option"
+                                aria-selected="false"
+                                data-sort="reports"
+                            >
+                                <span>Most reported</span>
+                                <svg class="category-sort-check" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                    <polyline points="20 6 9 17 4 12"/>
+                                </svg>
+                            </button>
+                            <button
+                                type="button"
+                                class="category-sort-option"
+                                role="option"
+                                aria-selected="false"
                                 data-sort="name"
                             >
                                 <span>A–Z</span>
@@ -1331,7 +1355,7 @@
     </svg>
 </button>
 
-<script type="module" src="js/home.js?v=73"></script>
+<script type="module" src="js/home.js?v=75"></script>
 
 
 </body>

@@ -91,6 +91,31 @@ export function normalizeCompatPortVersion(rawValue) {
     return clean;
 }
 
+export function normalizeCompatRam(rawValue) {
+    const clean = String(rawValue ?? "")
+        .replace(/[\u0000-\u001f\u007f]/g, "")
+        .replace(/\s+/g, " ")
+        .trim()
+        .slice(0, 24);
+    if (!clean || clean === "-" || clean === "—" || /^n\/?a$/i.test(clean)) {
+        return "";
+    }
+    return clean;
+}
+
+export function normalizeCompatResolution(rawValue) {
+    const clean = String(rawValue ?? "")
+        .replace(/[\u0000-\u001f\u007f]/g, "")
+        .replace(/×/g, "x")
+        .replace(/\s+/g, " ")
+        .trim()
+        .slice(0, 32);
+    if (!clean || clean === "-" || clean === "—" || /^n\/?a$/i.test(clean)) {
+        return "";
+    }
+    return clean;
+}
+
 export function normalizeCompatInputMethods(rawValue) {
     const list = Array.isArray(rawValue)
         ? rawValue
@@ -137,6 +162,8 @@ export function normalizeCompatSummary(summary) {
                   portVersion: normalizeCompatPortVersion(
                       report?.portVersion ?? report?.port_version
                   ),
+                  ram: normalizeCompatRam(report?.ram),
+                  resolution: normalizeCompatResolution(report?.resolution),
                   inputMethods: normalizeCompatInputMethods(
                       report?.inputMethods ?? report?.input_methods
                   ),
@@ -338,6 +365,8 @@ function normalizeMyCompatReportEntry(entry, portId = "") {
         portVersion: normalizeCompatPortVersion(
             entry.portVersion ?? entry.port_version
         ),
+        ram: normalizeCompatRam(entry.ram),
+        resolution: normalizeCompatResolution(entry.resolution),
         inputMethods: normalizeCompatInputMethods(
             entry.inputMethods ?? entry.input_methods
         ),
@@ -573,6 +602,8 @@ async function searchSnapshotCompatibility({ deviceId, soc, query, limit }) {
                 portVersion: normalizeCompatPortVersion(
                     report.portVersion ?? report.port_version
                 ),
+                ram: normalizeCompatRam(report.ram),
+                resolution: normalizeCompatResolution(report.resolution),
                 inputMethods: normalizeCompatInputMethods(
                     report.inputMethods ?? report.input_methods
                 ),
@@ -622,6 +653,8 @@ export function groupIdenticalCompatReports(reports) {
         const portVersion = normalizeCompatPortVersion(
             item.portVersion ?? item.port_version
         );
+        const ram = normalizeCompatRam(item.ram);
+        const resolution = normalizeCompatResolution(item.resolution);
         const inputMethods = normalizeCompatInputMethods(
             item.inputMethods ?? item.input_methods
         );
@@ -629,7 +662,9 @@ export function groupIdenticalCompatReports(reports) {
             .trim()
             .toLowerCase();
         const versionKey = portVersion.toLowerCase();
-        const key = `${deviceKey}::${tier.id}::${versionKey}`;
+        const ramKey = ram.toLowerCase();
+        const resKey = resolution.toLowerCase();
+        const key = `${deviceKey}::${tier.id}::${versionKey}::${ramKey}::${resKey}`;
 
         const existing = grouped.get(key);
         if (existing) {
@@ -646,6 +681,8 @@ export function groupIdenticalCompatReports(reports) {
             if (nextTs > prevTs) {
                 existing.updatedAt = item.updatedAt;
                 if (portVersion) existing.portVersion = portVersion;
+                if (ram) existing.ram = ram;
+                if (resolution) existing.resolution = resolution;
             }
         } else {
             grouped.set(key, {
@@ -653,6 +690,8 @@ export function groupIdenticalCompatReports(reports) {
                 status: tier.id,
                 works: tier.works,
                 portVersion,
+                ram,
+                resolution,
                 inputMethods,
                 model,
                 soc,
@@ -965,6 +1004,8 @@ export async function searchCompatibilityByHardware({
                 portVersion: normalizeCompatPortVersion(
                     report?.portVersion ?? report?.port_version
                 ),
+                ram: normalizeCompatRam(report?.ram),
+                resolution: normalizeCompatResolution(report?.resolution),
                 inputMethods: normalizeCompatInputMethods(
                     report?.inputMethods ?? report?.input_methods
                 ),
@@ -1227,11 +1268,15 @@ export function createCompatibilityActions() {
             status,
             works,
             portVersion = "",
+            ram = "",
+            resolution = "",
             inputMethods = [],
         }) {
             const token = await getRatingToken();
             const meta = getCompatStatusMeta(status, works);
             const cleanPortVersion = normalizeCompatPortVersion(portVersion);
+            const cleanRam = normalizeCompatRam(ram);
+            const cleanResolution = normalizeCompatResolution(resolution);
             const cleanInputMethods = normalizeCompatInputMethods(inputMethods);
 
             const response = await fetch(COMPATIBILITY_API_URL, {
@@ -1246,6 +1291,8 @@ export function createCompatibilityActions() {
                     status: meta.id,
                     works: meta.works,
                     port_version: cleanPortVersion,
+                    ram: cleanRam,
+                    resolution: cleanResolution,
                     input_methods: cleanInputMethods,
                 }),
                 cache: "no-store",
@@ -1278,6 +1325,8 @@ export function createCompatibilityActions() {
                 status: meta.id,
                 works: meta.works,
                 portVersion: cleanPortVersion,
+                ram: cleanRam,
+                resolution: cleanResolution,
                 inputMethods: cleanInputMethods,
                 updatedAt: nowIso,
             });
@@ -1289,19 +1338,22 @@ export function createCompatibilityActions() {
 
             const reconcileSummary = (rawSummary) => {
                 if (!rawSummary || typeof rawSummary !== "object") return null;
-                const serverAware =
+                const serverAwareVersionInputs =
                     rawSummary.inputCounts !== undefined ||
                     rawSummary.input_counts !== undefined ||
                     data.report?.portVersion !== undefined ||
                     data.report?.port_version !== undefined;
+                const serverAwareSpecs =
+                    data.report?.ram !== undefined ||
+                    data.report?.resolution !== undefined;
 
-                if (serverAware) {
+                if (serverAwareVersionInputs && serverAwareSpecs) {
                     return normalizeCompatSummary(rawSummary);
                 }
 
-                // Remote Edge Function has not been redeployed with version/inputs yet:
-                // attach the submitted fields onto the matching fresh report locally
-                // so the UI and session reloads reflect them immediately.
+                // Remote Edge Function may not be redeployed with the latest optional fields yet:
+                // attach submitted fields onto the matching fresh report locally so the UI
+                // and session reloads reflect them immediately.
                 const previousCached =
                     readCompatOverrides()[portId] ||
                     readCachedCompatibility(portId);
@@ -1319,8 +1371,18 @@ export function createCompatibilityActions() {
                     ) {
                         nextReports[i] = {
                             ...entry,
-                            portVersion: cleanPortVersion,
-                            inputMethods: cleanInputMethods,
+                            portVersion: serverAwareVersionInputs
+                                ? normalizeCompatPortVersion(entry?.portVersion ?? entry?.port_version) || cleanPortVersion
+                                : cleanPortVersion,
+                            ram: serverAwareSpecs
+                                ? normalizeCompatRam(entry?.ram) || cleanRam
+                                : cleanRam,
+                            resolution: serverAwareSpecs
+                                ? normalizeCompatResolution(entry?.resolution) || cleanResolution
+                                : cleanResolution,
+                            inputMethods: serverAwareVersionInputs
+                                ? normalizeCompatInputMethods(entry?.inputMethods ?? entry?.input_methods)
+                                : cleanInputMethods,
                             updatedAt: entry.updatedAt || nowIso,
                         };
                         patched = true;
@@ -1337,11 +1399,19 @@ export function createCompatibilityActions() {
                         nextReports[i] = {
                             ...entry,
                             portVersion:
-                                normalizeCompatPortVersion(entry?.portVersion) ||
+                                normalizeCompatPortVersion(entry?.portVersion ?? entry?.port_version) ||
                                 prevMatch.portVersion ||
                                 "",
+                            ram:
+                                normalizeCompatRam(entry?.ram) ||
+                                prevMatch.ram ||
+                                "",
+                            resolution:
+                                normalizeCompatResolution(entry?.resolution) ||
+                                prevMatch.resolution ||
+                                "",
                             inputMethods:
-                                normalizeCompatInputMethods(entry?.inputMethods).length > 0
+                                normalizeCompatInputMethods(entry?.inputMethods ?? entry?.input_methods).length > 0
                                     ? entry.inputMethods
                                     : prevMatch.inputMethods || [],
                         };
