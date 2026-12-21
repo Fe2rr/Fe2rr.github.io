@@ -582,7 +582,7 @@ html[data-theme="light"] .home-game-cover-container.is-cover-contain .home-game-
   flex: 1 1 120px;
   min-width: 0;
   font-family: var(--font-display);
-  font-size: 16.5px;
+  font-size: 18.5px;
   font-weight: 700;
   letter-spacing: -0.02em;
   color: var(--text-strong);
@@ -691,13 +691,7 @@ html[data-theme="light"] .home-game:focus-visible .home-game-platform-emblem {
 }
 
 .home-game-genre {
-  font-size: 11.5px;
-  font-weight: 500;
-  line-height: 1.25;
-  color: var(--text-muted);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  display: none;
 }
 
 .home-game-activity-row {
@@ -1384,7 +1378,7 @@ html[data-theme="light"] .favorite-heart-button--card.is-favorited {
   }
 
   .home-game-name {
-    font-size: 14.5px;
+    font-size: 16px;
     line-height: 1.18;
   }
 
@@ -1644,7 +1638,7 @@ html[data-home-layout="grid"] #game-list:not(.is-apps-mode) .home-game-rank {
 
 #game-list.is-grid-layout .home-game-name,
 html[data-home-layout="grid"] #game-list:not(.is-apps-mode) .home-game-name {
-  font-size: 14.5px;
+  font-size: 16px;
   font-weight: 700;
   line-height: 1.2;
   letter-spacing: -0.01em;
@@ -1694,18 +1688,72 @@ html[data-home-layout="grid"] #game-list:not(.is-apps-mode) .home-game-platform-
 #game-list.is-grid-layout .home-game-platform-name,
 #game-list.is-grid-layout .home-game-genre,
 #game-list.is-grid-layout .home-game-port,
-#game-list.is-grid-layout .home-game-activity-row,
 #game-list.is-grid-layout .home-game-sources,
 #game-list.is-grid-layout .home-game-rating,
 #game-list.is-grid-layout .home-game-reports,
 html[data-home-layout="grid"] #game-list:not(.is-apps-mode) .home-game-platform-name,
 html[data-home-layout="grid"] #game-list:not(.is-apps-mode) .home-game-genre,
 html[data-home-layout="grid"] #game-list:not(.is-apps-mode) .home-game-port,
-html[data-home-layout="grid"] #game-list:not(.is-apps-mode) .home-game-activity-row,
 html[data-home-layout="grid"] #game-list:not(.is-apps-mode) .home-game-sources,
 html[data-home-layout="grid"] #game-list:not(.is-apps-mode) .home-game-rating,
 html[data-home-layout="grid"] #game-list:not(.is-apps-mode) .home-game-reports {
   display: none;
+}
+
+#game-list.is-grid-layout .home-game-activity-row,
+html[data-home-layout="grid"] #game-list:not(.is-apps-mode) .home-game-activity-row {
+  grid-column: 1 / -1;
+  order: -1;
+  justify-self: start;
+  display: inline-flex;
+  align-items: center;
+  margin: 0 0 1px;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  overflow: visible;
+}
+
+#game-list.is-grid-layout .home-game:hover .home-game-activity-row.is-added,
+#game-list.is-grid-layout .home-game:focus-within .home-game-activity-row.is-added,
+#game-list.is-grid-layout .home-game:hover .home-game-activity-row.is-updated,
+#game-list.is-grid-layout .home-game:focus-within .home-game-activity-row.is-updated,
+html[data-home-layout="grid"] #game-list:not(.is-apps-mode) .home-game:hover .home-game-activity-row.is-added,
+html[data-home-layout="grid"] #game-list:not(.is-apps-mode) .home-game:focus-within .home-game-activity-row.is-added,
+html[data-home-layout="grid"] #game-list:not(.is-apps-mode) .home-game:hover .home-game-activity-row.is-updated,
+html[data-home-layout="grid"] #game-list:not(.is-apps-mode) .home-game:focus-within .home-game-activity-row.is-updated {
+  background: transparent;
+  border-color: transparent;
+}
+
+#game-list.is-grid-layout .home-game-activity-source,
+#game-list.is-grid-layout .home-game-activity-port,
+#game-list.is-grid-layout .home-game-activity-arrow,
+html[data-home-layout="grid"] #game-list:not(.is-apps-mode) .home-game-activity-source,
+html[data-home-layout="grid"] #game-list:not(.is-apps-mode) .home-game-activity-port,
+html[data-home-layout="grid"] #game-list:not(.is-apps-mode) .home-game-activity-arrow {
+  display: none;
+}
+
+#game-list.is-grid-layout .home-game-activity-label,
+html[data-home-layout="grid"] #game-list:not(.is-apps-mode) .home-game-activity-label {
+  padding: 2px 6px;
+  font-size: 9.5px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.36);
+}
+
+#game-list.is-grid-layout .home-game-activity-row.is-added .home-game-activity-label,
+html[data-home-layout="grid"] #game-list:not(.is-apps-mode) .home-game-activity-row.is-added .home-game-activity-label {
+  background: #34c77b;
+  color: #062112;
+}
+
+#game-list.is-grid-layout .home-game-activity-row.is-updated .home-game-activity-label,
+html[data-home-layout="grid"] #game-list:not(.is-apps-mode) .home-game-activity-row.is-updated .home-game-activity-label {
+  background: #e6b34b;
+  color: #261602;
 }
 
 #game-list.is-grid-layout .home-game-platform-short,
@@ -1843,7 +1891,7 @@ html[data-theme="amoled"][data-home-layout="grid"] #game-list:not(.is-apps-mode)
 
   #game-list.is-grid-layout .home-game-name,
   html[data-home-layout="grid"] #game-list:not(.is-apps-mode) .home-game-name {
-    font-size: 13.5px;
+    font-size: 14.5px;
     line-height: 1.2;
   }
 
