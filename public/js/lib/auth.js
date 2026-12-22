@@ -385,6 +385,13 @@ export async function signInWithProvider(provider) {
         throw new Error("Unsupported sign-in provider.");
     }
 
+    // Set before opening the popup so its same-origin sessionStorage copy includes the provider.
+    try {
+        window.sessionStorage?.setItem(OAUTH_PROVIDER_KEY, provider);
+    } catch {
+        throw new Error("Browser storage is required to finish signing in.");
+    }
+
     const usePopup = isEmbeddedInIframe();
     let popup = null;
     if (usePopup) {
