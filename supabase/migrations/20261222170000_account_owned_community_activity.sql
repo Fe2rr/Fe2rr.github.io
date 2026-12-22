@@ -122,4 +122,51 @@ GRANT EXECUTE ON FUNCTION public.upsert_compatibility_report_v2(text, text, text
 REVOKE ALL ON FUNCTION public.delete_compatibility_report_v2(text, text, text, uuid) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.delete_compatibility_report_v2(text, text, text, uuid) TO service_role;
 
+
+-- Legacy compatibility reports historically hashed the complete bearer token,
+-- while ratings hashed only its UUID prefix. Link each table with its own hash.
+CREATE OR REPLACE FUNCTION public.napl_link_legacy_token_v2(
+    p_user_id uuid,
+    p_rating_token_hash text,
+    p_compatibility_token_hash text
+)
+RETURNS jsonb
+LANGUAGE plpgsql
+SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE
+    linked_votes integer := 0;
+    linked_reports integer := 0;
+BEGIN
+    IF p_user_id IS NULL
+       OR p_rating_token_hash IS NULL
+       OR length(p_rating_token_hash) <> 64
+       OR p_compatibility_token_hash IS NULL
+       OR length(p_compatibility_token_hash) <> 64 THEN
+        RAISE EXCEPTION 'invalid_legacy_link' USING ERRCODE = '22023';
+    END IF;
+
+    UPDATE public.rating_votes
+    SET user_id = p_user_id
+    WHERE token_hash = p_rating_token_hash
+      AND user_id IS NULL;
+    GET DIAGNOSTICS linked_votes = ROW_COUNT;
+
+    UPDATE public.compatibility_reports
+    SET user_id = p_user_id
+    WHERE token_hash = p_compatibility_token_hash
+      AND user_id IS NULL;
+    GET DIAGNOSTICS linked_reports = ROW_COUNT;
+
+    RETURN jsonb_build_object(
+        'ok', true,
+        'linked_votes', linked_votes,
+        'linked_reports', linked_reports
+    );
+END;
+$function$;
+
+REVOKE ALL ON FUNCTION public.napl_link_legacy_token_v2(uuid, text, text) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.napl_link_legacy_token_v2(uuid, text, text) TO service_role;
+
 NOTIFY pgrst, 'reload schema';
