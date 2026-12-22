@@ -9,7 +9,7 @@ import {
     signInWithProvider,
     signOut,
     subscribeAuth,
-} from "../lib/auth.js?v=4";
+} from "../lib/auth.js?v=5";
 import {
     createDeviceProfile,
     deleteDeviceProfile,
