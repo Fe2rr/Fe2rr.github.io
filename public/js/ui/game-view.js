@@ -4,11 +4,11 @@
 
 import { createSlug } from "../lib/helpers.js";
 import { registerGameVisit } from "../lib/popularity.js";
-import { loadPortRatings, createRatingActions } from "../lib/ratings.js";
+import { loadPortRatings, createRatingActions } from "../lib/ratings.js?v=2";
 import {
     loadGameCompatibility,
     createCompatibilityActions,
-} from "../lib/compatibility-api.js?v=5";
+} from "../lib/compatibility-api.js?v=6";
 import { renderGameDetailSkeletons } from "./loading.js";
 import { displayGame } from "./game-render.js?v=33";
 
