@@ -202,7 +202,7 @@ export function initAccount() {
         modalFeedback = { message: "", type: "" };
         confirmDeleteOpen = false;
         if (getAuthState().isAuthenticated) {
-            refreshAccountData({ force: true }).catch(() => {});
+            refreshAccountData().catch(() => {});
             if (activeTab === "activity" && !activityLoading) {
                 ensureActivityLoaded();
             }
