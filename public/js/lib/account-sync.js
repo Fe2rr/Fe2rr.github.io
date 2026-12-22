@@ -427,9 +427,9 @@ async function hydrateCloudAccount(user, { includeDevices = true } = {}) {
 
             hydratedForUserId = userId;
             lastHydratedAt = Date.now();
-            if (isNewAccount) {
-                linkLegacyTokenIfPresent(userId).catch(() => {});
-            }
+            // Idempotent: link any existing anonymous history for this browser token
+            // on every authenticated hydration; the local marker prevents repeat calls.
+            linkLegacyTokenIfPresent(userId).catch(() => {});
         } catch (error) {
             lastError =
                 error instanceof Error ? error.message : "Could not load account data.";
