@@ -10,8 +10,9 @@ import {
     REPORT_LINK_API_URL,
     USER_DEVICE_STORAGE_KEY,
 } from "./config.js";
-import { getRatingToken, getStoredRatingToken } from "./ratings.js";
+import { getRatingToken, getStoredRatingToken } from "./ratings.js?v=2";
 import { loadCommunitySummary } from "./community-summary.js";
+import { getAccessToken } from "./auth.js";
 
 let devicesCache = null;
 let devicesPromise = null;
@@ -1273,6 +1274,9 @@ export function createCompatibilityActions() {
             inputMethods = [],
         }) {
             const token = await getRatingToken();
+            const accessToken = await getAccessToken().catch(() => null);
+            const headers = { "Content-Type": "application/json" };
+            if (accessToken) headers.Authorization = `Bearer ${accessToken}`;
             const meta = getCompatStatusMeta(status, works);
             const cleanPortVersion = normalizeCompatPortVersion(portVersion);
             const cleanRam = normalizeCompatRam(ram);
@@ -1281,9 +1285,7 @@ export function createCompatibilityActions() {
 
             const response = await fetch(COMPATIBILITY_API_URL, {
                 method: "POST",
-                headers: {
-                    "Content-Type": "application/json",
-                },
+                headers,
                 body: JSON.stringify({
                     token,
                     port_id: portId,
@@ -1450,12 +1452,13 @@ export function createCompatibilityActions() {
 
         async deleteReport({ portId, deviceId = "" }) {
             const token = await getRatingToken();
+            const accessToken = await getAccessToken().catch(() => null);
+            const headers = { "Content-Type": "application/json" };
+            if (accessToken) headers.Authorization = `Bearer ${accessToken}`;
 
             const response = await fetch(COMPATIBILITY_API_URL, {
                 method: "POST",
-                headers: {
-                    "Content-Type": "application/json",
-                },
+                headers,
                 body: JSON.stringify({
                     action: "delete",
                     token,

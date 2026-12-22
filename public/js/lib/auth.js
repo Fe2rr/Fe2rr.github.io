@@ -14,6 +14,8 @@
 import { ACCOUNT_API_URL, SUPABASE_AUTH_AUTHORIZE_URL } from "./config.js";
 
 const PKCE_VERIFIER_KEY = "napl_oauth_pkce_verifier_v1";
+const OAUTH_STARTED_AT_KEY = "napl_oauth_started_at_v1";
+const NEW_ACCOUNT_PENDING_PREFIX = "napl_new_account_pending_v1:";
 const PENDING_CALLBACK_KEY = "napl_oauth_pending_callback_v1";
 const RETURN_URL_KEY = "napl_oauth_return_url_v1";
 const SESSION_STORAGE_KEY = "napl_auth_session_v1";
@@ -176,6 +178,28 @@ export function subscribeAuth(listener) {
     };
 }
 
+export function hasPendingNewAccountCreation(userId) {
+    if (!userId) return false;
+    try {
+        return window.localStorage?.getItem(
+            `${NEW_ACCOUNT_PENDING_PREFIX}${userId}`
+        ) === "1";
+    } catch {
+        return false;
+    }
+}
+
+export function clearPendingNewAccountCreation(userId) {
+    if (!userId) return;
+    try {
+        window.localStorage?.removeItem(
+            `${NEW_ACCOUNT_PENDING_PREFIX}${userId}`
+        );
+    } catch {
+        // Ignore storage errors; the marker is only a retry hint.
+    }
+}
+
 async function exchangePkceCode(code) {
     let verifier = "";
     try {
@@ -211,6 +235,34 @@ async function exchangePkceCode(code) {
                     : "Sign-in service is unavailable right now."
         );
     }
+    let oauthStartedAt = 0;
+    try {
+        oauthStartedAt = Number(
+            window.sessionStorage?.getItem(OAUTH_STARTED_AT_KEY) || 0
+        );
+        window.sessionStorage?.removeItem(OAUTH_STARTED_AT_KEY);
+    } catch {
+        oauthStartedAt = 0;
+    }
+
+    const createdAt = Date.parse(String(data.user.created_at || ""));
+    const wasCreatedInThisFlow =
+        oauthStartedAt > 0 &&
+        Number.isFinite(createdAt) &&
+        createdAt >= oauthStartedAt - 120_000 &&
+        createdAt <= Date.now() + 120_000;
+
+    if (wasCreatedInThisFlow) {
+        try {
+            window.localStorage?.setItem(
+                `${NEW_ACCOUNT_PENDING_PREFIX}${data.user.id}`,
+                "1"
+            );
+        } catch {
+            // The account remains usable if local storage is unavailable.
+        }
+    }
+
     saveStoredSession(data);
     notifyAuthListeners();
     return getAuthState();
@@ -303,6 +355,7 @@ async function buildAuthorizeUrl(provider) {
     const challenge = await generateCodeChallenge(verifier);
     try {
         window.sessionStorage?.setItem(PKCE_VERIFIER_KEY, verifier);
+        window.sessionStorage?.setItem(OAUTH_STARTED_AT_KEY, String(Date.now()));
         window.sessionStorage?.setItem(RETURN_URL_KEY, window.location.href);
     } catch {
         throw new Error("Browser storage is required to finish signing in.");

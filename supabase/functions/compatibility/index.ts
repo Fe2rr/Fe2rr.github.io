@@ -62,6 +62,24 @@ async function rpc(name: string, args: Record<string, unknown>) {
   return data;
 }
 
+async function getAuthenticatedUserId(request: Request): Promise<string | null> {
+  const match = (request.headers.get("Authorization") || "").match(/^Bearer\s+(.+)$/i);
+  const token = match?.[1]?.trim() || "";
+  if (!token || token.length > 4096) return null;
+  const baseUrl = Deno.env.get("SUPABASE_URL");
+  const apiKey = Deno.env.get("SUPABASE_ANON_KEY") || getBackendKey().key;
+  if (!baseUrl || !apiKey) return null;
+  try {
+    const response = await fetch(`${baseUrl.replace(/\/+$/, "")}/auth/v1/user`, {
+      headers: { apikey: apiKey, Authorization: `Bearer ${token}` },
+    });
+    if (!response.ok) return null;
+    const user = await response.json();
+    return typeof user?.id === "string" ? user.id : null;
+  } catch {
+    return null;
+  }
+}
 async function hashToken(token: string): Promise<string> {
   const digest = await crypto.subtle.digest(
     "SHA-256",
@@ -215,6 +233,7 @@ Deno.serve(async (request: Request) => {
 
       const action = String(body.action || "").trim().toLowerCase();
       const token = String(body.token || "").trim();
+      const userId = await getAuthenticatedUserId(request);
 
       if (action === "delete") {
         const portId = String(body.port_id || "").trim();
@@ -226,10 +245,11 @@ Deno.serve(async (request: Request) => {
           }, 400);
         }
         const tokenHash = await hashToken(token);
-        const deleted = await rpc("delete_compatibility_report", {
+        const deleted = await rpc("delete_compatibility_report_v2", {
           p_port_id: portId,
           p_token_hash: tokenHash,
           p_device_id: deviceId || null,
+          p_user_id: userId,
         }) as { removed?: boolean; summary?: unknown } | null;
 
         return json({
@@ -269,7 +289,7 @@ Deno.serve(async (request: Request) => {
       const resolution = sanitizeResolution(body.resolution);
       const inputMethods = sanitizeInputMethods(body.input_methods);
       const tokenHash = await hashToken(token);
-      const saved = await rpc("upsert_compatibility_report", {
+      const saved = await rpc("upsert_compatibility_report_v2", {
         p_port_id: portId,
         p_token_hash: tokenHash,
         p_device_id: deviceId,
@@ -279,6 +299,7 @@ Deno.serve(async (request: Request) => {
         p_input_methods: inputMethods,
         p_ram: ram,
         p_resolution: resolution,
+        p_user_id: userId,
       }) as { report?: unknown; summary?: unknown } | null;
 
       return json({

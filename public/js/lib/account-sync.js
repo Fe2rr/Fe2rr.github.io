@@ -16,6 +16,8 @@ import {
     getAuthState,
     getStoredSessionUser,
     subscribeAuth,
+    hasPendingNewAccountCreation,
+    clearPendingNewAccountCreation,
 } from "./auth.js?v=4";
 import {
     getFavoriteSlugs,
@@ -34,11 +36,10 @@ import {
 import { getStoredUserDevice } from "./compatibility-api.js";
 import { getStoredRatingToken } from "./ratings.js";
 
-const LINKED_TOKEN_PREFIX = "napl_legacy_linked_v1:";
+const LINKED_TOKEN_PREFIX = "napl_legacy_linked_v2:";
 const ACCOUNT_SEEDED_PREFIX = "napl_account_seeded_v1:";
-const NEW_ACCOUNT_WINDOW_MS = 10 * 60_000;
 const PUSH_DEBOUNCE_MS = 250;
-const MIN_REFRESH_INTERVAL_MS = 10_000;
+const MIN_REFRESH_INTERVAL_MS = 5 * 60_000;
 
 let deviceProfiles = [];
 let syncing = false;
@@ -256,11 +257,11 @@ async function pushSyncState({ favorites, notifReadIds, keepalive = false } = {}
 
 async function linkLegacyTokenIfPresent(userId) {
     const token = getStoredRatingToken();
-    if (!token || !userId) return;
+    if (!token || !userId) return true;
 
     const markerKey = `${LINKED_TOKEN_PREFIX}${userId}:${token.slice(0, 12)}`;
     try {
-        if (window.localStorage?.getItem(markerKey) === "1") return;
+        if (window.localStorage?.getItem(markerKey) === "1") return true;
     } catch {
         // Proceed with best-effort link.
     }
@@ -276,13 +277,15 @@ async function linkLegacyTokenIfPresent(userId) {
             } catch {
                 // Ignore storage errors.
             }
+            return true;
         }
     } catch {
-        // Non-blocking; can retry next session.
+        // Non-blocking; retry while the creation marker remains pending.
     }
+    return false;
 }
 
-async function hydrateCloudAccount(user) {
+async function hydrateCloudAccount(user, { includeDevices = true } = {}) {
     const userId = String(user?.id || "");
     if (!userId) return;
     if (hydratePromise) return hydratePromise;
@@ -303,10 +306,12 @@ async function hydrateCloudAccount(user) {
         let isNewAccount = false;
 
         try {
-            const [syncResp, devicesResp] = await Promise.all([
-                authorizedFetch("/sync"),
-                authorizedFetch("/devices"),
-            ]);
+            const syncResp = await authorizedFetch("/sync");
+            // Device profiles rarely change; fetch them on sign-in, not on every
+            // focus/visibility refresh. This avoids an extra Edge Function call.
+            const devicesResp = includeDevices
+                ? await authorizedFetch("/devices")
+                : null;
 
             if (syncResp.ok) {
                 const syncData = await syncResp.json().catch(() => ({}));
@@ -316,19 +321,17 @@ async function hydrateCloudAccount(user) {
                 const remoteReadIds = normalizeOrderedIds(syncData?.notif_read_ids);
 
                 const hasCloudSyncRow = Boolean(syncData?.updated_at);
-                const createdAtMs = Date.parse(String(user?.created_at || ""));
-                const isRecentCreation =
-                    Number.isFinite(createdAtMs) &&
-                    Date.now() - createdAtMs <= NEW_ACCOUNT_WINDOW_MS;
-                isNewAccount =
-                    !hasCloudSyncRow &&
-                    isRecentCreation &&
-                    !hasAccountSeedMarker(userId);
+                const hasCreationSignal =
+                    hasPendingNewAccountCreation(userId);
+                isNewAccount = hasCreationSignal && !hasCloudSyncRow;
 
                 const didLocalChangeDuringFetch = localChangeSeq !== seqAtStart;
 
+                let creationSyncReady = false;
+
                 if (isNewAccount) {
-                    // One-time import from guest storage when a brand-new account is created.
+                    // One-time import from guest storage only in the OAuth flow
+                    // that actually created this account.
                     const guestFavs = normalizeOrderedSlugs(getGuestFavoriteSlugs());
                     const guestReadIds = normalizeOrderedIds(getGuestReadNotificationIds());
                     const seededFavs = mergeOrderedSlugs(guestFavs, remoteFavs);
@@ -362,6 +365,7 @@ async function hydrateCloudAccount(user) {
                             lastSyncedFavsSnapshot = seededFavs.join(",");
                             lastSyncedReadIdsSnapshot = seededReadIds.join(",");
                             markAccountSeeded(userId);
+                            creationSyncReady = true;
                         }
                     }
                 } else {
@@ -394,10 +398,18 @@ async function hydrateCloudAccount(user) {
                     ).join(",");
                     markAccountSeeded(userId);
                     lastSyncedAt = syncData?.updated_at || new Date().toISOString();
+                    creationSyncReady = hasCreationSignal;
+                }
+
+                // Link anonymous community activity only as part of account creation.
+                // Existing-account logins never claim this device's guest token.
+                if (hasCreationSignal && creationSyncReady) {
+                    const legacyLinked = await linkLegacyTokenIfPresent(userId);
+                    if (legacyLinked) clearPendingNewAccountCreation(userId);
                 }
             }
 
-            if (devicesResp.ok) {
+            if (devicesResp?.ok) {
                 const devicesData = await devicesResp.json().catch(() => ({}));
                 deviceProfiles = Array.isArray(devicesData?.devices)
                     ? devicesData.devices
@@ -425,9 +437,6 @@ async function hydrateCloudAccount(user) {
 
             hydratedForUserId = userId;
             lastHydratedAt = Date.now();
-            if (isNewAccount) {
-                linkLegacyTokenIfPresent(userId).catch(() => {});
-            }
         } catch (error) {
             lastError =
                 error instanceof Error ? error.message : "Could not load account data.";
@@ -446,7 +455,7 @@ export async function refreshAccountData({ force = false } = {}) {
     if (!auth.isAuthenticated || !auth.user?.id) return;
     if (!force && Date.now() - lastHydratedAt < MIN_REFRESH_INTERVAL_MS) return;
     if (syncPushTimer) return;
-    await hydrateCloudAccount(auth.user);
+    await hydrateCloudAccount(auth.user, { includeDevices: false });
 }
 
 export async function createDeviceProfile(payload) {

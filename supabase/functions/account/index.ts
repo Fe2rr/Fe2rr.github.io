@@ -203,6 +203,23 @@ async function hashLegacyToken(token: unknown): Promise<string> {
     .join("");
 }
 
+async function hashFullLegacyToken(token: unknown): Promise<string> {
+  if (typeof token !== "string" || token.length > 200) {
+    throw new Error("invalid_token");
+  }
+  const match = token.match(
+    /^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:\.([A-Za-z0-9_-]{40,50}))?$/i,
+  );
+  if (!match) throw new Error("invalid_token");
+  const digest = await crypto.subtle.digest(
+    "SHA-256",
+    new TextEncoder().encode(token),
+  );
+  return Array.from(new Uint8Array(digest))
+    .map((byte) => byte.toString(16).padStart(2, "0"))
+    .join("");
+}
+
 function sanitizeDeviceProfileInput(body: Record<string, unknown>) {
   const label = cleanText(body.label, 60);
   if (!label) return null;
@@ -523,9 +540,11 @@ Deno.serve(async (request: Request) => {
       const body = await readJsonBody(request, 2048);
       if (!body?.token) return json({ error: "missing_token" }, 400);
       const tokenHash = await hashLegacyToken(body.token);
-      const result = await rpc("napl_link_legacy_token", {
+      const compatibilityTokenHash = await hashFullLegacyToken(body.token);
+      const result = await rpc("napl_link_legacy_token_v2", {
         p_user_id: userId,
-        p_token_hash: tokenHash,
+        p_rating_token_hash: tokenHash,
+        p_compatibility_token_hash: compatibilityTokenHash,
       });
       return json(result || { ok: true, linked_votes: 0, linked_reports: 0 });
     }

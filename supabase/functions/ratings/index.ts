@@ -73,6 +73,24 @@ async function rpc(name: string, args: Record<string, unknown>) {
   return data;
 }
 
+async function getAuthenticatedUserId(request: Request): Promise<string | null> {
+  const match = (request.headers.get("Authorization") || "").match(/^Bearer\s+(.+)$/i);
+  const token = match?.[1]?.trim() || "";
+  if (!token || token.length > 4096) return null;
+  const baseUrl = Deno.env.get("SUPABASE_URL");
+  const apiKey = Deno.env.get("SUPABASE_ANON_KEY") || getBackendKey().key;
+  if (!baseUrl || !apiKey) return null;
+  try {
+    const response = await fetch(`${baseUrl.replace(/\/+$/, "")}/auth/v1/user`, {
+      headers: { apikey: apiKey, Authorization: `Bearer ${token}` },
+    });
+    if (!response.ok) return null;
+    const user = await response.json();
+    return typeof user?.id === "string" ? user.id : null;
+  } catch {
+    return null;
+  }
+}
 async function issueToken(request: Request): Promise<{ token: string }> {
   const forwarded = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim();
   const ip = request.headers.get("x-real-ip") || forwarded || "unknown";
@@ -163,6 +181,8 @@ Deno.serve(async (request: Request) => {
         return json({ votes: votes || {} }, 200, { "Cache-Control": "no-store" });
       }
 
+      const userId = await getAuthenticatedUserId(request);
+
       if (url.pathname.endsWith("/vote")) {
         const portId = typeof body.port_id === "string" ? body.port_id.trim() : "";
         const stars = body.stars;
@@ -172,10 +192,11 @@ Deno.serve(async (request: Request) => {
         if (!Number.isInteger(stars) || Number(stars) < 1 || Number(stars) > 5) {
           return json({ error: "invalid_stars" }, 400);
         }
-        const result = await rpc("napl_submit_vote", {
+        const result = await rpc("napl_submit_vote_v2", {
           p_port_id: portId,
           p_token_hash: tokenHash,
           p_stars: Number(stars),
+          p_user_id: userId,
         });
         return json(result || { ok: true, port_id: portId, stars }, 200, {
           "Cache-Control": "no-store",
@@ -187,9 +208,10 @@ Deno.serve(async (request: Request) => {
         if (!/^[a-z0-9][a-z0-9|._-]{0,119}$/i.test(portId)) {
           return json({ error: "invalid_port_id" }, 400);
         }
-        const result = await rpc("napl_remove_vote", {
+        const result = await rpc("napl_remove_vote_v2", {
           p_port_id: portId,
           p_token_hash: tokenHash,
+          p_user_id: userId,
         });
         return json(result || { ok: true, port_id: portId }, 200, {
           "Cache-Control": "no-store",

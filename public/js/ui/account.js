@@ -22,7 +22,7 @@ import {
     subscribeDeviceProfiles,
     subscribeSyncStatus,
     updateDeviceProfile,
-} from "../lib/account-sync.js?v=4";
+} from "../lib/account-sync.js?v=6";
 import { loadCatalog } from "../lib/data.js";
 import { getFavoriteCount } from "../lib/favorites.js?v=2";
 
@@ -202,7 +202,7 @@ export function initAccount() {
         modalFeedback = { message: "", type: "" };
         confirmDeleteOpen = false;
         if (getAuthState().isAuthenticated) {
-            refreshAccountData({ force: true }).catch(() => {});
+            refreshAccountData().catch(() => {});
             if (activeTab === "activity" && !activityLoading) {
                 ensureActivityLoaded();
             }
