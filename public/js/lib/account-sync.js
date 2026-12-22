@@ -38,7 +38,7 @@ const LINKED_TOKEN_PREFIX = "napl_legacy_linked_v1:";
 const ACCOUNT_SEEDED_PREFIX = "napl_account_seeded_v1:";
 const NEW_ACCOUNT_WINDOW_MS = 10 * 60_000;
 const PUSH_DEBOUNCE_MS = 250;
-const MIN_REFRESH_INTERVAL_MS = 10_000;
+const MIN_REFRESH_INTERVAL_MS = 5 * 60_000;
 
 let deviceProfiles = [];
 let syncing = false;
@@ -282,7 +282,7 @@ async function linkLegacyTokenIfPresent(userId) {
     }
 }
 
-async function hydrateCloudAccount(user) {
+async function hydrateCloudAccount(user, { includeDevices = true } = {}) {
     const userId = String(user?.id || "");
     if (!userId) return;
     if (hydratePromise) return hydratePromise;
@@ -303,10 +303,12 @@ async function hydrateCloudAccount(user) {
         let isNewAccount = false;
 
         try {
-            const [syncResp, devicesResp] = await Promise.all([
-                authorizedFetch("/sync"),
-                authorizedFetch("/devices"),
-            ]);
+            const syncResp = await authorizedFetch("/sync");
+            // Device profiles rarely change; fetch them on sign-in, not on every
+            // focus/visibility refresh. This avoids an extra Edge Function call.
+            const devicesResp = includeDevices
+                ? await authorizedFetch("/devices")
+                : null;
 
             if (syncResp.ok) {
                 const syncData = await syncResp.json().catch(() => ({}));
@@ -397,7 +399,7 @@ async function hydrateCloudAccount(user) {
                 }
             }
 
-            if (devicesResp.ok) {
+            if (devicesResp?.ok) {
                 const devicesData = await devicesResp.json().catch(() => ({}));
                 deviceProfiles = Array.isArray(devicesData?.devices)
                     ? devicesData.devices
@@ -446,7 +448,7 @@ export async function refreshAccountData({ force = false } = {}) {
     if (!auth.isAuthenticated || !auth.user?.id) return;
     if (!force && Date.now() - lastHydratedAt < MIN_REFRESH_INTERVAL_MS) return;
     if (syncPushTimer) return;
-    await hydrateCloudAccount(auth.user);
+    await hydrateCloudAccount(auth.user, { includeDevices: false });
 }
 
 export async function createDeviceProfile(payload) {
