@@ -22,7 +22,7 @@ import {
     subscribeDeviceProfiles,
     subscribeSyncStatus,
     updateDeviceProfile,
-} from "../lib/account-sync.js?v=6";
+} from "../lib/account-sync.js?v=7";
 import { loadCatalog } from "../lib/data.js";
 import { loadDevices, searchDevices } from "../lib/compatibility-api.js?v=5";
 import { getFavoriteCount } from "../lib/favorites.js?v=2";
