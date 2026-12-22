@@ -437,7 +437,7 @@ Deno.serve(async (request: Request) => {
         );
       }
 
-      const res = await restRequest("/rest/v1/user_device_profiles", {
+      const res = await restRequest("/rest/v1/user_device_profiles?select=id,label,device_id,device_name,model,soc,ram,is_default,created_at,updated_at", {
         method: "POST",
         headers: { Prefer: "return=representation" },
         body: JSON.stringify({
@@ -491,7 +491,7 @@ Deno.serve(async (request: Request) => {
       }
 
       const res = await restRequest(
-        `/rest/v1/user_device_profiles?id=eq.${encodeURIComponent(id)}&user_id=eq.${encodeURIComponent(userId)}`,
+        `/rest/v1/user_device_profiles?id=eq.${encodeURIComponent(id)}&user_id=eq.${encodeURIComponent(userId)}&select=id,label,device_id,device_name,model,soc,ram,is_default,created_at,updated_at`,
         {
           method: "PATCH",
           headers: { Prefer: "return=representation" },
