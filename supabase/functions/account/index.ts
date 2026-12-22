@@ -223,17 +223,13 @@ async function hashFullLegacyToken(token: unknown): Promise<string> {
 function sanitizeDeviceProfileInput(body: Record<string, unknown>) {
   const label = cleanText(body.label, 60);
   if (!label) return null;
-  const resolution = cleanText(body.resolution, 32).replace(/×/g, "x");
   return {
     label,
     device_id: cleanText(body.device_id, 200),
     device_name: cleanText(body.device_name, 160),
     model: cleanText(body.model, 120),
     soc: cleanText(body.soc, 120),
-    gpu: cleanText(body.gpu, 120),
     ram: cleanText(body.ram, 24),
-    resolution,
-    android_version: cleanText(body.android_version, 24),
     is_default: Boolean(body.is_default),
   };
 }
@@ -404,7 +400,7 @@ Deno.serve(async (request: Request) => {
 
     if (request.method === "GET" && path === "devices") {
       const res = await restRequest(
-        `/rest/v1/user_device_profiles?user_id=eq.${encodeURIComponent(userId)}&select=id,label,device_id,device_name,model,soc,gpu,ram,resolution,android_version,is_default,created_at,updated_at&order=is_default.desc,updated_at.desc`,
+        `/rest/v1/user_device_profiles?user_id=eq.${encodeURIComponent(userId)}&select=id,label,device_id,device_name,model,soc,ram,is_default,created_at,updated_at&order=is_default.desc,updated_at.desc`,
       );
       if (!res.ok) {
         console.error("Failed reading device profiles:", res.status, res.data);
@@ -479,14 +475,7 @@ Deno.serve(async (request: Request) => {
       if (body.device_name !== undefined) patchPayload.device_name = cleanText(body.device_name, 160);
       if (body.model !== undefined) patchPayload.model = cleanText(body.model, 120);
       if (body.soc !== undefined) patchPayload.soc = cleanText(body.soc, 120);
-      if (body.gpu !== undefined) patchPayload.gpu = cleanText(body.gpu, 120);
       if (body.ram !== undefined) patchPayload.ram = cleanText(body.ram, 24);
-      if (body.resolution !== undefined) {
-        patchPayload.resolution = cleanText(body.resolution, 32).replace(/×/g, "x");
-      }
-      if (body.android_version !== undefined) {
-        patchPayload.android_version = cleanText(body.android_version, 24);
-      }
 
       if (body.is_default === true) {
         await restRequest(
