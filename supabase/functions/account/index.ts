@@ -208,7 +208,7 @@ async function hashFullLegacyToken(token: unknown): Promise<string> {
     throw new Error("invalid_token");
   }
   const match = token.match(
-    /^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:\\.([A-Za-z0-9_-]{40,50}))?$/i,
+    /^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:\.([A-Za-z0-9_-]{40,50}))?$/i,
   );
   if (!match) throw new Error("invalid_token");
   const digest = await crypto.subtle.digest(
