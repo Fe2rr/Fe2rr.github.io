@@ -8,17 +8,17 @@ import {
     markGameNotificationsRead,
     syncFavoriteNotificationsFromStorage,
     syncFavoriteNotificationsWithCatalog,
-} from "./lib/favorite-notifications.js";
-import { syncFavoritesFromStorage } from "./lib/favorites.js";
+} from "./lib/favorite-notifications.js?v=2";
+import { syncFavoritesFromStorage } from "./lib/favorites.js?v=2";
 import { clearHeroViewTransitions } from "./lib/helpers.js";
-import { initNavigation } from "./ui/navigation.js?v=8";
-import { initNotifications, syncGameCardUpdateBadges } from "./ui/notifications.js";
+import { initNavigation } from "./ui/navigation.js?v=9";
+import { initNotifications, syncGameCardUpdateBadges } from "./ui/notifications.js?v=2";
 import { initSearch } from "./ui/search.js?v=5";
 import { initThemeToggle, syncThemeFromStorage } from "./ui/theme.js?v=6";
 import { renderErrorBox, renderListSkeletons } from "./ui/loading.js";
-import { createCategoryController } from "./ui/categories.js?v=31";
-import { createSpotlightController } from "./ui/spotlight.js?v=12";
-import { initAccount } from "./ui/account.js?v=2";
+import { createCategoryController } from "./ui/categories.js?v=32";
+import { createSpotlightController } from "./ui/spotlight.js?v=13";
+import { initAccount } from "./ui/account.js?v=4";
 
 initThemeToggle();
 initAccount();
@@ -479,7 +479,7 @@ let gameViewControllerPromise = null;
 function getGameViewController() {
     if (gameViewController) return Promise.resolve(gameViewController);
     if (!gameViewControllerPromise) {
-        gameViewControllerPromise = import("./ui/game-view.js?v=29")
+        gameViewControllerPromise = import("./ui/game-view.js?v=31")
             .then(({ createGameViewController }) => {
                 gameViewController = createGameViewController();
                 return gameViewController;

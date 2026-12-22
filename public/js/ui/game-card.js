@@ -12,9 +12,9 @@ import {
     parseDateAdded,
     parseLastUpdate,
 } from "../lib/helpers.js";
-import { createFavoriteButton } from "../lib/favorites.js";
-import { getUnreadNotificationForGame } from "../lib/favorite-notifications.js";
-import { createCardUpdateBadge } from "./notifications.js";
+import { createFavoriteButton } from "../lib/favorites.js?v=2";
+import { getUnreadNotificationForGame } from "../lib/favorite-notifications.js?v=2";
+import { createCardUpdateBadge } from "./notifications.js?v=2";
 import { createPlatformIcon } from "./platform-icons.js";
 import {
     collectGamePortSources,

@@ -3,7 +3,7 @@
  */
 
 import { loadOptimizedCoverImage } from "../lib/cover-fallback.js";
-import { getFavoriteCount, subscribeFavorites } from "../lib/favorites.js";
+import { getFavoriteCount, subscribeFavorites } from "../lib/favorites.js?v=2";
 import {
     clearAllNotifications,
     dismissNotification,
@@ -17,7 +17,7 @@ import {
     markNotificationRead,
     subscribeFavoriteNotifications,
     toggleBrowserAlerts,
-} from "../lib/favorite-notifications.js";
+} from "../lib/favorite-notifications.js?v=2";
 import { isRenderableCoverUrl, normalizeText } from "../lib/helpers.js";
 
 const UNKNOWN_DETAIL_VALUES = new Set([

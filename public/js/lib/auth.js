@@ -61,10 +61,9 @@ function getCallbackUrl() {
     return new URL("./auth-callback.html", window.location.href).href;
 }
 
-function readStoredSession() {
+function parseSessionString(raw) {
+    if (!raw) return null;
     try {
-        const raw = window.sessionStorage?.getItem(SESSION_STORAGE_KEY);
-        if (!raw) return null;
         const parsed = JSON.parse(raw);
         if (
             !parsed ||
@@ -79,25 +78,60 @@ function readStoredSession() {
     }
 }
 
+function serializeSession(session) {
+    return JSON.stringify({
+        access_token: session.access_token,
+        refresh_token: session.refresh_token || "",
+        expires_at: Number(session.expires_at || 0),
+        user: {
+            id: String(session.user?.id || ""),
+            provider: String(session.user?.provider || "oauth"),
+            created_at: String(session.user?.created_at || ""),
+        },
+    });
+}
+
+function readStoredSession() {
+    try {
+        const fromLocal = parseSessionString(
+            window.localStorage?.getItem(SESSION_STORAGE_KEY)
+        );
+        if (fromLocal) return fromLocal;
+
+        // One-time migration for sessions created when sessionStorage was used.
+        const fromSession = parseSessionString(
+            window.sessionStorage?.getItem(SESSION_STORAGE_KEY)
+        );
+        if (fromSession) {
+            try {
+                window.localStorage?.setItem(
+                    SESSION_STORAGE_KEY,
+                    serializeSession(fromSession)
+                );
+                window.sessionStorage?.removeItem(SESSION_STORAGE_KEY);
+            } catch {
+                // Keep migrated session in memory if localStorage is blocked.
+            }
+            return fromSession;
+        }
+        return null;
+    } catch {
+        return null;
+    }
+}
+
 function saveStoredSession(session) {
     activeSession = session || null;
     try {
         if (!session) {
+            window.localStorage?.removeItem(SESSION_STORAGE_KEY);
             window.sessionStorage?.removeItem(SESSION_STORAGE_KEY);
         } else {
-            window.sessionStorage?.setItem(
+            window.localStorage?.setItem(
                 SESSION_STORAGE_KEY,
-                JSON.stringify({
-                    access_token: session.access_token,
-                    refresh_token: session.refresh_token || "",
-                    expires_at: Number(session.expires_at || 0),
-                    user: {
-                        id: String(session.user?.id || ""),
-                        provider: String(session.user?.provider || "oauth"),
-                        created_at: String(session.user?.created_at || ""),
-                    },
-                })
+                serializeSession(session)
             );
+            window.sessionStorage?.removeItem(SESSION_STORAGE_KEY);
         }
     } catch {
         // Keep session active in memory if storage is unavailable.
@@ -113,6 +147,16 @@ function notifyAuthListeners() {
             console.error("NAPL: auth listener error.", error);
         }
     }
+}
+
+export function getStoredSessionUser() {
+    const stored = activeSession || readStoredSession();
+    if (!stored?.access_token || !stored?.user?.id) return null;
+    return {
+        id: String(stored.user.id),
+        provider: String(stored.user.provider || "oauth"),
+        created_at: String(stored.user.created_at || ""),
+    };
 }
 
 export function getAuthState() {
@@ -439,6 +483,21 @@ async function consumePendingRedirectCallback() {
         console.warn("NAPL: could not finish OAuth sign-in.", error);
         return null;
     }
+}
+
+if (typeof window !== "undefined") {
+    window.addEventListener("storage", (event) => {
+        if (event.key !== SESSION_STORAGE_KEY) return;
+        const prevUserId = activeSession?.user?.id || "";
+        const prevAuthed = Boolean(activeSession?.access_token && prevUserId);
+        const nextSession = parseSessionString(event.newValue);
+        activeSession = nextSession;
+        const nextUserId = nextSession?.user?.id || "";
+        const nextAuthed = Boolean(nextSession?.access_token && nextUserId);
+        if (prevAuthed !== nextAuthed || prevUserId !== nextUserId) {
+            notifyAuthListeners();
+        }
+    });
 }
 
 export async function initAuth() {

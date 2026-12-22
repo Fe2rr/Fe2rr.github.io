@@ -9,19 +9,22 @@ import {
     signInWithProvider,
     signOut,
     subscribeAuth,
-} from "../lib/auth.js?v=2";
+} from "../lib/auth.js?v=4";
 import {
     createDeviceProfile,
     deleteDeviceProfile,
+    flushAccountSync,
     getSavedDeviceProfiles,
     getSyncStatus,
     initAccountSync,
     loadMyActivity,
+    refreshAccountData,
     subscribeDeviceProfiles,
     subscribeSyncStatus,
     updateDeviceProfile,
-} from "../lib/account-sync.js?v=2";
-import { getFavoriteCount } from "../lib/favorites.js";
+} from "../lib/account-sync.js?v=4";
+import { loadCatalog } from "../lib/data.js";
+import { getFavoriteCount } from "../lib/favorites.js?v=2";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 
@@ -32,9 +35,68 @@ let confirmDeleteOpen = false;
 let activityCache = null;
 let activityLoading = false;
 let activityError = "";
+let portInfoMapPromise = null;
+let portInfoMap = null;
 let authBusy = false;
 let modalFeedback = { message: "", type: "" };
 let lastFocusEl = null;
+
+function formatActivityPortLabel(port) {
+    const project = String(port?.project || "").trim();
+    if (project) return project;
+    const developer = String(port?.developer || "").trim();
+    if (developer) return developer;
+    const platform = String(port?.platform || "").trim();
+    if (platform) return `${platform} port`;
+    return "";
+}
+
+async function ensurePortInfoMap() {
+    if (portInfoMap) return portInfoMap;
+    if (!portInfoMapPromise) {
+        portInfoMapPromise = loadCatalog()
+            .then((catalog) => {
+                const map = new Map();
+                const games = Array.isArray(catalog?.games) ? catalog.games : [];
+                for (const game of games) {
+                    const gameName = String(game?.name || "").trim();
+                    if (!gameName) continue;
+                    const gameSlug = String(game?.slug || "").trim();
+                    const slugEntry = { gameName, gameSlug, portName: "" };
+                    if (gameSlug) {
+                        map.set(gameSlug, slugEntry);
+                        map.set(gameSlug.toLowerCase(), slugEntry);
+                    }
+                    const ports = Array.isArray(game?.ports) ? game.ports : [];
+                    for (const port of ports) {
+                        const portId = String(port?.portId || "").trim();
+                        if (!portId) continue;
+                        const entry = {
+                            gameName,
+                            gameSlug,
+                            portName: formatActivityPortLabel(port),
+                        };
+                        map.set(portId, entry);
+                        map.set(portId.toLowerCase(), entry);
+                    }
+                }
+                portInfoMap = map;
+                return map;
+            })
+            .catch(() => {
+                portInfoMapPromise = null;
+                return new Map();
+            });
+    }
+    return portInfoMapPromise;
+}
+
+function resolvePortInfo(portId) {
+    if (!portInfoMap || !portId) return null;
+    const raw = String(portId).trim();
+    if (!raw) return null;
+    return portInfoMap.get(raw) || portInfoMap.get(raw.toLowerCase()) || null;
+}
 
 function createGoogleIcon() {
     const svg = document.createElementNS(SVG_NS, "svg");
@@ -139,6 +201,12 @@ export function initAccount() {
         headerBtn?.setAttribute("aria-expanded", "true");
         modalFeedback = { message: "", type: "" };
         confirmDeleteOpen = false;
+        if (getAuthState().isAuthenticated) {
+            refreshAccountData({ force: true }).catch(() => {});
+            if (activeTab === "activity" && !activityLoading) {
+                ensureActivityLoaded();
+            }
+        }
         renderModal();
         closeBtn?.focus();
     }
@@ -539,7 +607,11 @@ export function initAccount() {
         activityError = "";
         renderModal();
         try {
-            activityCache = await loadMyActivity();
+            const [activity] = await Promise.all([
+                loadMyActivity(),
+                ensurePortInfoMap(),
+            ]);
+            activityCache = activity;
         } catch (error) {
             activityError = error?.message || "Could not load your activity.";
         } finally {
@@ -607,16 +679,22 @@ export function initAccount() {
         list.className = "account-activity-list";
 
         for (const rep of reports.slice(0, 12)) {
+            const portInfo = resolvePortInfo(rep.port_id);
             const item = document.createElement("div");
             item.className = "account-activity-item";
             const main = document.createElement("div");
             main.className = "account-activity-main";
             const title = document.createElement("span");
             title.className = "account-activity-port";
-            title.textContent = rep.port_id || "Port report";
+            title.textContent = portInfo?.gameName || rep.port_id || "Port report";
             const meta = document.createElement("span");
             meta.className = "account-activity-meta";
-            meta.textContent = [rep.ram, rep.resolution, formatRelativeTime(rep.updated_at || rep.created_at)]
+            meta.textContent = [
+                portInfo?.portName,
+                rep.ram,
+                rep.resolution,
+                formatRelativeTime(rep.updated_at || rep.created_at),
+            ]
                 .filter(Boolean)
                 .join(" · ");
             main.append(title, meta);
@@ -629,16 +707,22 @@ export function initAccount() {
         }
 
         for (const rat of ratings.slice(0, 12)) {
+            const portInfo = resolvePortInfo(rat.port_id);
             const item = document.createElement("div");
             item.className = "account-activity-item";
             const main = document.createElement("div");
             main.className = "account-activity-main";
             const title = document.createElement("span");
             title.className = "account-activity-port";
-            title.textContent = rat.port_id || "Port rating";
+            title.textContent = portInfo?.gameName || rat.port_id || "Port rating";
             const meta = document.createElement("span");
             meta.className = "account-activity-meta";
-            meta.textContent = formatRelativeTime(rat.updated_at);
+            meta.textContent = [
+                portInfo?.portName,
+                formatRelativeTime(rat.updated_at),
+            ]
+                .filter(Boolean)
+                .join(" · ");
             main.append(title, meta);
             const val = document.createElement("span");
             val.className = "account-activity-value";
@@ -763,6 +847,7 @@ export function initAccount() {
         signOutBtn.className = "account-signout-btn";
         signOutBtn.textContent = "Sign out";
         signOutBtn.addEventListener("click", async () => {
+            await flushAccountSync();
             await signOut();
             activityCache = null;
             formOpen = false;

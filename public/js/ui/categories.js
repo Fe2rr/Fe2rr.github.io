@@ -35,7 +35,7 @@ import {
     getGameCompatibilityAggregate,
     updateHomeCardRating,
     updateHomeCardCompat,
-} from "./game-card.js?v=19";
+} from "./game-card.js?v=20";
 import { createPlatformIcon } from "./platform-icons.js";
 import {
     isDualScreen,
@@ -46,7 +46,7 @@ import {
 import {
     isFavoriteGame,
     subscribeFavorites,
-} from "../lib/favorites.js";
+} from "../lib/favorites.js?v=2";
 
 const HOME_LAYOUT_STORAGE_KEY = "napl_home_layout_v1";
 

@@ -4,6 +4,17 @@
 
 const FAVORITES_STORAGE_KEY = "napl_favorites_v1";
 
+let activeScope = ""; // "" for guest, "user:<id>" for signed-in account
+
+function normalizeScope(userId) {
+    const clean = String(userId || "").trim();
+    return clean ? `user:${clean}` : "";
+}
+
+function getFavoritesStorageKey(scope = activeScope) {
+    return scope ? `${FAVORITES_STORAGE_KEY}:${scope}` : FAVORITES_STORAGE_KEY;
+}
+
 function normalizeSlug(gameOrSlug) {
     if (!gameOrSlug) return "";
     const raw =
@@ -13,9 +24,9 @@ function normalizeSlug(gameOrSlug) {
     return String(raw).trim().toLowerCase();
 }
 
-function readStoredFavorites() {
+function readStoredFavorites(storageKey = getFavoritesStorageKey()) {
     try {
-        const raw = localStorage.getItem(FAVORITES_STORAGE_KEY);
+        const raw = localStorage.getItem(storageKey);
         if (!raw) return [];
         const parsed = JSON.parse(raw);
         if (!Array.isArray(parsed)) return [];
@@ -33,9 +44,9 @@ function readStoredFavorites() {
     }
 }
 
-function writeStoredFavorites(slugs) {
+function writeStoredFavorites(slugs, storageKey = getFavoritesStorageKey()) {
     try {
-        localStorage.setItem(FAVORITES_STORAGE_KEY, JSON.stringify(slugs));
+        localStorage.setItem(storageKey, JSON.stringify(slugs));
     } catch {
         // Ignore storage write errors (private mode / quota)
     }
@@ -72,11 +83,29 @@ function notifyListeners(changedSlug = "") {
 
 if (typeof window !== "undefined") {
     window.addEventListener("storage", (event) => {
-        if (event.key !== FAVORITES_STORAGE_KEY) return;
+        if (event.key !== getFavoritesStorageKey()) return;
         favoriteOrder = readStoredFavorites();
         favoriteSet = new Set(favoriteOrder);
         notifyListeners("");
     });
+}
+
+export function setFavoritesScope(userId = "") {
+    const nextScope = normalizeScope(userId);
+    if (nextScope === activeScope) return false;
+    activeScope = nextScope;
+    favoriteOrder = readStoredFavorites();
+    favoriteSet = new Set(favoriteOrder);
+    notifyListeners("");
+    return true;
+}
+
+export function getFavoritesScope() {
+    return activeScope;
+}
+
+export function getGuestFavoriteSlugs() {
+    return readStoredFavorites(FAVORITES_STORAGE_KEY);
 }
 
 export function syncFavoritesFromStorage() {

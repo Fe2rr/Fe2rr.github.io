@@ -9,13 +9,28 @@ import {
     getFavoriteSlugs,
     isFavoriteGame,
     subscribeFavorites,
-} from "./favorites.js";
+} from "./favorites.js?v=2";
 import { normalizeText, parseLastUpdate } from "./helpers.js";
 
 const SNAPSHOTS_STORAGE_KEY = "napl_favorite_snapshots_v1";
 const NOTIFICATIONS_STORAGE_KEY = "napl_favorite_notifications_v1";
 const BROWSER_ALERTS_STORAGE_KEY = "napl_favorite_browser_alerts_v1";
 const MAX_NOTIFICATIONS = 50;
+
+let activeScope = ""; // "" for guest, "user:<id>" for signed-in account
+
+function normalizeScope(userId) {
+    const clean = String(userId || "").trim();
+    return clean ? `user:${clean}` : "";
+}
+
+function getSnapshotsStorageKey(scope = activeScope) {
+    return scope ? `${SNAPSHOTS_STORAGE_KEY}:${scope}` : SNAPSHOTS_STORAGE_KEY;
+}
+
+function getNotificationsStorageKey(scope = activeScope) {
+    return scope ? `${NOTIFICATIONS_STORAGE_KEY}:${scope}` : NOTIFICATIONS_STORAGE_KEY;
+}
 
 const UNKNOWN_VALUES = new Set([
     "",
@@ -110,9 +125,9 @@ function buildGameSnapshot(game) {
     };
 }
 
-function readStoredSnapshots() {
+function readStoredSnapshots(storageKey = getSnapshotsStorageKey()) {
     try {
-        const raw = localStorage.getItem(SNAPSHOTS_STORAGE_KEY);
+        const raw = localStorage.getItem(storageKey);
         if (!raw) return {};
         const parsed = JSON.parse(raw);
         if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
@@ -124,17 +139,17 @@ function readStoredSnapshots() {
     }
 }
 
-function writeStoredSnapshots(snapshots) {
+function writeStoredSnapshots(snapshots, storageKey = getSnapshotsStorageKey()) {
     try {
-        localStorage.setItem(SNAPSHOTS_STORAGE_KEY, JSON.stringify(snapshots));
+        localStorage.setItem(storageKey, JSON.stringify(snapshots));
     } catch {
         // Ignore storage write errors (private mode / quota)
     }
 }
 
-function readStoredNotifications() {
+function readStoredNotifications(storageKey = getNotificationsStorageKey()) {
     try {
-        const raw = localStorage.getItem(NOTIFICATIONS_STORAGE_KEY);
+        const raw = localStorage.getItem(storageKey);
         if (!raw) return [];
         const parsed = JSON.parse(raw);
         if (!Array.isArray(parsed)) return [];
@@ -152,10 +167,10 @@ function readStoredNotifications() {
     }
 }
 
-function writeStoredNotifications(items) {
+function writeStoredNotifications(items, storageKey = getNotificationsStorageKey()) {
     try {
         localStorage.setItem(
-            NOTIFICATIONS_STORAGE_KEY,
+            storageKey,
             JSON.stringify(items.slice(0, MAX_NOTIFICATIONS))
         );
     } catch {
@@ -354,10 +369,10 @@ subscribeFavorites((_, changedSlug) => {
 
 if (typeof window !== "undefined") {
     window.addEventListener("storage", (event) => {
-        if (event.key === NOTIFICATIONS_STORAGE_KEY) {
+        if (event.key === getNotificationsStorageKey()) {
             notifications = readStoredNotifications();
             notifyListeners();
-        } else if (event.key === SNAPSHOTS_STORAGE_KEY) {
+        } else if (event.key === getSnapshotsStorageKey()) {
             snapshots = readStoredSnapshots();
         } else if (event.key === BROWSER_ALERTS_STORAGE_KEY) {
             browserAlertsPref = readBrowserAlertsPreference();
@@ -690,6 +705,25 @@ export function applyReadNotificationIds(ids = []) {
         writeStoredNotifications(notifications);
         notifyListeners();
     }
+}
+
+export function getGuestReadNotificationIds() {
+    return readStoredNotifications(NOTIFICATIONS_STORAGE_KEY)
+        .filter((item) => item && item.read && item.id)
+        .map((item) => String(item.id));
+}
+
+export function setFavoriteNotificationsScope(userId = "") {
+    const nextScope = normalizeScope(userId);
+    if (nextScope === activeScope) return false;
+    activeScope = nextScope;
+    snapshots = readStoredSnapshots();
+    notifications = readStoredNotifications();
+    if (catalogBySlug.size > 0) {
+        reconcileWithFavorites("");
+    }
+    notifyListeners();
+    return true;
 }
 
 export function syncFavoriteNotificationsFromStorage() {

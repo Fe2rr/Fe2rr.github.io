@@ -18,7 +18,7 @@ import {
     parseLastUpdate as parseCatalogLastUpdate,
 } from "../lib/helpers.js";
 import { loadOptimizedCoverImage } from "../lib/cover-fallback.js";
-import { createFavoriteButton } from "../lib/favorites.js";
+import { createFavoriteButton } from "../lib/favorites.js?v=2";
 import { createPlatformIcon } from "./platform-icons.js";
 import {
     createSourceIcon,
@@ -51,7 +51,7 @@ import {
 import {
     getSavedDeviceProfiles,
     subscribeDeviceProfiles,
-} from "../lib/account-sync.js?v=2";
+} from "../lib/account-sync.js?v=4";
 
 
 let ratingPopoverEventsInitialized = false;

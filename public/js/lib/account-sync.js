@@ -11,31 +11,51 @@
  * - One-time legacy rating token linking (so past ratings & reports carry over)
  */
 
-import { authorizedFetch, getAuthState, subscribeAuth } from "./auth.js?v=2";
+import {
+    authorizedFetch,
+    getAuthState,
+    getStoredSessionUser,
+    subscribeAuth,
+} from "./auth.js?v=4";
 import {
     getFavoriteSlugs,
+    getGuestFavoriteSlugs,
     replaceFavoriteSlugs,
+    setFavoritesScope,
     subscribeFavorites,
-} from "./favorites.js";
+} from "./favorites.js?v=2";
 import {
     applyReadNotificationIds,
+    getGuestReadNotificationIds,
     getReadNotificationIds,
+    setFavoriteNotificationsScope,
     subscribeFavoriteNotifications,
-} from "./favorite-notifications.js";
+} from "./favorite-notifications.js?v=2";
 import { getStoredUserDevice } from "./compatibility-api.js";
 import { getStoredRatingToken } from "./ratings.js";
 
 const LINKED_TOKEN_PREFIX = "napl_legacy_linked_v1:";
+const ACCOUNT_SEEDED_PREFIX = "napl_account_seeded_v1:";
+const NEW_ACCOUNT_WINDOW_MS = 10 * 60_000;
+const PUSH_DEBOUNCE_MS = 250;
+const MIN_REFRESH_INTERVAL_MS = 10_000;
 
 let deviceProfiles = [];
 let syncing = false;
 let lastSyncedAt = null;
+let lastHydratedAt = 0;
 let lastError = "";
 let syncPushTimer = 0;
 let suppressLocalPush = false;
 let initialized = false;
 let activeUserId = "";
+let hydratedForUserId = "";
+let hasSyncedState = false;
 let lastReadIdsSnapshot = "";
+let lastSyncedFavsSnapshot = "";
+let lastSyncedReadIdsSnapshot = "";
+let localChangeSeq = 0;
+let hydratePromise = null;
 
 const profileListeners = new Set();
 const syncStatusListeners = new Set();
@@ -94,33 +114,114 @@ export function subscribeDeviceProfiles(listener) {
     return () => profileListeners.delete(listener);
 }
 
-function mergeOrderedSlugs(localSlugs, remoteSlugs) {
+function normalizeOrderedSlugs(slugs) {
     const seen = new Set();
-    const merged = [];
-    for (const raw of [...(localSlugs || []), ...(remoteSlugs || [])]) {
+    const result = [];
+    for (const raw of Array.isArray(slugs) ? slugs : []) {
         const clean = String(raw || "").trim().toLowerCase();
         if (!clean || seen.has(clean)) continue;
         seen.add(clean);
-        merged.push(clean);
+        result.push(clean);
     }
-    return merged;
+    return result;
+}
+
+function mergeOrderedSlugs(localSlugs, remoteSlugs) {
+    return normalizeOrderedSlugs([...(localSlugs || []), ...(remoteSlugs || [])]);
+}
+
+function normalizeOrderedIds(ids) {
+    const seen = new Set();
+    const result = [];
+    for (const raw of Array.isArray(ids) ? ids : []) {
+        const clean = String(raw || "").trim();
+        if (!clean || seen.has(clean)) continue;
+        seen.add(clean);
+        result.push(clean);
+    }
+    return result;
+}
+
+function mergeOrderedIds(localIds, remoteIds) {
+    return normalizeOrderedIds([...(localIds || []), ...(remoteIds || [])]);
+}
+
+function hasAccountSeedMarker(userId) {
+    if (!userId) return false;
+    try {
+        return window.localStorage?.getItem(`${ACCOUNT_SEEDED_PREFIX}${userId}`) === "1";
+    } catch {
+        return false;
+    }
+}
+
+function markAccountSeeded(userId) {
+    if (!userId) return;
+    try {
+        window.localStorage?.setItem(`${ACCOUNT_SEEDED_PREFIX}${userId}`, "1");
+    } catch {
+        // Ignore storage write errors.
+    }
+}
+
+function applyStorageScope(userId = "") {
+    suppressLocalPush = true;
+    try {
+        setFavoritesScope(userId);
+        setFavoriteNotificationsScope(userId);
+        lastReadIdsSnapshot = getReadNotificationIds().join(",");
+    } finally {
+        suppressLocalPush = false;
+    }
 }
 
 function schedulePushSyncState() {
     if (suppressLocalPush || !getAuthState().isAuthenticated) return;
+    const currentFavs = normalizeOrderedSlugs(getFavoriteSlugs()).join(",");
+    const currentReadIds = normalizeOrderedIds(getReadNotificationIds()).join(",");
+    if (
+        hasSyncedState &&
+        currentFavs === lastSyncedFavsSnapshot &&
+        currentReadIds === lastSyncedReadIdsSnapshot
+    ) {
+        return;
+    }
+
+    localChangeSeq += 1;
     if (syncPushTimer) window.clearTimeout(syncPushTimer);
     syncPushTimer = window.setTimeout(() => {
         syncPushTimer = 0;
         pushSyncState().catch(() => {});
-    }, 800);
+    }, PUSH_DEBOUNCE_MS);
 }
 
-async function pushSyncState({ favorites, notifReadIds } = {}) {
+function flushPendingPush({ keepalive = false } = {}) {
+    if (!syncPushTimer) return;
+    window.clearTimeout(syncPushTimer);
+    syncPushTimer = 0;
     if (!getAuthState().isAuthenticated) return;
-    const favPayload = Array.isArray(favorites) ? favorites : getFavoriteSlugs();
-    const readPayload = Array.isArray(notifReadIds)
-        ? notifReadIds
-        : getReadNotificationIds();
+    pushSyncState({ keepalive }).catch(() => {});
+}
+
+export async function flushAccountSync() {
+    if (!syncPushTimer) return;
+    window.clearTimeout(syncPushTimer);
+    syncPushTimer = 0;
+    if (!getAuthState().isAuthenticated) return;
+    await pushSyncState().catch(() => {});
+}
+
+async function pushSyncState({ favorites, notifReadIds, keepalive = false } = {}) {
+    if (!getAuthState().isAuthenticated) return;
+    const favPayload = normalizeOrderedSlugs(
+        Array.isArray(favorites) ? favorites : getFavoriteSlugs()
+    );
+    const readPayload = normalizeOrderedIds(
+        Array.isArray(notifReadIds) ? notifReadIds : getReadNotificationIds()
+    );
+    const pushedSeq = localChangeSeq;
+    const favSnapshot = favPayload.join(",");
+    const readSnapshot = readPayload.join(",");
 
     syncing = true;
     lastError = "";
@@ -128,6 +229,7 @@ async function pushSyncState({ favorites, notifReadIds } = {}) {
     try {
         const response = await authorizedFetch("/sync", {
             method: "PUT",
+            keepalive: Boolean(keepalive),
             body: JSON.stringify({
                 favorites: favPayload,
                 notif_read_ids: readPayload,
@@ -137,12 +239,18 @@ async function pushSyncState({ favorites, notifReadIds } = {}) {
             throw new Error("Could not sync account preferences.");
         }
         const data = await response.json().catch(() => ({}));
+        hasSyncedState = true;
+        lastSyncedFavsSnapshot = favSnapshot;
+        lastSyncedReadIdsSnapshot = readSnapshot;
         lastSyncedAt = data?.updated_at || new Date().toISOString();
     } catch (error) {
         lastError = error instanceof Error ? error.message : "Sync failed.";
     } finally {
         syncing = false;
         notifySyncStatus();
+        if (localChangeSeq !== pushedSeq && getAuthState().isAuthenticated && !syncPushTimer) {
+            schedulePushSyncState();
+        }
     }
 }
 
@@ -174,100 +282,171 @@ async function linkLegacyTokenIfPresent(userId) {
     }
 }
 
-async function hydrateCloudAccount(userId) {
-    syncing = true;
-    lastError = "";
-    notifySyncStatus();
+async function hydrateCloudAccount(user) {
+    const userId = String(user?.id || "");
+    if (!userId) return;
+    if (hydratePromise) return hydratePromise;
 
-    try {
-        const [syncResp, devicesResp] = await Promise.all([
-            authorizedFetch("/sync"),
-            authorizedFetch("/devices"),
-        ]);
-
-        if (syncResp.ok) {
-            const syncData = await syncResp.json().catch(() => ({}));
-            const localFavs = getFavoriteSlugs();
-            const remoteFavs = Array.isArray(syncData?.favorites)
-                ? syncData.favorites
-                : [];
-            const mergedFavs = mergeOrderedSlugs(localFavs, remoteFavs);
-
-            const localReadIds = getReadNotificationIds();
-            const remoteReadIds = Array.isArray(syncData?.notif_read_ids)
-                ? syncData.notif_read_ids
-                : [];
-            const mergedReadIds = mergeOrderedSlugs(localReadIds, remoteReadIds);
-
-            suppressLocalPush = true;
-            try {
-                if (mergedFavs.join(",") !== localFavs.join(",")) {
-                    replaceFavoriteSlugs(mergedFavs);
-                }
-                if (mergedReadIds.length > localReadIds.length) {
-                    applyReadNotificationIds(mergedReadIds);
-                }
-                lastReadIdsSnapshot = getReadNotificationIds().join(",");
-            } finally {
-                suppressLocalPush = false;
-            }
-
-            const remoteNeedsUpdate =
-                mergedFavs.join(",") !== remoteFavs.join(",") ||
-                mergedReadIds.join(",") !== remoteReadIds.join(",");
-
-            if (remoteNeedsUpdate) {
-                await authorizedFetch("/sync", {
-                    method: "PUT",
-                    body: JSON.stringify({
-                        favorites: mergedFavs,
-                        notif_read_ids: mergedReadIds,
-                    }),
-                });
-            }
-            lastSyncedAt = syncData?.updated_at || new Date().toISOString();
+    hydratePromise = (async () => {
+        // Flush any queued local changes for this account before pulling.
+        if (syncPushTimer) {
+            window.clearTimeout(syncPushTimer);
+            syncPushTimer = 0;
+            await pushSyncState();
         }
 
-        if (devicesResp.ok) {
-            const devicesData = await devicesResp.json().catch(() => ({}));
-            deviceProfiles = Array.isArray(devicesData?.devices)
-                ? devicesData.devices
-                : [];
+        const seqAtStart = localChangeSeq;
+        syncing = true;
+        lastError = "";
+        notifySyncStatus();
 
-            // Promote the visitor's existing local device selection on first login
-            if (deviceProfiles.length === 0) {
-                const legacyDevice = getStoredUserDevice();
-                if (legacyDevice?.id && legacyDevice?.name) {
-                    const created = await createDeviceProfile({
-                        label: legacyDevice.model || legacyDevice.name.slice(0, 48),
-                        device_id: legacyDevice.id,
-                        device_name: legacyDevice.name,
-                        model: legacyDevice.model || "",
-                        soc: legacyDevice.soc || "",
-                        is_default: true,
-                    }).catch(() => null);
-                    if (created) {
-                        deviceProfiles = [created];
+        let isNewAccount = false;
+
+        try {
+            const [syncResp, devicesResp] = await Promise.all([
+                authorizedFetch("/sync"),
+                authorizedFetch("/devices"),
+            ]);
+
+            if (syncResp.ok) {
+                const syncData = await syncResp.json().catch(() => ({}));
+                const localFavs = normalizeOrderedSlugs(getFavoriteSlugs());
+                const remoteFavs = normalizeOrderedSlugs(syncData?.favorites);
+                const localReadIds = normalizeOrderedIds(getReadNotificationIds());
+                const remoteReadIds = normalizeOrderedIds(syncData?.notif_read_ids);
+
+                const hasCloudSyncRow = Boolean(syncData?.updated_at);
+                const createdAtMs = Date.parse(String(user?.created_at || ""));
+                const isRecentCreation =
+                    Number.isFinite(createdAtMs) &&
+                    Date.now() - createdAtMs <= NEW_ACCOUNT_WINDOW_MS;
+                isNewAccount =
+                    !hasCloudSyncRow &&
+                    isRecentCreation &&
+                    !hasAccountSeedMarker(userId);
+
+                const didLocalChangeDuringFetch = localChangeSeq !== seqAtStart;
+
+                if (isNewAccount) {
+                    // One-time import from guest storage when a brand-new account is created.
+                    const guestFavs = normalizeOrderedSlugs(getGuestFavoriteSlugs());
+                    const guestReadIds = normalizeOrderedIds(getGuestReadNotificationIds());
+                    const seededFavs = mergeOrderedSlugs(guestFavs, remoteFavs);
+                    const seededReadIds = mergeOrderedIds(guestReadIds, remoteReadIds);
+
+                    if (!didLocalChangeDuringFetch) {
+                        suppressLocalPush = true;
+                        try {
+                            replaceFavoriteSlugs(seededFavs);
+                            if (seededReadIds.length > 0) {
+                                applyReadNotificationIds(seededReadIds);
+                            }
+                            lastReadIdsSnapshot = getReadNotificationIds().join(",");
+                        } finally {
+                            suppressLocalPush = false;
+                        }
+
+                        // Always persist the initial sync row so updated_at is set and
+                        // future logins on any browser never import guest data again.
+                        const seedResp = await authorizedFetch("/sync", {
+                            method: "PUT",
+                            body: JSON.stringify({
+                                favorites: seededFavs,
+                                notif_read_ids: seededReadIds,
+                            }),
+                        });
+                        if (seedResp.ok) {
+                            const seedData = await seedResp.json().catch(() => ({}));
+                            lastSyncedAt = seedData?.updated_at || new Date().toISOString();
+                            hasSyncedState = true;
+                            lastSyncedFavsSnapshot = seededFavs.join(",");
+                            lastSyncedReadIdsSnapshot = seededReadIds.join(",");
+                            markAccountSeeded(userId);
+                        }
+                    }
+                } else {
+                    // Existing account: stay completely independent from guest storage.
+                    const localReadSet = new Set(localReadIds);
+                    const hasNewRemoteReadIds = remoteReadIds.some(
+                        (id) => !localReadSet.has(id)
+                    );
+
+                    if (!didLocalChangeDuringFetch) {
+                        suppressLocalPush = true;
+                        try {
+                            if (remoteFavs.join(",") !== localFavs.join(",")) {
+                                replaceFavoriteSlugs(remoteFavs);
+                            }
+                            if (hasNewRemoteReadIds) {
+                                applyReadNotificationIds(remoteReadIds);
+                            }
+                            lastReadIdsSnapshot = getReadNotificationIds().join(",");
+                        } finally {
+                            suppressLocalPush = false;
+                        }
+                    }
+
+                    hasSyncedState = true;
+                    lastSyncedFavsSnapshot = remoteFavs.join(",");
+                    lastSyncedReadIdsSnapshot = mergeOrderedIds(
+                        localReadIds,
+                        remoteReadIds
+                    ).join(",");
+                    markAccountSeeded(userId);
+                    lastSyncedAt = syncData?.updated_at || new Date().toISOString();
+                }
+            }
+
+            if (devicesResp.ok) {
+                const devicesData = await devicesResp.json().catch(() => ({}));
+                deviceProfiles = Array.isArray(devicesData?.devices)
+                    ? devicesData.devices
+                    : [];
+
+                // Promote the guest device selection ONLY when a brand-new account is created.
+                if (isNewAccount && deviceProfiles.length === 0) {
+                    const legacyDevice = getStoredUserDevice();
+                    if (legacyDevice?.id && legacyDevice?.name) {
+                        const created = await createDeviceProfile({
+                            label: legacyDevice.model || legacyDevice.name.slice(0, 48),
+                            device_id: legacyDevice.id,
+                            device_name: legacyDevice.name,
+                            model: legacyDevice.model || "",
+                            soc: legacyDevice.soc || "",
+                            is_default: true,
+                        }).catch(() => null);
+                        if (created) {
+                            deviceProfiles = [created];
+                        }
                     }
                 }
+                notifyProfileListeners();
             }
-            notifyProfileListeners();
-        }
 
-        linkLegacyTokenIfPresent(userId).catch(() => {});
-    } catch (error) {
-        lastError =
-            error instanceof Error ? error.message : "Could not load account data.";
-    } finally {
-        syncing = false;
-        notifySyncStatus();
-    }
+            hydratedForUserId = userId;
+            lastHydratedAt = Date.now();
+            if (isNewAccount) {
+                linkLegacyTokenIfPresent(userId).catch(() => {});
+            }
+        } catch (error) {
+            lastError =
+                error instanceof Error ? error.message : "Could not load account data.";
+        } finally {
+            syncing = false;
+            hydratePromise = null;
+            notifySyncStatus();
+        }
+    })();
+
+    return hydratePromise;
 }
 
-export async function refreshAccountData() {
+export async function refreshAccountData({ force = false } = {}) {
     const auth = getAuthState();
     if (!auth.isAuthenticated || !auth.user?.id) return;
-    await hydrateCloudAccount(auth.user.id);
+    if (!force && Date.now() - lastHydratedAt < MIN_REFRESH_INTERVAL_MS) return;
+    if (syncPushTimer) return;
+    await hydrateCloudAccount(auth.user);
 }
 
 export async function createDeviceProfile(payload) {
@@ -359,7 +538,15 @@ export function initAccountSync() {
     if (initialized) return;
     initialized = true;
 
-    lastReadIdsSnapshot = getReadNotificationIds().join(",");
+    // Immediately scope local storage before the catalog renders to prevent
+    // flashing guest favorites when returning as a signed-in user.
+    const storedUser = getStoredSessionUser();
+    if (storedUser?.id) {
+        activeUserId = storedUser.id;
+        applyStorageScope(storedUser.id);
+    } else {
+        lastReadIdsSnapshot = getReadNotificationIds().join(",");
+    }
 
     subscribeFavorites(() => {
         schedulePushSyncState();
@@ -375,9 +562,17 @@ export function initAccountSync() {
 
     subscribeAuth((auth) => {
         if (auth.isAuthenticated && auth.user?.id) {
-            if (activeUserId !== auth.user.id) {
-                activeUserId = auth.user.id;
-                hydrateCloudAccount(auth.user.id);
+            const nextUserId = auth.user.id;
+            if (activeUserId !== nextUserId) {
+                activeUserId = nextUserId;
+                hydratedForUserId = "";
+                hasSyncedState = false;
+                lastSyncedFavsSnapshot = "";
+                lastSyncedReadIdsSnapshot = "";
+                applyStorageScope(nextUserId);
+            }
+            if (hydratedForUserId !== nextUserId) {
+                hydrateCloudAccount(auth.user);
             }
         } else {
             if (syncPushTimer) {
@@ -385,11 +580,41 @@ export function initAccountSync() {
                 syncPushTimer = 0;
             }
             activeUserId = "";
+            hydratedForUserId = "";
+            hasSyncedState = false;
             deviceProfiles = [];
             lastSyncedAt = null;
+            lastHydratedAt = 0;
+            lastSyncedFavsSnapshot = "";
+            lastSyncedReadIdsSnapshot = "";
             lastError = "";
+            applyStorageScope("");
             notifyProfileListeners();
             notifySyncStatus();
         }
     });
+
+    if (typeof window !== "undefined") {
+        window.addEventListener("pagehide", () => {
+            flushPendingPush({ keepalive: true });
+        });
+        window.addEventListener("focus", () => {
+            if (getAuthState().isAuthenticated) {
+                refreshAccountData();
+            }
+        });
+    }
+
+    if (typeof document !== "undefined") {
+        document.addEventListener("visibilitychange", () => {
+            if (document.visibilityState === "hidden") {
+                flushPendingPush({ keepalive: true });
+            } else if (
+                document.visibilityState === "visible" &&
+                getAuthState().isAuthenticated
+            ) {
+                refreshAccountData();
+            }
+        });
+    }
 }
