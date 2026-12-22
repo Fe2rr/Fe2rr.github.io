@@ -512,6 +512,15 @@ export function initAccount() {
                 setFeedback("Enter a name for this device profile.", "error");
                 return;
             }
+            if (!selectedDevice?.id && existingProfile?.device_id) {
+                try {
+                    const devices = await ensureDeviceCatalog();
+                    const match = devices.find((device) => device.id === existingProfile.device_id);
+                    if (match) setSelectedDevice(match);
+                } catch {
+                    // The explicit selection below will show a useful validation message.
+                }
+            }
             if (!selectedDevice?.id) {
                 setFeedback("Select a model from the device database.", "error");
                 return;
