@@ -234,6 +234,7 @@ Deno.serve(async (request: Request) => {
 
       const action = String(body.action || "").trim().toLowerCase();
       const token = String(body.token || "").trim();
+      const userId = await getAuthenticatedUserId(request);
 
       if (action === "delete") {
         const portId = String(body.port_id || "").trim();
@@ -245,11 +246,11 @@ Deno.serve(async (request: Request) => {
           }, 400);
         }
         const tokenHash = await hashToken(token);
-      const userId = await getAuthenticatedUserId(request);
         const deleted = await rpc("delete_compatibility_report_v2", {
           p_port_id: portId,
           p_token_hash: tokenHash,
           p_device_id: deviceId || null,
+          p_user_id: userId,
         }) as { removed?: boolean; summary?: unknown } | null;
 
         return json({
