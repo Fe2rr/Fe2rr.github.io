@@ -24,6 +24,7 @@ import {
     updateDeviceProfile,
 } from "../lib/account-sync.js?v=6";
 import { loadCatalog } from "../lib/data.js";
+import { loadDevices, searchDevices } from "../lib/compatibility-api.js?v=5";
 import { getFavoriteCount } from "../lib/favorites.js?v=2";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
@@ -40,6 +41,7 @@ let portInfoMap = null;
 let authBusy = false;
 let modalFeedback = { message: "", type: "" };
 let lastFocusEl = null;
+let accountDevicesPromise = null;
 
 function formatActivityPortLabel(port) {
     const project = String(port?.project || "").trim();
@@ -286,7 +288,7 @@ export function initAccount() {
         benefits.className = "account-benefits";
         for (const text of [
             "Sync favorite games and alert read states across devices",
-            "Save device profiles (model, SoC, RAM, resolution) for quick reporting",
+            "Save device profiles (model, chip and RAM) for quick reporting",
             "Keep your ratings and compatibility reports linked to your account",
         ]) {
             const li = document.createElement("li");
@@ -346,46 +348,136 @@ export function initAccount() {
             required: true,
             full: true,
         });
-        const modelF = createField("Model", existingProfile?.model || existingProfile?.device_name, {
-            name: "model",
-            maxLength: 120,
-            placeholder: "e.g. Galaxy S24 Ultra",
-        });
-        const socF = createField("SoC / Chip", existingProfile?.soc, {
-            name: "soc",
-            maxLength: 120,
-            placeholder: "e.g. Snapdragon 8 Gen 3",
-        });
-        const gpuF = createField("GPU (optional)", existingProfile?.gpu, {
-            name: "gpu",
-            maxLength: 120,
-            placeholder: "e.g. Adreno 750",
-        });
+
+        const modelWrap = document.createElement("div");
+        modelWrap.className = "account-field is-full";
+        const modelId = "account-device-model";
+        const modelLabel = document.createElement("label");
+        modelLabel.htmlFor = modelId;
+        modelLabel.textContent = "Model *";
+        const modelInput = document.createElement("input");
+        modelInput.id = modelId;
+        modelInput.type = "search";
+        modelInput.autocomplete = "off";
+        modelInput.placeholder = "Search model in device database…";
+        modelInput.value = existingProfile?.model || existingProfile?.device_name || "";
+        modelInput.required = true;
+        const modelResults = document.createElement("div");
+        modelResults.className = "port-device-results";
+        modelResults.hidden = true;
+        modelWrap.append(modelLabel, modelInput, modelResults);
+
+        const socWrap = document.createElement("div");
+        socWrap.className = "account-field";
+        const socLabel = document.createElement("label");
+        socLabel.textContent = "Chip";
+        const socValue = document.createElement("input");
+        socValue.type = "text";
+        socValue.readOnly = true;
+        socValue.placeholder = "Automatically detected from model";
+        socValue.value = existingProfile?.soc || "";
+        socWrap.append(socLabel, socValue);
+
         const ramF = createField("RAM (optional)", existingProfile?.ram, {
             name: "ram",
             maxLength: 24,
             placeholder: "e.g. 12 GB",
         });
-        const resF = createField("Resolution (optional)", existingProfile?.resolution, {
-            name: "resolution",
-            maxLength: 32,
-            placeholder: "e.g. 1280x720",
-        });
-        const androidF = createField("Android version", existingProfile?.android_version, {
-            name: "android_version",
-            maxLength: 24,
-            placeholder: "e.g. Android 15",
+
+        grid.append(labelF.wrap, modelWrap, socWrap, ramF.wrap);
+
+        let selectedDevice = null;
+        let devicesList = null;
+        let loadingDevices = false;
+
+        const setSelectedDevice = (device) => {
+            selectedDevice = device || null;
+            socValue.value = selectedDevice?.soc || "";
+            modelInput.value = selectedDevice?.model || selectedDevice?.name || "";
+            modelResults.hidden = true;
+            modelResults.replaceChildren();
+        };
+
+        const renderModelResults = (matches) => {
+            modelResults.replaceChildren();
+            if (!matches.length) {
+                const empty = document.createElement("div");
+                empty.className = "port-device-empty";
+                empty.textContent = "No matching model in the device database.";
+                modelResults.appendChild(empty);
+                modelResults.hidden = false;
+                return;
+            }
+            for (const device of matches) {
+                const option = document.createElement("button");
+                option.type = "button";
+                option.className = "port-device-option";
+                const name = document.createElement("span");
+                name.className = "port-device-name";
+                name.textContent = device.model || device.name;
+                option.appendChild(name);
+                if (device.soc) {
+                    const chip = document.createElement("span");
+                    chip.className = "port-device-soc";
+                    chip.textContent = device.soc;
+                    option.appendChild(chip);
+                }
+                option.addEventListener("click", () => setSelectedDevice(device));
+                modelResults.appendChild(option);
+            }
+            modelResults.hidden = false;
+        };
+
+        const ensureDeviceCatalog = async () => {
+            if (devicesList) return devicesList;
+            if (!accountDevicesPromise) {
+                accountDevicesPromise = loadDevices().catch((error) => {
+                    accountDevicesPromise = null;
+                    throw error;
+                });
+            }
+            devicesList = await accountDevicesPromise;
+            return devicesList;
+        };
+
+        modelInput.addEventListener("input", async () => {
+            selectedDevice = null;
+            socValue.value = "";
+            const query = modelInput.value.trim();
+            if (query.length < 2) {
+                modelResults.hidden = true;
+                modelResults.replaceChildren();
+                return;
+            }
+            if (loadingDevices) return;
+            loadingDevices = true;
+            try {
+                const devices = await ensureDeviceCatalog();
+                if (!modelInput.isConnected || modelInput.value.trim() !== query) return;
+                renderModelResults(searchDevices(devices, query, 20));
+            } catch {
+                modelResults.replaceChildren();
+                const error = document.createElement("div");
+                error.className = "port-device-empty";
+                error.textContent = "Could not load device database.";
+                modelResults.appendChild(error);
+                modelResults.hidden = false;
+            } finally {
+                loadingDevices = false;
+            }
         });
 
-        grid.append(
-            labelF.wrap,
-            modelF.wrap,
-            socF.wrap,
-            gpuF.wrap,
-            ramF.wrap,
-            resF.wrap,
-            androidF.wrap
-        );
+        const resolveExistingDevice = async () => {
+            if (!existingProfile?.device_id) return;
+            try {
+                const devices = await ensureDeviceCatalog();
+                const match = devices.find((device) => device.id === existingProfile.device_id);
+                if (match) setSelectedDevice(match);
+            } catch {
+                // Keep the stored model visible; the user can select it again.
+            }
+        };
+        if (existingProfile?.device_id) resolveExistingDevice();
 
         const defaultWrap = document.createElement("label");
         defaultWrap.className = "account-checkbox-row";
@@ -396,7 +488,6 @@ export function initAccount() {
 
         const actions = document.createElement("div");
         actions.className = "account-form-actions";
-
         const cancelBtn = document.createElement("button");
         cancelBtn.type = "button";
         cancelBtn.className = "account-signout-btn";
@@ -411,7 +502,6 @@ export function initAccount() {
         saveBtn.type = "submit";
         saveBtn.className = "account-primary-btn";
         saveBtn.textContent = existingProfile ? "Save changes" : "Save device";
-
         actions.append(cancelBtn, saveBtn);
         form.append(grid, defaultWrap, actions);
 
@@ -422,18 +512,19 @@ export function initAccount() {
                 setFeedback("Enter a name for this device profile.", "error");
                 return;
             }
+            if (!selectedDevice?.id) {
+                setFeedback("Select a model from the device database.", "error");
+                return;
+            }
             saveBtn.disabled = true;
             saveBtn.textContent = "Saving…";
             const payload = {
                 label: labelValue,
-                device_id: existingProfile?.device_id || "",
-                device_name: modelF.input.value.trim() || labelValue,
-                model: modelF.input.value.trim(),
-                soc: socF.input.value.trim(),
-                gpu: gpuF.input.value.trim(),
+                device_id: selectedDevice.id,
+                device_name: selectedDevice.name,
+                model: selectedDevice.model || selectedDevice.name,
+                soc: selectedDevice.soc || "",
                 ram: ramF.input.value.trim(),
-                resolution: resF.input.value.trim(),
-                android_version: androidF.input.value.trim(),
                 is_default: defaultCheck.checked,
             };
             try {
@@ -524,14 +615,7 @@ export function initAccount() {
             }
             card.appendChild(top);
 
-            const specs = [
-                profile.model,
-                profile.soc,
-                profile.gpu,
-                profile.ram,
-                profile.resolution,
-                profile.android_version,
-            ].filter(Boolean);
+            const specs = [profile.model, profile.soc, profile.ram].filter(Boolean);
 
             if (specs.length > 0) {
                 const specsEl = document.createElement("div");
