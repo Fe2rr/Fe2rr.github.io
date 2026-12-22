@@ -16,6 +16,8 @@ import {
     getAuthState,
     getStoredSessionUser,
     subscribeAuth,
+    hasPendingNewAccountCreation,
+    clearPendingNewAccountCreation,
 } from "./auth.js?v=4";
 import {
     getFavoriteSlugs,
@@ -36,7 +38,6 @@ import { getStoredRatingToken } from "./ratings.js";
 
 const LINKED_TOKEN_PREFIX = "napl_legacy_linked_v2:";
 const ACCOUNT_SEEDED_PREFIX = "napl_account_seeded_v1:";
-const NEW_ACCOUNT_WINDOW_MS = 10 * 60_000;
 const PUSH_DEBOUNCE_MS = 250;
 const MIN_REFRESH_INTERVAL_MS = 5 * 60_000;
 
@@ -256,11 +257,11 @@ async function pushSyncState({ favorites, notifReadIds, keepalive = false } = {}
 
 async function linkLegacyTokenIfPresent(userId) {
     const token = getStoredRatingToken();
-    if (!token || !userId) return;
+    if (!token || !userId) return true;
 
     const markerKey = `${LINKED_TOKEN_PREFIX}${userId}:${token.slice(0, 12)}`;
     try {
-        if (window.localStorage?.getItem(markerKey) === "1") return;
+        if (window.localStorage?.getItem(markerKey) === "1") return true;
     } catch {
         // Proceed with best-effort link.
     }
@@ -276,10 +277,12 @@ async function linkLegacyTokenIfPresent(userId) {
             } catch {
                 // Ignore storage errors.
             }
+            return true;
         }
     } catch {
-        // Non-blocking; can retry next session.
+        // Non-blocking; retry while the creation marker remains pending.
     }
+    return false;
 }
 
 async function hydrateCloudAccount(user, { includeDevices = true } = {}) {
@@ -318,19 +321,18 @@ async function hydrateCloudAccount(user, { includeDevices = true } = {}) {
                 const remoteReadIds = normalizeOrderedIds(syncData?.notif_read_ids);
 
                 const hasCloudSyncRow = Boolean(syncData?.updated_at);
-                const createdAtMs = Date.parse(String(user?.created_at || ""));
-                const isRecentCreation =
-                    Number.isFinite(createdAtMs) &&
-                    Date.now() - createdAtMs <= NEW_ACCOUNT_WINDOW_MS;
-                isNewAccount =
-                    !hasCloudSyncRow &&
-                    isRecentCreation &&
+                const hasCreationSignal =
+                    hasPendingNewAccountCreation(userId) &&
                     !hasAccountSeedMarker(userId);
+                isNewAccount = hasCreationSignal && !hasCloudSyncRow;
 
                 const didLocalChangeDuringFetch = localChangeSeq !== seqAtStart;
 
+                let creationSyncReady = false;
+
                 if (isNewAccount) {
-                    // One-time import from guest storage when a brand-new account is created.
+                    // One-time import from guest storage only in the OAuth flow
+                    // that actually created this account.
                     const guestFavs = normalizeOrderedSlugs(getGuestFavoriteSlugs());
                     const guestReadIds = normalizeOrderedIds(getGuestReadNotificationIds());
                     const seededFavs = mergeOrderedSlugs(guestFavs, remoteFavs);
@@ -364,6 +366,7 @@ async function hydrateCloudAccount(user, { includeDevices = true } = {}) {
                             lastSyncedFavsSnapshot = seededFavs.join(",");
                             lastSyncedReadIdsSnapshot = seededReadIds.join(",");
                             markAccountSeeded(userId);
+                            creationSyncReady = true;
                         }
                     }
                 } else {
@@ -396,6 +399,14 @@ async function hydrateCloudAccount(user, { includeDevices = true } = {}) {
                     ).join(",");
                     markAccountSeeded(userId);
                     lastSyncedAt = syncData?.updated_at || new Date().toISOString();
+                    creationSyncReady = hasCreationSignal;
+                }
+
+                // Link anonymous community activity only as part of account creation.
+                // Existing-account logins never claim this device's guest token.
+                if (hasCreationSignal && creationSyncReady) {
+                    const legacyLinked = await linkLegacyTokenIfPresent(userId);
+                    if (legacyLinked) clearPendingNewAccountCreation(userId);
                 }
             }
 
@@ -427,9 +438,6 @@ async function hydrateCloudAccount(user, { includeDevices = true } = {}) {
 
             hydratedForUserId = userId;
             lastHydratedAt = Date.now();
-            // Idempotent: link any existing anonymous history for this browser token
-            // on every authenticated hydration; the local marker prevents repeat calls.
-            linkLegacyTokenIfPresent(userId).catch(() => {});
         } catch (error) {
             lastError =
                 error instanceof Error ? error.message : "Could not load account data.";
