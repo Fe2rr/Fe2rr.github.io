@@ -171,7 +171,6 @@ Deno.serve(async (request: Request) => {
       }
 
       const tokenHash = await hashVoterToken(body.token);
-      const userId = await getAuthenticatedUserId(request);
       const validToken = await rpc("napl_is_valid_rating_token", {
         p_token_hash: tokenHash,
       });
@@ -181,6 +180,8 @@ Deno.serve(async (request: Request) => {
         const votes = await rpc("napl_get_my_votes", { p_token_hash: tokenHash });
         return json({ votes: votes || {} }, 200, { "Cache-Control": "no-store" });
       }
+
+      const userId = await getAuthenticatedUserId(request);
 
       if (url.pathname.endsWith("/vote")) {
         const portId = typeof body.port_id === "string" ? body.port_id.trim() : "";
