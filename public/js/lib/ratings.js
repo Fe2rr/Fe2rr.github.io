@@ -12,6 +12,7 @@ import {
     RATING_TOKEN_STORAGE_KEY,
 } from "./config.js";
 import { loadCommunitySummary } from "./community-summary.js";
+import { getAccessToken } from "./auth.js";
 
 const MY_VOTES_STORAGE_KEY = "napl_my_votes_v1";
 const MY_VOTES_TTL_MS = 24 * 60 * 60 * 1000;
@@ -196,11 +197,12 @@ function saveRatingOverride(portId, rating) {
 }
 
 async function postRatingRequest(endpoint, payload) {
+    const accessToken = await getAccessToken().catch(() => null);
+    const headers = { "Content-Type": "application/json" };
+    if (accessToken) headers.Authorization = `Bearer ${accessToken}`;
     const response = await fetch(RATINGS_API_BASE + endpoint, {
         method: "POST",
-        headers: {
-            "Content-Type": "application/json",
-        },
+        headers,
         body: JSON.stringify(payload),
         cache: "no-store",
     });
