@@ -18,7 +18,7 @@ import { initThemeToggle, syncThemeFromStorage } from "./ui/theme.js?v=6";
 import { renderErrorBox, renderListSkeletons } from "./ui/loading.js";
 import { createCategoryController } from "./ui/categories.js?v=32";
 import { createSpotlightController } from "./ui/spotlight.js?v=13";
-import { initAccount } from "./ui/account.js?v=4";
+import { initAccount } from "./ui/account.js?v=5";
 
 initThemeToggle();
 initAccount();
