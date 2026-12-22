@@ -967,9 +967,6 @@ function createPortCompatibility(
         if (profile.ram) {
             ramInput.value = normalizeCompatRam(profile.ram);
         }
-        if (profile.resolution) {
-            resolutionInput.value = normalizeCompatResolution(profile.resolution);
-        }
 
         const savedId = String(profile.device_id || "").trim();
         if (savedId && !savedId.startsWith("custom:")) {
