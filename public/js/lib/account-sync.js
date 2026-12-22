@@ -7,7 +7,7 @@
  * Syncs:
  * - Favorite game slugs (non-destructive union merge on sign-in)
  * - Notification read IDs
- * - Saved device profiles (model, SoC, GPU, RAM, resolution, Android version)
+ * - Saved device profiles (model, SoC and RAM)
  * - One-time legacy rating token linking (so past ratings & reports carry over)
  */
 
