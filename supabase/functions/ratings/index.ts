@@ -81,7 +81,7 @@ async function getAuthenticatedUserId(request: Request): Promise<string | null> 
   const apiKey = Deno.env.get("SUPABASE_ANON_KEY") || getBackendKey().key;
   if (!baseUrl || !apiKey) return null;
   try {
-    const response = await fetch(`${baseUrl.replace(/\\/+$/, "")}/auth/v1/user`, {
+    const response = await fetch(`${baseUrl.replace(/\/+$/, "")}/auth/v1/user`, {
       headers: { apikey: apiKey, Authorization: `Bearer ${token}` },
     });
     if (!response.ok) return null;
