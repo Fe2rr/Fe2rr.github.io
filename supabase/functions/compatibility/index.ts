@@ -63,14 +63,14 @@ async function rpc(name: string, args: Record<string, unknown>) {
 }
 
 async function getAuthenticatedUserId(request: Request): Promise<string | null> {
-  const match = (request.headers.get("Authorization") || "").match(/^Bearer\\s+(.+)$/i);
+  const match = (request.headers.get("Authorization") || "").match(/^Bearer\s+(.+)$/i);
   const token = match?.[1]?.trim() || "";
   if (!token || token.length > 4096) return null;
   const baseUrl = Deno.env.get("SUPABASE_URL");
-  const apiKey = Deno.env.get("SUPABASE_ANON_KEY");
+  const apiKey = Deno.env.get("SUPABASE_ANON_KEY") || getBackendKey().key;
   if (!baseUrl || !apiKey) return null;
   try {
-    const response = await fetch(`${baseUrl.replace(/\\/+$/, "")}/auth/v1/user`, {
+    const response = await fetch(`${baseUrl.replace(/\/+$/, "")}/auth/v1/user`, {
       headers: { apikey: apiKey, Authorization: `Bearer ${token}` },
     });
     if (!response.ok) return null;
