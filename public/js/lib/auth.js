@@ -19,6 +19,7 @@ const NEW_ACCOUNT_PENDING_PREFIX = "napl_new_account_pending_v1:";
 const PENDING_CALLBACK_KEY = "napl_oauth_pending_callback_v1";
 const RETURN_URL_KEY = "napl_oauth_return_url_v1";
 const SESSION_STORAGE_KEY = "napl_auth_session_v1";
+const OAUTH_PROVIDER_KEY = "napl_oauth_provider_v1";
 
 let activeSession = null; // { access_token, refresh_token, expires_at, user: { id, provider, created_at } }
 let refreshPromise = null;
@@ -202,9 +203,12 @@ export function clearPendingNewAccountCreation(userId) {
 
 async function exchangePkceCode(code) {
     let verifier = "";
+    let provider = "";
     try {
         verifier = window.sessionStorage?.getItem(PKCE_VERIFIER_KEY) || "";
+        provider = window.sessionStorage?.getItem(OAUTH_PROVIDER_KEY) || "";
         window.sessionStorage?.removeItem(PKCE_VERIFIER_KEY);
+        window.sessionStorage?.removeItem(OAUTH_PROVIDER_KEY);
     } catch {
         verifier = "";
     }
@@ -217,7 +221,7 @@ async function exchangePkceCode(code) {
         response = await fetch(`${ACCOUNT_API_URL}/auth/exchange`, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ code, code_verifier: verifier }),
+            body: JSON.stringify({ code, code_verifier: verifier, provider }),
             cache: "no-store",
         });
     } catch {
@@ -292,6 +296,7 @@ async function refreshSessionIfNeeded({ force = false } = {}) {
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({
                     refresh_token: activeSession.refresh_token,
+                    provider: activeSession.user?.provider || "",
                 }),
                 cache: "no-store",
             });
@@ -355,6 +360,7 @@ async function buildAuthorizeUrl(provider) {
     const challenge = await generateCodeChallenge(verifier);
     try {
         window.sessionStorage?.setItem(PKCE_VERIFIER_KEY, verifier);
+        window.sessionStorage?.setItem(OAUTH_PROVIDER_KEY, provider);
         window.sessionStorage?.setItem(OAUTH_STARTED_AT_KEY, String(Date.now()));
         window.sessionStorage?.setItem(RETURN_URL_KEY, window.location.href);
     } catch {
