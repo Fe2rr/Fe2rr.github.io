@@ -234,14 +234,19 @@ function sanitizeDeviceProfileInput(body: Record<string, unknown>) {
   };
 }
 
-function normalizeTokenResponse(data: Record<string, unknown>) {
+function normalizeTokenResponse(data: Record<string, unknown>, providerOverride = "") {
   const rawUser = (data.user || {}) as Record<string, unknown>;
   const expiresIn = Number(data.expires_in || 3600);
   return {
     access_token: String(data.access_token || ""),
     refresh_token: String(data.refresh_token || ""),
     expires_at: Date.now() + Math.max(60, expiresIn - 30) * 1000,
-    user: sanitizeUser(rawUser),
+    user: {
+      ...sanitizeUser(rawUser),
+      provider: providerOverride === "google" || providerOverride === "github"
+        ? providerOverride
+        : sanitizeUser(rawUser).provider,
+    },
   };
 }
 
@@ -262,6 +267,8 @@ Deno.serve(async (request: Request) => {
       const body = await readJsonBody(request, 4096);
       const code = cleanText(body?.code, 512);
       const codeVerifier = cleanText(body?.code_verifier, 256);
+      const requestedProvider = cleanText(body?.provider, 16).toLowerCase();
+      const provider = requestedProvider === "google" || requestedProvider === "github" ? requestedProvider : "";
       if (!code || !codeVerifier) {
         return json({ error: "missing_pkce_params" }, 400);
       }
@@ -288,7 +295,7 @@ Deno.serve(async (request: Request) => {
         console.error("OAuth PKCE exchange failed:", tokenResp.status);
         return json({ error: "oauth_exchange_failed" }, 401);
       }
-      return json(normalizeTokenResponse(parsed));
+      return json(normalizeTokenResponse(parsed, provider));
     }
 
     if (request.method === "POST" && path === "auth/refresh") {
@@ -296,6 +303,8 @@ Deno.serve(async (request: Request) => {
       const refreshToken = typeof body?.refresh_token === "string"
         ? body.refresh_token.trim()
         : "";
+      const requestedProvider = cleanText(body?.provider, 16).toLowerCase();
+      const provider = requestedProvider === "google" || requestedProvider === "github" ? requestedProvider : "";
       if (!refreshToken || refreshToken.length > 2048) {
         return json({ error: "missing_refresh_token" }, 400);
       }
@@ -318,7 +327,7 @@ Deno.serve(async (request: Request) => {
       if (!tokenResp.ok || !parsed?.access_token) {
         return json({ error: "session_expired" }, 401);
       }
-      return json(normalizeTokenResponse(parsed));
+      return json(normalizeTokenResponse(parsed, provider));
     }
 
     if (request.method === "POST" && path === "auth/logout") {
