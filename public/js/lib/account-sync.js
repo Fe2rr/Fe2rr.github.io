@@ -322,8 +322,7 @@ async function hydrateCloudAccount(user, { includeDevices = true } = {}) {
 
                 const hasCloudSyncRow = Boolean(syncData?.updated_at);
                 const hasCreationSignal =
-                    hasPendingNewAccountCreation(userId) &&
-                    !hasAccountSeedMarker(userId);
+                    hasPendingNewAccountCreation(userId);
                 isNewAccount = hasCreationSignal && !hasCloudSyncRow;
 
                 const didLocalChangeDuringFetch = localChangeSeq !== seqAtStart;
