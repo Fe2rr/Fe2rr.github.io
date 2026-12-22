@@ -18,7 +18,7 @@ import {
     subscribeAuth,
     hasPendingNewAccountCreation,
     clearPendingNewAccountCreation,
-} from "./auth.js?v=4";
+} from "./auth.js?v=5";
 import {
     getFavoriteSlugs,
     getGuestFavoriteSlugs,
