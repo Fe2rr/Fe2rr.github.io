@@ -178,7 +178,6 @@ Deno.serve(async (request: Request) => {
 
         const reports = await rpc("get_compatibility_by_hardware", {
           p_device_id: deviceId || null,
-          p_user_id: userId,
           p_soc: soc || null,
           p_query: query || null,
           p_limit: limit,
