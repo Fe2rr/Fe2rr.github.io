@@ -74,7 +74,11 @@ function applyThemeWithTransition(next, buttons, triggerButton) {
         return;
     }
 
-    if (typeof document.startViewTransition === "function" && triggerButton) {
+    if (
+        typeof document.startViewTransition === "function" &&
+        triggerButton &&
+        document.visibilityState !== "hidden"
+    ) {
         const rect = triggerButton.getBoundingClientRect();
         const x = rect.left + rect.width / 2;
         const y = rect.top + rect.height / 2;
@@ -88,6 +92,10 @@ function applyThemeWithTransition(next, buttons, triggerButton) {
             root.classList.add("is-radial-theme-transition");
             const transition = document.startViewTransition(() => {
                 setTheme(next, buttons, triggerButton);
+            });
+
+            transition.updateCallbackDone?.catch?.(() => {
+                // Ignore aborted view transitions on navigation or rapid clicks
             });
 
             transition.ready

@@ -664,6 +664,34 @@ export function subscribeFavoriteNotifications(listener) {
     };
 }
 
+export function getReadNotificationIds() {
+    return notifications
+        .filter((item) => item && item.read && item.id)
+        .map((item) => String(item.id));
+}
+
+export function applyReadNotificationIds(ids = []) {
+    const idSet = new Set(
+        (Array.isArray(ids) ? ids : [])
+            .map((id) => String(id || "").trim())
+            .filter(Boolean)
+    );
+    if (idSet.size === 0) return;
+
+    let changed = false;
+    notifications = notifications.map((item) => {
+        if (item && !item.read && idSet.has(String(item.id || ""))) {
+            changed = true;
+            return { ...item, read: true };
+        }
+        return item;
+    });
+    if (changed) {
+        writeStoredNotifications(notifications);
+        notifyListeners();
+    }
+}
+
 export function syncFavoriteNotificationsFromStorage() {
     snapshots = readStoredSnapshots();
     notifications = readStoredNotifications();

@@ -4,7 +4,9 @@
 
 // All application API requests go directly to Supabase Edge Functions.
 // Public passive reads use the static GitHub community snapshot.
-const SUPABASE_FUNCTIONS_BASE = "https://gsksanvcdbdoevairzpj.supabase.co/functions/v1";
+export const SUPABASE_URL = "https://gsksanvcdbdoevairzpj.supabase.co";
+export const SUPABASE_AUTH_AUTHORIZE_URL = `${SUPABASE_URL}/auth/v1/authorize`;
+const SUPABASE_FUNCTIONS_BASE = `${SUPABASE_URL}/functions/v1`;
 
 export const RATINGS_API_BASE = `${SUPABASE_FUNCTIONS_BASE}/ratings`;
 export const RATINGS_READ_API_URL = `${SUPABASE_FUNCTIONS_BASE}/ratings`;
@@ -12,6 +14,7 @@ export const LOOKUP_METADATA_API_URL = `${SUPABASE_FUNCTIONS_BASE}/lookup-metada
 export const POPULARITY_API_BASE = `${SUPABASE_FUNCTIONS_BASE}/popularity`;
 export const COMPATIBILITY_API_URL = `${SUPABASE_FUNCTIONS_BASE}/compatibility`;
 export const REPORT_LINK_API_URL = `${SUPABASE_FUNCTIONS_BASE}/report-link`;
+export const ACCOUNT_API_URL = `${SUPABASE_FUNCTIONS_BASE}/account`;
 
 export const GITHUB_ADMIN_DEFAULTS = {
     dataRepo: "Fe2rr/NAPL-Data",

@@ -189,10 +189,7 @@ html[data-theme="light"] body {
   background: #f7f7f5;
 }
 
-/* Smooth Theme & Cross-Document View Transitions */
-@view-transition {
-  navigation: auto;
-}
+/* Smooth In-App & Theme View Transitions */
 
 ::view-transition-old(root) {
   animation: napl-page-out 170ms var(--ease-out) both;

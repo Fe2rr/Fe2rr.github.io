@@ -1,0 +1,862 @@
+/*
+ * NAPL — OPTIONAL ACCOUNT MODAL & SAVED DEVICE PROFILES UI
+ */
+
+import {
+    deleteAccount,
+    getAuthState,
+    initAuth,
+    signInWithProvider,
+    signOut,
+    subscribeAuth,
+} from "../lib/auth.js?v=2";
+import {
+    createDeviceProfile,
+    deleteDeviceProfile,
+    getSavedDeviceProfiles,
+    getSyncStatus,
+    initAccountSync,
+    loadMyActivity,
+    subscribeDeviceProfiles,
+    subscribeSyncStatus,
+    updateDeviceProfile,
+} from "../lib/account-sync.js?v=2";
+import { getFavoriteCount } from "../lib/favorites.js";
+
+const SVG_NS = "http://www.w3.org/2000/svg";
+
+let activeTab = "devices"; // "devices" | "activity" | "privacy"
+let editingDeviceId = "";
+let formOpen = false;
+let confirmDeleteOpen = false;
+let activityCache = null;
+let activityLoading = false;
+let activityError = "";
+let authBusy = false;
+let modalFeedback = { message: "", type: "" };
+let lastFocusEl = null;
+
+function createGoogleIcon() {
+    const svg = document.createElementNS(SVG_NS, "svg");
+    svg.setAttribute("width", "18");
+    svg.setAttribute("height", "18");
+    svg.setAttribute("viewBox", "0 0 24 24");
+    svg.setAttribute("aria-hidden", "true");
+    const paths = [
+        ["#EA4335", "M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"],
+        ["#4285F4", "M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"],
+        ["#FBBC05", "M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l3.66-2.84z"],
+        ["#34A853", "M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"],
+    ];
+    for (const [fill, d] of paths) {
+        const p = document.createElementNS(SVG_NS, "path");
+        p.setAttribute("fill", fill);
+        p.setAttribute("d", d);
+        svg.appendChild(p);
+    }
+    return svg;
+}
+
+function createGitHubIcon() {
+    const svg = document.createElementNS(SVG_NS, "svg");
+    svg.setAttribute("width", "18");
+    svg.setAttribute("height", "18");
+    svg.setAttribute("viewBox", "0 0 24 24");
+    svg.setAttribute("fill", "currentColor");
+    svg.setAttribute("aria-hidden", "true");
+    const path = document.createElementNS(SVG_NS, "path");
+    path.setAttribute(
+        "d",
+        "M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0 1 12 6.844a9.59 9.59 0 0 1 2.504.337c1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.02 10.02 0 0 0 22 12.017C22 6.484 17.522 2 12 2Z"
+    );
+    svg.appendChild(path);
+    return svg;
+}
+
+function formatProviderName(provider) {
+    if (provider === "google") return "Google";
+    if (provider === "github") return "GitHub";
+    return "OAuth";
+}
+
+function formatRelativeTime(iso) {
+    if (!iso) return "";
+    const ts = Date.parse(iso);
+    if (!Number.isFinite(ts)) return "";
+    const diffMin = Math.max(0, Math.round((Date.now() - ts) / 60_000));
+    if (diffMin < 1) return "just now";
+    if (diffMin < 60) return `${diffMin}m ago`;
+    const diffHr = Math.round(diffMin / 60);
+    if (diffHr < 24) return `${diffHr}h ago`;
+    return `${Math.round(diffHr / 24)}d ago`;
+}
+
+export function initAccount() {
+    initAccountSync();
+
+    const headerBtn = document.getElementById("account-button");
+    const sideMenuBtn = document.getElementById("side-menu-account-button");
+    const sideMenuStatus = document.getElementById("side-menu-account-status");
+    const overlay = document.getElementById("account-modal-overlay");
+    const modalTitle = document.getElementById("account-modal-title");
+    const modalSubtitle = document.getElementById("account-modal-subtitle");
+    const modalBody = document.getElementById("account-modal-body");
+    const closeBtn = document.getElementById("account-modal-close");
+
+    if (!overlay || !modalBody) return;
+
+    function syncTriggerButtons(auth) {
+        const authed = Boolean(auth?.isAuthenticated);
+        if (headerBtn) {
+            headerBtn.classList.toggle("is-authenticated", authed);
+            headerBtn.setAttribute(
+                "aria-label",
+                authed ? "Account and synced settings" : "Sign in"
+            );
+            headerBtn.title = authed
+                ? `Signed in with ${formatProviderName(auth.user?.provider)}`
+                : "Sign in (optional)";
+        }
+        if (sideMenuBtn) {
+            sideMenuBtn.classList.toggle("is-authenticated", authed);
+        }
+        if (sideMenuStatus) {
+            sideMenuStatus.textContent = authed
+                ? formatProviderName(auth.user?.provider)
+                : "Sign in";
+        }
+    }
+
+    function setFeedback(message, type = "") {
+        modalFeedback = { message, type };
+        renderModal();
+    }
+
+    function openModal() {
+        lastFocusEl = document.activeElement;
+        overlay.hidden = false;
+        headerBtn?.classList.add("is-open");
+        headerBtn?.setAttribute("aria-expanded", "true");
+        modalFeedback = { message: "", type: "" };
+        confirmDeleteOpen = false;
+        renderModal();
+        closeBtn?.focus();
+    }
+
+    function closeModal() {
+        overlay.hidden = true;
+        headerBtn?.classList.remove("is-open");
+        headerBtn?.setAttribute("aria-expanded", "false");
+        formOpen = false;
+        editingDeviceId = "";
+        confirmDeleteOpen = false;
+        if (lastFocusEl && typeof lastFocusEl.focus === "function") {
+            lastFocusEl.focus();
+        }
+    }
+
+    function renderFeedbackBanner() {
+        if (!modalFeedback.message) return null;
+        const p = document.createElement("p");
+        p.className = "account-feedback";
+        if (modalFeedback.type === "error") p.classList.add("is-error");
+        if (modalFeedback.type === "success") p.classList.add("is-success");
+        p.setAttribute("role", modalFeedback.type === "error" ? "alert" : "status");
+        p.textContent = modalFeedback.message;
+        return p;
+    }
+
+    function renderSignedOutView() {
+        if (modalTitle) modalTitle.textContent = "Sign in to NAPL";
+        if (modalSubtitle) modalSubtitle.textContent = "Optional sync across devices";
+
+        const lead = document.createElement("p");
+        lead.className = "account-signin-lead";
+        lead.textContent =
+            "Continue browsing without an account anytime, or sign in with Google or GitHub to sync your data securely.";
+
+        const providers = document.createElement("div");
+        providers.className = "account-provider-list";
+
+        const makeProviderBtn = (provider, label, iconNode) => {
+            const btn = document.createElement("button");
+            btn.type = "button";
+            btn.className = "account-provider-btn";
+            btn.disabled = authBusy;
+            btn.append(iconNode, document.createTextNode(authBusy ? "Connecting…" : label));
+            btn.addEventListener("click", async () => {
+                if (authBusy) return;
+                authBusy = true;
+                modalFeedback = { message: "", type: "" };
+                renderModal();
+                try {
+                    const result = await signInWithProvider(provider);
+                    if (result?.redirected) return;
+                    modalFeedback = {
+                        message: `Signed in with ${formatProviderName(provider)}. Syncing your data…`,
+                        type: "success",
+                    };
+                } catch (error) {
+                    modalFeedback = {
+                        message: error?.message || "Could not sign in.",
+                        type: "error",
+                    };
+                } finally {
+                    authBusy = false;
+                    renderModal();
+                }
+            });
+            return btn;
+        };
+
+        providers.append(
+            makeProviderBtn("google", "Continue with Google", createGoogleIcon()),
+            makeProviderBtn("github", "Continue with GitHub", createGitHubIcon())
+        );
+
+        const benefits = document.createElement("ul");
+        benefits.className = "account-benefits";
+        for (const text of [
+            "Sync favorite games and alert read states across devices",
+            "Save device profiles (model, SoC, RAM, resolution) for quick reporting",
+            "Keep your ratings and compatibility reports linked to your account",
+        ]) {
+            const li = document.createElement("li");
+            li.textContent = text;
+            benefits.appendChild(li);
+        }
+
+        const privacy = document.createElement("p");
+        privacy.className = "account-privacy-note";
+        privacy.textContent =
+            "No passwords stored. NAPL does not save your email, real name, or avatar in its database.";
+
+        const feedback = renderFeedbackBanner();
+        modalBody.replaceChildren(
+            ...(feedback ? [feedback] : []),
+            lead,
+            providers,
+            benefits,
+            privacy
+        );
+    }
+
+    function createField(labelText, value, options = {}) {
+        const wrap = document.createElement("div");
+        wrap.className = `account-field${options.full ? " is-full" : ""}`;
+
+        const id = `account-field-${options.name || Math.random().toString(36).slice(2, 7)}`;
+        const label = document.createElement("label");
+        label.htmlFor = id;
+        label.textContent = labelText;
+
+        const input = document.createElement("input");
+        input.id = id;
+        input.name = options.name || "";
+        input.type = "text";
+        input.value = value || "";
+        input.maxLength = options.maxLength || 120;
+        input.placeholder = options.placeholder || "";
+        input.autocomplete = "off";
+        if (options.required) input.required = true;
+
+        wrap.append(label, input);
+        return { wrap, input };
+    }
+
+    function renderDeviceForm(existingProfile = null) {
+        const form = document.createElement("form");
+        form.className = "account-form";
+
+        const grid = document.createElement("div");
+        grid.className = "account-form-grid";
+
+        const labelF = createField("Profile name *", existingProfile?.label, {
+            name: "label",
+            maxLength: 60,
+            placeholder: "e.g. Main phone, Tablet",
+            required: true,
+            full: true,
+        });
+        const modelF = createField("Model", existingProfile?.model || existingProfile?.device_name, {
+            name: "model",
+            maxLength: 120,
+            placeholder: "e.g. Galaxy S24 Ultra",
+        });
+        const socF = createField("SoC / Chip", existingProfile?.soc, {
+            name: "soc",
+            maxLength: 120,
+            placeholder: "e.g. Snapdragon 8 Gen 3",
+        });
+        const gpuF = createField("GPU (optional)", existingProfile?.gpu, {
+            name: "gpu",
+            maxLength: 120,
+            placeholder: "e.g. Adreno 750",
+        });
+        const ramF = createField("RAM (optional)", existingProfile?.ram, {
+            name: "ram",
+            maxLength: 24,
+            placeholder: "e.g. 12 GB",
+        });
+        const resF = createField("Resolution (optional)", existingProfile?.resolution, {
+            name: "resolution",
+            maxLength: 32,
+            placeholder: "e.g. 1280x720",
+        });
+        const androidF = createField("Android version", existingProfile?.android_version, {
+            name: "android_version",
+            maxLength: 24,
+            placeholder: "e.g. Android 15",
+        });
+
+        grid.append(
+            labelF.wrap,
+            modelF.wrap,
+            socF.wrap,
+            gpuF.wrap,
+            ramF.wrap,
+            resF.wrap,
+            androidF.wrap
+        );
+
+        const defaultWrap = document.createElement("label");
+        defaultWrap.className = "account-checkbox-row";
+        const defaultCheck = document.createElement("input");
+        defaultCheck.type = "checkbox";
+        defaultCheck.checked = existingProfile ? Boolean(existingProfile.is_default) : true;
+        defaultWrap.append(defaultCheck, document.createTextNode("Use as default profile in reports"));
+
+        const actions = document.createElement("div");
+        actions.className = "account-form-actions";
+
+        const cancelBtn = document.createElement("button");
+        cancelBtn.type = "button";
+        cancelBtn.className = "account-signout-btn";
+        cancelBtn.textContent = "Cancel";
+        cancelBtn.addEventListener("click", () => {
+            formOpen = false;
+            editingDeviceId = "";
+            renderModal();
+        });
+
+        const saveBtn = document.createElement("button");
+        saveBtn.type = "submit";
+        saveBtn.className = "account-primary-btn";
+        saveBtn.textContent = existingProfile ? "Save changes" : "Save device";
+
+        actions.append(cancelBtn, saveBtn);
+        form.append(grid, defaultWrap, actions);
+
+        form.addEventListener("submit", async (event) => {
+            event.preventDefault();
+            const labelValue = labelF.input.value.trim();
+            if (!labelValue) {
+                setFeedback("Enter a name for this device profile.", "error");
+                return;
+            }
+            saveBtn.disabled = true;
+            saveBtn.textContent = "Saving…";
+            const payload = {
+                label: labelValue,
+                device_id: existingProfile?.device_id || "",
+                device_name: modelF.input.value.trim() || labelValue,
+                model: modelF.input.value.trim(),
+                soc: socF.input.value.trim(),
+                gpu: gpuF.input.value.trim(),
+                ram: ramF.input.value.trim(),
+                resolution: resF.input.value.trim(),
+                android_version: androidF.input.value.trim(),
+                is_default: defaultCheck.checked,
+            };
+            try {
+                if (existingProfile?.id) {
+                    await updateDeviceProfile(existingProfile.id, payload);
+                    modalFeedback = { message: "Device profile updated.", type: "success" };
+                } else {
+                    await createDeviceProfile(payload);
+                    modalFeedback = { message: "Device profile saved.", type: "success" };
+                }
+                formOpen = false;
+                editingDeviceId = "";
+            } catch (error) {
+                modalFeedback = {
+                    message: error?.message || "Could not save device profile.",
+                    type: "error",
+                };
+            }
+            renderModal();
+        });
+
+        return form;
+    }
+
+    function renderDevicesPanel() {
+        const panel = document.createElement("div");
+        panel.className = "account-panel";
+
+        const profiles = getSavedDeviceProfiles();
+        const headerRow = document.createElement("div");
+        headerRow.className = "account-section-row";
+
+        const label = document.createElement("span");
+        label.className = "account-section-label";
+        label.textContent = `Saved devices (${profiles.length}/12)`;
+
+        const addBtn = document.createElement("button");
+        addBtn.type = "button";
+        addBtn.className = "account-primary-btn";
+        addBtn.textContent = formOpen && !editingDeviceId ? "Editing…" : "Add device";
+        addBtn.disabled = formOpen && !editingDeviceId;
+        addBtn.addEventListener("click", () => {
+            editingDeviceId = "";
+            formOpen = true;
+            modalFeedback = { message: "", type: "" };
+            renderModal();
+        });
+
+        headerRow.append(label, addBtn);
+        panel.appendChild(headerRow);
+
+        if (formOpen) {
+            const target = editingDeviceId
+                ? profiles.find((p) => p.id === editingDeviceId) || null
+                : null;
+            panel.appendChild(renderDeviceForm(target));
+        }
+
+        if (profiles.length === 0 && !formOpen) {
+            const empty = document.createElement("p");
+            empty.className = "account-empty";
+            empty.textContent =
+                "No saved device profiles yet. Add your phone, tablet, or handheld to auto-fill compatibility reports.";
+            panel.appendChild(empty);
+            return panel;
+        }
+
+        const list = document.createElement("div");
+        list.className = "account-device-list";
+
+        for (const profile of profiles) {
+            const card = document.createElement("div");
+            card.className = `account-device-card${profile.is_default ? " is-default" : ""}`;
+
+            const top = document.createElement("div");
+            top.className = "account-device-top";
+
+            const title = document.createElement("span");
+            title.className = "account-device-title";
+            title.textContent = profile.label;
+            top.appendChild(title);
+
+            if (profile.is_default) {
+                const tag = document.createElement("span");
+                tag.className = "account-device-default-tag";
+                tag.textContent = "Default";
+                top.appendChild(tag);
+            }
+            card.appendChild(top);
+
+            const specs = [
+                profile.model,
+                profile.soc,
+                profile.gpu,
+                profile.ram,
+                profile.resolution,
+                profile.android_version,
+            ].filter(Boolean);
+
+            if (specs.length > 0) {
+                const specsEl = document.createElement("div");
+                specsEl.className = "account-device-specs";
+                for (const spec of specs) {
+                    const s = document.createElement("span");
+                    s.textContent = spec;
+                    specsEl.appendChild(s);
+                }
+                card.appendChild(specsEl);
+            }
+
+            const actions = document.createElement("div");
+            actions.className = "account-device-actions";
+
+            if (!profile.is_default) {
+                const defBtn = document.createElement("button");
+                defBtn.type = "button";
+                defBtn.className = "account-link-btn";
+                defBtn.textContent = "Set default";
+                defBtn.addEventListener("click", async () => {
+                    try {
+                        await updateDeviceProfile(profile.id, { is_default: true });
+                        setFeedback(`"${profile.label}" set as default.`, "success");
+                    } catch (error) {
+                        setFeedback(error?.message || "Could not update profile.", "error");
+                    }
+                });
+                actions.appendChild(defBtn);
+            }
+
+            const editBtn = document.createElement("button");
+            editBtn.type = "button";
+            editBtn.className = "account-link-btn";
+            editBtn.textContent = "Edit";
+            editBtn.addEventListener("click", () => {
+                editingDeviceId = profile.id;
+                formOpen = true;
+                modalFeedback = { message: "", type: "" };
+                renderModal();
+            });
+
+            const delBtn = document.createElement("button");
+            delBtn.type = "button";
+            delBtn.className = "account-link-btn is-danger";
+            delBtn.textContent = "Delete";
+            delBtn.addEventListener("click", async () => {
+                delBtn.disabled = true;
+                try {
+                    await deleteDeviceProfile(profile.id);
+                    if (editingDeviceId === profile.id) {
+                        editingDeviceId = "";
+                        formOpen = false;
+                    }
+                    setFeedback("Device profile removed.", "success");
+                } catch (error) {
+                    setFeedback(error?.message || "Could not delete profile.", "error");
+                }
+            });
+
+            actions.append(editBtn, delBtn);
+            card.appendChild(actions);
+            list.appendChild(card);
+        }
+
+        panel.appendChild(list);
+        return panel;
+    }
+
+    async function ensureActivityLoaded() {
+        if (activityLoading) return;
+        activityLoading = true;
+        activityError = "";
+        renderModal();
+        try {
+            activityCache = await loadMyActivity();
+        } catch (error) {
+            activityError = error?.message || "Could not load your activity.";
+        } finally {
+            activityLoading = false;
+            if (!overlay.hidden && activeTab === "activity") {
+                renderModal();
+            }
+        }
+    }
+
+    function renderActivityPanel() {
+        const panel = document.createElement("div");
+        panel.className = "account-panel";
+
+        const favCount = getFavoriteCount();
+        const ratings = activityCache?.ratings || [];
+        const reports = activityCache?.reports || [];
+
+        const stats = document.createElement("div");
+        stats.className = "account-activity-stats";
+        for (const [val, lbl] of [
+            [String(favCount), "Favorites"],
+            [activityCache ? String(ratings.length) : "–", "Ratings"],
+            [activityCache ? String(reports.length) : "–", "Reports"],
+        ]) {
+            const box = document.createElement("div");
+            box.className = "account-stat-box";
+            const v = document.createElement("span");
+            v.className = "account-stat-value";
+            v.textContent = val;
+            const l = document.createElement("span");
+            l.className = "account-stat-label";
+            l.textContent = lbl;
+            box.append(v, l);
+            stats.appendChild(box);
+        }
+        panel.appendChild(stats);
+
+        if (activityLoading) {
+            const p = document.createElement("p");
+            p.className = "account-empty";
+            p.textContent = "Loading your linked ratings and reports…";
+            panel.appendChild(p);
+            return panel;
+        }
+
+        if (activityError) {
+            const p = document.createElement("p");
+            p.className = "account-feedback is-error";
+            p.textContent = activityError;
+            panel.appendChild(p);
+            return panel;
+        }
+
+        if (ratings.length === 0 && reports.length === 0) {
+            const empty = document.createElement("p");
+            empty.className = "account-empty";
+            empty.textContent =
+                "No ratings or compatibility reports linked to this account yet. Any previous anonymous votes from this browser link automatically.";
+            panel.appendChild(empty);
+            return panel;
+        }
+
+        const list = document.createElement("div");
+        list.className = "account-activity-list";
+
+        for (const rep of reports.slice(0, 12)) {
+            const item = document.createElement("div");
+            item.className = "account-activity-item";
+            const main = document.createElement("div");
+            main.className = "account-activity-main";
+            const title = document.createElement("span");
+            title.className = "account-activity-port";
+            title.textContent = rep.port_id || "Port report";
+            const meta = document.createElement("span");
+            meta.className = "account-activity-meta";
+            meta.textContent = [rep.ram, rep.resolution, formatRelativeTime(rep.updated_at || rep.created_at)]
+                .filter(Boolean)
+                .join(" · ");
+            main.append(title, meta);
+            const val = document.createElement("span");
+            val.className = "account-activity-value";
+            val.textContent = String(rep.status || (rep.works ? "playable" : "issue"))
+                .replace(/_/g, " ");
+            item.append(main, val);
+            list.appendChild(item);
+        }
+
+        for (const rat of ratings.slice(0, 12)) {
+            const item = document.createElement("div");
+            item.className = "account-activity-item";
+            const main = document.createElement("div");
+            main.className = "account-activity-main";
+            const title = document.createElement("span");
+            title.className = "account-activity-port";
+            title.textContent = rat.port_id || "Port rating";
+            const meta = document.createElement("span");
+            meta.className = "account-activity-meta";
+            meta.textContent = formatRelativeTime(rat.updated_at);
+            main.append(title, meta);
+            const val = document.createElement("span");
+            val.className = "account-activity-value";
+            val.textContent = `${rat.stars}/5 ★`;
+            item.append(main, val);
+            list.appendChild(item);
+        }
+
+        panel.appendChild(list);
+        return panel;
+    }
+
+    function renderPrivacyPanel() {
+        const panel = document.createElement("div");
+        panel.className = "account-panel";
+
+        const note = document.createElement("p");
+        note.className = "account-signin-lead";
+        note.textContent =
+            "NAPL never stores passwords, emails, real names, or profile photos in its public database. Only an opaque account ID connects your favorites, device profiles, ratings, and reports.";
+        panel.appendChild(note);
+
+        const danger = document.createElement("div");
+        danger.className = "account-danger-box";
+
+        const title = document.createElement("h3");
+        title.className = "account-danger-title";
+        title.textContent = "Delete account & synced data";
+
+        const desc = document.createElement("p");
+        desc.className = "account-danger-text";
+        desc.textContent =
+            "Permanently removes your account login and deletes all synced favorites and device profiles. Existing anonymous community reports remain unlinked.";
+
+        danger.append(title, desc);
+
+        if (!confirmDeleteOpen) {
+            const delBtn = document.createElement("button");
+            delBtn.type = "button";
+            delBtn.className = "account-danger-btn";
+            delBtn.textContent = "Delete my account";
+            delBtn.addEventListener("click", () => {
+                confirmDeleteOpen = true;
+                renderModal();
+            });
+            danger.appendChild(delBtn);
+        } else {
+            const row = document.createElement("div");
+            row.className = "account-danger-confirm-row";
+
+            const confirmBtn = document.createElement("button");
+            confirmBtn.type = "button";
+            confirmBtn.className = "account-danger-btn";
+            confirmBtn.textContent = "Confirm permanent delete";
+            confirmBtn.addEventListener("click", async () => {
+                confirmBtn.disabled = true;
+                confirmBtn.textContent = "Deleting…";
+                try {
+                    await deleteAccount();
+                    confirmDeleteOpen = false;
+                    activityCache = null;
+                    modalFeedback = {
+                        message: "Your account and synced data have been deleted.",
+                        type: "success",
+                    };
+                } catch (error) {
+                    confirmBtn.disabled = false;
+                    confirmBtn.textContent = "Confirm permanent delete";
+                    modalFeedback = {
+                        message: error?.message || "Could not delete your account.",
+                        type: "error",
+                    };
+                }
+                renderModal();
+            });
+
+            const cancelBtn = document.createElement("button");
+            cancelBtn.type = "button";
+            cancelBtn.className = "account-signout-btn";
+            cancelBtn.textContent = "Cancel";
+            cancelBtn.addEventListener("click", () => {
+                confirmDeleteOpen = false;
+                renderModal();
+            });
+
+            row.append(confirmBtn, cancelBtn);
+            danger.appendChild(row);
+        }
+
+        panel.appendChild(danger);
+        return panel;
+    }
+
+    function renderSignedInView(auth) {
+        if (modalTitle) modalTitle.textContent = "Your Account";
+        if (modalSubtitle) {
+            modalSubtitle.textContent = `Connected via ${formatProviderName(auth.user?.provider)}`;
+        }
+
+        const sync = getSyncStatus();
+        const bar = document.createElement("div");
+        bar.className = "account-connected-bar";
+
+        const info = document.createElement("div");
+        info.className = "account-connected-info";
+        const provider = document.createElement("span");
+        provider.className = "account-connected-provider";
+        provider.textContent = `${formatProviderName(auth.user?.provider)} account`;
+        const syncEl = document.createElement("span");
+        syncEl.className = "account-connected-sync";
+        syncEl.textContent = sync.syncing
+            ? "Syncing…"
+            : sync.lastError
+            ? sync.lastError
+            : sync.lastSyncedAt
+            ? `Synced ${formatRelativeTime(sync.lastSyncedAt)}`
+            : "Connected";
+        info.append(provider, syncEl);
+
+        const signOutBtn = document.createElement("button");
+        signOutBtn.type = "button";
+        signOutBtn.className = "account-signout-btn";
+        signOutBtn.textContent = "Sign out";
+        signOutBtn.addEventListener("click", async () => {
+            await signOut();
+            activityCache = null;
+            formOpen = false;
+            editingDeviceId = "";
+            confirmDeleteOpen = false;
+            modalFeedback = { message: "Signed out. Guest mode is active.", type: "success" };
+            renderModal();
+        });
+
+        bar.append(info, signOutBtn);
+
+        const tabs = document.createElement("div");
+        tabs.className = "account-tabs";
+        tabs.setAttribute("role", "tablist");
+        for (const [id, label] of [
+            ["devices", "Devices"],
+            ["activity", "Activity"],
+            ["privacy", "Privacy"],
+        ]) {
+            const btn = document.createElement("button");
+            btn.type = "button";
+            btn.className = `account-tab-btn${activeTab === id ? " is-active" : ""}`;
+            btn.setAttribute("role", "tab");
+            btn.setAttribute("aria-selected", String(activeTab === id));
+            btn.textContent = label;
+            btn.addEventListener("click", () => {
+                activeTab = id;
+                confirmDeleteOpen = false;
+                if (id === "activity" && !activityCache && !activityLoading) {
+                    ensureActivityLoaded();
+                }
+                renderModal();
+            });
+            tabs.appendChild(btn);
+        }
+
+        const feedback = renderFeedbackBanner();
+        const panel =
+            activeTab === "activity"
+                ? renderActivityPanel()
+                : activeTab === "privacy"
+                ? renderPrivacyPanel()
+                : renderDevicesPanel();
+
+        modalBody.replaceChildren(
+            ...(feedback ? [feedback] : []),
+            bar,
+            tabs,
+            panel
+        );
+    }
+
+    function renderModal() {
+        if (overlay.hidden) return;
+        const auth = getAuthState();
+        if (auth.isAuthenticated) {
+            renderSignedInView(auth);
+        } else {
+            renderSignedOutView();
+        }
+    }
+
+    headerBtn?.addEventListener("click", () => {
+        if (overlay.hidden) openModal();
+        else closeModal();
+    });
+
+    sideMenuBtn?.addEventListener("click", () => {
+        document.getElementById("menu-close")?.click();
+        openModal();
+    });
+
+    closeBtn?.addEventListener("click", closeModal);
+    overlay.addEventListener("click", (event) => {
+        if (event.target === overlay) closeModal();
+    });
+    document.addEventListener("keydown", (event) => {
+        if (event.key === "Escape" && !overlay.hidden) {
+            closeModal();
+        }
+    });
+
+    subscribeAuth((auth) => {
+        syncTriggerButtons(auth);
+        if (!overlay.hidden) renderModal();
+    });
+    subscribeDeviceProfiles(() => {
+        if (!overlay.hidden && activeTab === "devices") renderModal();
+    });
+    subscribeSyncStatus(() => {
+        if (!overlay.hidden) renderModal();
+    });
+
+    initAuth().then((auth) => {
+        syncTriggerButtons(auth);
+    });
+}

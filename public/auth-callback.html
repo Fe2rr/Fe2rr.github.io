@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>NAPL — Signing in…</title>
+  <style>
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: grid;
+      place-items: center;
+      background: #0f1f1c;
+      color: #d9e6e2;
+      font-family: ui-sans-serif, system-ui, sans-serif;
+      padding: 24px;
+      text-align: center;
+    }
+    p {
+      max-width: 340px;
+      line-height: 1.5;
+      font-size: 14px;
+      margin: 0;
+    }
+    a {
+      color: #4acc9e;
+    }
+  </style>
+</head>
+<body>
+  <p id="status">Completing sign-in…</p>
+  <script>
+    (function () {
+      var params = new URLSearchParams(window.location.search);
+      var code = params.get("code") || "";
+      var error = params.get("error") || "";
+      var errorDesc = params.get("error_description") || "";
+      var statusEl = document.getElementById("status");
+
+      var payload = {
+        type: "NAPL_OAUTH_CALLBACK",
+        code: code,
+        error: error,
+        errorDescription: errorDesc,
+      };
+
+      if (window.opener && !window.opener.closed) {
+        try {
+          window.opener.postMessage(payload, window.location.origin);
+          if (statusEl) {
+            statusEl.textContent = error
+              ? "Sign-in cancelled. You can close this window."
+              : "Signed in. This window will close automatically.";
+          }
+          window.close();
+          return;
+        } catch (err) {
+          // Fall through to redirect storage handoff below.
+        }
+      }
+
+      try {
+        sessionStorage.setItem("napl_oauth_pending_callback_v1", JSON.stringify(payload));
+      } catch (err) {
+        // Ignore storage errors.
+      }
+
+      var returnTarget = "./";
+      try {
+        var saved = sessionStorage.getItem("napl_oauth_return_url_v1");
+        if (saved) {
+          var parsedReturn = new URL(saved, window.location.href);
+          if (parsedReturn.origin === window.location.origin && (parsedReturn.protocol === "https:" || parsedReturn.protocol === "http:")) {
+            returnTarget = parsedReturn.href;
+          }
+        }
+        sessionStorage.removeItem("napl_oauth_return_url_v1");
+      } catch (err) {
+        returnTarget = "./";
+      }
+
+      if (statusEl) {
+        statusEl.textContent = error
+          ? "Sign-in was cancelled. Returning to NAPL…"
+          : "Signed in. Returning to NAPL…";
+      }
+      window.location.replace(returnTarget);
+    })();
+  </script>
+</body>
+</html>

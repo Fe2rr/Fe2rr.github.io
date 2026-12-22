@@ -14,12 +14,14 @@ import { clearHeroViewTransitions } from "./lib/helpers.js";
 import { initNavigation } from "./ui/navigation.js?v=8";
 import { initNotifications, syncGameCardUpdateBadges } from "./ui/notifications.js";
 import { initSearch } from "./ui/search.js?v=5";
-import { initThemeToggle, syncThemeFromStorage } from "./ui/theme.js?v=5";
+import { initThemeToggle, syncThemeFromStorage } from "./ui/theme.js?v=6";
 import { renderErrorBox, renderListSkeletons } from "./ui/loading.js";
-import { createCategoryController } from "./ui/categories.js?v=30";
-import { createSpotlightController } from "./ui/spotlight.js?v=11";
+import { createCategoryController } from "./ui/categories.js?v=31";
+import { createSpotlightController } from "./ui/spotlight.js?v=12";
+import { initAccount } from "./ui/account.js?v=2";
 
 initThemeToggle();
+initAccount();
 
 // Start fetching catalog and cover manifest immediately in parallel with UI wiring
 const initialCatalogPromise = loadCatalog();
@@ -426,6 +428,8 @@ function setActiveSection(page) {
     syncSpotlightVisibility();
 }
 
+let activeViewTransition = null;
+
 function runWithViewTransition(updateFn, { animate = true } = {}) {
     const prefersReducedMotion = window.matchMedia?.(
         "(prefers-reduced-motion: reduce)"
@@ -434,12 +438,34 @@ function runWithViewTransition(updateFn, { animate = true } = {}) {
     if (
         animate &&
         !prefersReducedMotion &&
+        document.visibilityState !== "hidden" &&
         typeof document.startViewTransition === "function"
     ) {
-        const transition = document.startViewTransition(updateFn);
-        transition?.ready?.catch?.(() => {});
-        transition?.finished?.catch?.(() => {});
-        return transition;
+        if (activeViewTransition) {
+            try {
+                activeViewTransition.skipTransition?.();
+            } catch {
+                // Ignore already-finished transitions
+            }
+            activeViewTransition = null;
+        }
+
+        try {
+            const transition = document.startViewTransition(updateFn);
+            activeViewTransition = transition;
+            transition?.ready?.catch?.(() => {});
+            transition?.updateCallbackDone?.catch?.(() => {});
+            transition?.finished
+                ?.catch?.(() => {})
+                ?.finally?.(() => {
+                    if (activeViewTransition === transition) {
+                        activeViewTransition = null;
+                    }
+                });
+            return transition;
+        } catch {
+            activeViewTransition = null;
+        }
     }
 
     updateFn();
@@ -453,7 +479,7 @@ let gameViewControllerPromise = null;
 function getGameViewController() {
     if (gameViewController) return Promise.resolve(gameViewController);
     if (!gameViewControllerPromise) {
-        gameViewControllerPromise = import("./ui/game-view.js?v=27")
+        gameViewControllerPromise = import("./ui/game-view.js?v=29")
             .then(({ createGameViewController }) => {
                 gameViewController = createGameViewController();
                 return gameViewController;

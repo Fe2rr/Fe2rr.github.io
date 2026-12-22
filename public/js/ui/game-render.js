@@ -48,6 +48,10 @@ import {
     parseDeviceDisplayParts,
     groupIdenticalCompatReports,
 } from "../lib/compatibility-api.js?v=5";
+import {
+    getSavedDeviceProfiles,
+    subscribeDeviceProfiles,
+} from "../lib/account-sync.js?v=2";
 
 
 let ratingPopoverEventsInitialized = false;
@@ -925,10 +929,27 @@ function createPortCompatibility(
     feedback.className = "port-rating-feedback";
     feedback.textContent = "Choose a performance level and select an exact device.";
 
+    const savedProfileField = document.createElement("div");
+    savedProfileField.className = "port-compat-field";
+    savedProfileField.hidden = true;
+
+    const savedProfileSelectId = `port-compat-saved-device-${specFieldSuffix}`;
+    const savedProfileLabel = document.createElement("label");
+    savedProfileLabel.className = "port-compat-label";
+    savedProfileLabel.htmlFor = savedProfileSelectId;
+    savedProfileLabel.textContent = "Saved device profile";
+
+    const savedProfileSelect = document.createElement("select");
+    savedProfileSelect.id = savedProfileSelectId;
+    savedProfileSelect.className = "port-compat-saved-device-select";
+
+    savedProfileField.append(savedProfileLabel, savedProfileSelect);
+
     popover.append(
         title,
         subtitle,
         tiersGroup,
+        savedProfileField,
         deviceField,
         versionField,
         specsRow,
@@ -939,6 +960,109 @@ function createPortCompatibility(
 
     let selectedDevice = getStoredUserDevice();
     let devicesList = null;
+
+    async function applySavedProfile(profile) {
+        if (!profile) return;
+        const displayModel = profile.model || profile.device_name || profile.label;
+        if (profile.ram) {
+            ramInput.value = normalizeCompatRam(profile.ram);
+        }
+        if (profile.resolution) {
+            resolutionInput.value = normalizeCompatResolution(profile.resolution);
+        }
+
+        const savedId = String(profile.device_id || "").trim();
+        if (savedId && !savedId.startsWith("custom:")) {
+            selectedDevice = {
+                id: savedId,
+                name: profile.device_name || displayModel,
+                model: displayModel,
+                soc: profile.soc || "",
+            };
+            resultsBox.hidden = true;
+            updateSelectedDeviceUI();
+            updateCompatSubmitState();
+            return;
+        }
+
+        selectedDevice = null;
+        deviceInput.value = displayModel || "";
+        updateSelectedDeviceUI();
+        updateCompatSubmitState();
+
+        const query = String(displayModel || "").trim();
+        if (query.length >= 2) {
+            const list = await ensureDevicesLoaded();
+            if (!list) return;
+            const matches = searchDevices(list, query, 25);
+            const normalizedQuery = query.toLowerCase();
+            const exact = matches.find(
+                (d) =>
+                    String(d.model || d.name || "").trim().toLowerCase() === normalizedQuery ||
+                    String(d.name || "").trim().toLowerCase() === normalizedQuery
+            );
+            if (exact) {
+                selectedDevice = {
+                    id: exact.id,
+                    name: exact.name,
+                    model: exact.model || exact.name,
+                    soc: exact.soc || profile.soc || "",
+                };
+                resultsBox.hidden = true;
+                updateSelectedDeviceUI();
+                updateCompatSubmitState();
+                setCompatFeedback("Saved profile applied.");
+                return;
+            }
+            if (matches.length > 0) {
+                renderDeviceResults(matches);
+                setCompatFeedback("RAM and resolution filled — select the exact device from the list.");
+                return;
+            }
+        }
+        setCompatFeedback("RAM and resolution filled — search and select your device from the list.");
+    }
+
+    function syncSavedProfilesDropdown() {
+        const profiles = getSavedDeviceProfiles();
+        if (!profiles.length) {
+            savedProfileField.hidden = true;
+            savedProfileSelect.replaceChildren();
+            return;
+        }
+        savedProfileField.hidden = false;
+        savedProfileSelect.replaceChildren();
+
+        const placeholder = document.createElement("option");
+        placeholder.value = "";
+        placeholder.textContent = "Fill from a saved device…";
+        savedProfileSelect.appendChild(placeholder);
+
+        for (const profile of profiles) {
+            const option = document.createElement("option");
+            option.value = profile.id;
+            const detail = [profile.model || "", profile.ram || ""]
+                .filter(Boolean)
+                .join(" · ");
+            option.textContent = detail
+                ? `${profile.label} (${detail})`
+                : profile.label;
+            savedProfileSelect.appendChild(option);
+        }
+    }
+
+    savedProfileSelect.addEventListener("change", () => {
+        const chosenId = savedProfileSelect.value;
+        if (!chosenId) return;
+        const profile = getSavedDeviceProfiles().find((p) => p.id === chosenId);
+        if (profile) applySavedProfile(profile);
+    });
+
+    subscribeDeviceProfiles(() => {
+        if (!popover.isConnected) return;
+        syncSavedProfilesDropdown();
+    });
+    syncSavedProfilesDropdown();
     let loadingDevices = false;
     let submitting = false;
 

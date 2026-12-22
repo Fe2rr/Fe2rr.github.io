@@ -21,4 +21,7 @@ verify_jwt = false
 [functions.admin-dashboard]
 verify_jwt = false
 
+[functions.account]
+verify_jwt = false
+
 # admin-dashboard returns HTTP 410; the current admin uses GitHub directly.

@@ -125,6 +125,21 @@ export function toggleFavoriteGame(gameOrSlug) {
     return nextState;
 }
 
+export function replaceFavoriteSlugs(slugs = []) {
+    const seen = new Set();
+    const next = [];
+    for (const item of Array.isArray(slugs) ? slugs : []) {
+        const slug = normalizeSlug(item);
+        if (!slug || seen.has(slug)) continue;
+        seen.add(slug);
+        next.push(slug);
+    }
+    favoriteOrder = next;
+    favoriteSet = new Set(next);
+    writeStoredFavorites(favoriteOrder);
+    notifyListeners("");
+}
+
 export function subscribeFavorites(listener) {
     if (typeof listener !== "function") return () => {};
     listeners.add(listener);

@@ -1,0 +1,565 @@
+const corsHeaders = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Methods": "GET, POST, PUT, PATCH, DELETE, OPTIONS",
+  "Access-Control-Allow-Headers": "Content-Type, apikey, Authorization",
+};
+
+const MAX_FAVORITES = 500;
+const MAX_READ_NOTIFICATIONS = 250;
+const MAX_DEVICE_PROFILES = 12;
+
+function json(data: unknown, status = 200, headers: Record<string, string> = {}) {
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: {
+      "Content-Type": "application/json; charset=utf-8",
+      "Cache-Control": "no-store",
+      ...corsHeaders,
+      ...headers,
+    },
+  });
+}
+
+function getSupabaseUrl(): string {
+  const baseUrl = Deno.env.get("SUPABASE_URL");
+  if (!baseUrl) throw new Error("SUPABASE_URL is not configured.");
+  return baseUrl.replace(/\/+$/, "");
+}
+
+function getBackendKey(): { key: string; legacy: boolean } {
+  const legacyKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+  if (legacyKey) return { key: legacyKey, legacy: true };
+
+  const secretKeysRaw = Deno.env.get("SUPABASE_SECRET_KEYS");
+  if (secretKeysRaw) {
+    try {
+      const keys = JSON.parse(secretKeysRaw);
+      const key = keys?.default;
+      if (typeof key === "string" && key) return { key, legacy: false };
+    } catch {
+      // Fall through to configuration error.
+    }
+  }
+  throw new Error("Supabase server key is not configured for this Edge Function.");
+}
+
+function getAuthApiKey(): string {
+  return Deno.env.get("SUPABASE_ANON_KEY") || getBackendKey().key;
+}
+
+function serviceHeaders(extra: Record<string, string> = {}): Record<string, string> {
+  const { key, legacy } = getBackendKey();
+  const headers: Record<string, string> = {
+    apikey: key,
+    "Content-Type": "application/json",
+    ...extra,
+  };
+  if (legacy) headers.Authorization = `Bearer ${key}`;
+  return headers;
+}
+
+async function restRequest(
+  path: string,
+  init: RequestInit = {},
+): Promise<{ ok: boolean; status: number; data: unknown }> {
+  const response = await fetch(`${getSupabaseUrl()}${path}`, {
+    ...init,
+    headers: serviceHeaders((init.headers || {}) as Record<string, string>),
+  });
+  const raw = await response.text();
+  let data: unknown = null;
+  try {
+    data = raw ? JSON.parse(raw) : null;
+  } catch {
+    data = raw || null;
+  }
+  return { ok: response.ok, status: response.status, data };
+}
+
+async function rpc(name: string, args: Record<string, unknown>) {
+  const result = await restRequest(`/rest/v1/rpc/${name}`, {
+    method: "POST",
+    body: JSON.stringify(args),
+  });
+  if (!result.ok) {
+    console.error("Account RPC error:", name, result.status, result.data);
+    throw new Error("Database operation failed.");
+  }
+  return result.data;
+}
+
+interface MinimalUser {
+  id: string;
+  provider: string;
+  created_at: string;
+}
+
+function sanitizeUser(rawUser: Record<string, unknown>): MinimalUser {
+  const appMeta = (rawUser?.app_metadata || {}) as Record<string, unknown>;
+  const providerRaw = String(appMeta.provider || "").trim().toLowerCase();
+  const provider = providerRaw === "google" || providerRaw === "github"
+    ? providerRaw
+    : "oauth";
+  return {
+    id: String(rawUser?.id || ""),
+    provider,
+    created_at: String(rawUser?.created_at || ""),
+  };
+}
+
+function getBearerToken(request: Request): string {
+  const auth = request.headers.get("Authorization") || "";
+  const match = auth.match(/^Bearer\s+(.+)$/i);
+  return match ? match[1].trim() : "";
+}
+
+async function verifySessionUser(request: Request): Promise<{ user: MinimalUser; token: string } | null> {
+  const token = getBearerToken(request);
+  if (!token || token.length > 4096) return null;
+
+  const response = await fetch(`${getSupabaseUrl()}/auth/v1/user`, {
+    method: "GET",
+    headers: {
+      apikey: getAuthApiKey(),
+      Authorization: `Bearer ${token}`,
+    },
+  });
+  if (!response.ok) return null;
+
+  const raw = await response.text();
+  try {
+    const parsed = raw ? JSON.parse(raw) : null;
+    if (!parsed || typeof parsed !== "object" || typeof parsed.id !== "string" || !parsed.id) {
+      return null;
+    }
+    return { user: sanitizeUser(parsed as Record<string, unknown>), token };
+  } catch {
+    return null;
+  }
+}
+
+async function readJsonBody(request: Request, maxBytes = 16384): Promise<Record<string, unknown> | null> {
+  const raw = await request.text();
+  if (new TextEncoder().encode(raw).byteLength > maxBytes) {
+    const err = new Error("body_too_large");
+    (err as Error & { status?: number }).status = 413;
+    throw err;
+  }
+  try {
+    const parsed = JSON.parse(raw || "{}");
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
+    return parsed as Record<string, unknown>;
+  } catch {
+    return null;
+  }
+}
+
+function cleanText(value: unknown, maxLen: number): string {
+  if (typeof value !== "string") return "";
+  return value
+    .replace(/[\u0000-\u001f\u007f]/g, "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, maxLen);
+}
+
+function cleanSlugList(value: unknown, maxCount: number, maxLen = 120): string[] {
+  if (!Array.isArray(value)) return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const item of value) {
+    const clean = String(item ?? "")
+      .replace(/[\u0000-\u001f\u007f]/g, "")
+      .trim()
+      .toLowerCase()
+      .slice(0, maxLen);
+    if (!clean || seen.has(clean)) continue;
+    seen.add(clean);
+    out.push(clean);
+    if (out.length >= maxCount) break;
+  }
+  return out;
+}
+
+function isUuid(value: string): boolean {
+  return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
+}
+
+async function hashLegacyToken(token: unknown): Promise<string> {
+  if (typeof token !== "string" || token.length > 200) {
+    throw new Error("invalid_token");
+  }
+  const match = token.match(
+    /^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:\.([A-Za-z0-9_-]{40,50}))?$/i,
+  );
+  if (!match) throw new Error("invalid_token");
+
+  const digest = await crypto.subtle.digest(
+    "SHA-256",
+    new TextEncoder().encode(match[1].toLowerCase()),
+  );
+  return Array.from(new Uint8Array(digest))
+    .map((byte) => byte.toString(16).padStart(2, "0"))
+    .join("");
+}
+
+function sanitizeDeviceProfileInput(body: Record<string, unknown>) {
+  const label = cleanText(body.label, 60);
+  if (!label) return null;
+  const resolution = cleanText(body.resolution, 32).replace(/×/g, "x");
+  return {
+    label,
+    device_id: cleanText(body.device_id, 200),
+    device_name: cleanText(body.device_name, 160),
+    model: cleanText(body.model, 120),
+    soc: cleanText(body.soc, 120),
+    gpu: cleanText(body.gpu, 120),
+    ram: cleanText(body.ram, 24),
+    resolution,
+    android_version: cleanText(body.android_version, 24),
+    is_default: Boolean(body.is_default),
+  };
+}
+
+function normalizeTokenResponse(data: Record<string, unknown>) {
+  const rawUser = (data.user || {}) as Record<string, unknown>;
+  const expiresIn = Number(data.expires_in || 3600);
+  return {
+    access_token: String(data.access_token || ""),
+    refresh_token: String(data.refresh_token || ""),
+    expires_at: Date.now() + Math.max(60, expiresIn - 30) * 1000,
+    user: sanitizeUser(rawUser),
+  };
+}
+
+Deno.serve(async (request: Request) => {
+  if (request.method === "OPTIONS") {
+    return new Response(null, { status: 204, headers: corsHeaders });
+  }
+
+  try {
+    const url = new URL(request.url);
+    const path = url.pathname
+      .replace(/^\/+/, "")
+      .replace(/^(?:functions\/v1\/)?account\/?/, "")
+      .replace(/\/+$/, "");
+
+    // ---- Public PKCE Auth Proxy (keeps keys & PII off the browser) ----
+    if (request.method === "POST" && path === "auth/exchange") {
+      const body = await readJsonBody(request, 4096);
+      const code = cleanText(body?.code, 512);
+      const codeVerifier = cleanText(body?.code_verifier, 256);
+      if (!code || !codeVerifier) {
+        return json({ error: "missing_pkce_params" }, 400);
+      }
+
+      const tokenResp = await fetch(`${getSupabaseUrl()}/auth/v1/token?grant_type=pkce`, {
+        method: "POST",
+        headers: {
+          apikey: getAuthApiKey(),
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          auth_code: code,
+          code_verifier: codeVerifier,
+        }),
+      });
+      const raw = await tokenResp.text();
+      let parsed: Record<string, unknown> | null = null;
+      try {
+        parsed = raw ? JSON.parse(raw) : null;
+      } catch {
+        parsed = null;
+      }
+      if (!tokenResp.ok || !parsed?.access_token) {
+        console.error("OAuth PKCE exchange failed:", tokenResp.status);
+        return json({ error: "oauth_exchange_failed" }, 401);
+      }
+      return json(normalizeTokenResponse(parsed));
+    }
+
+    if (request.method === "POST" && path === "auth/refresh") {
+      const body = await readJsonBody(request, 4096);
+      const refreshToken = typeof body?.refresh_token === "string"
+        ? body.refresh_token.trim()
+        : "";
+      if (!refreshToken || refreshToken.length > 2048) {
+        return json({ error: "missing_refresh_token" }, 400);
+      }
+
+      const tokenResp = await fetch(`${getSupabaseUrl()}/auth/v1/token?grant_type=refresh_token`, {
+        method: "POST",
+        headers: {
+          apikey: getAuthApiKey(),
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ refresh_token: refreshToken }),
+      });
+      const raw = await tokenResp.text();
+      let parsed: Record<string, unknown> | null = null;
+      try {
+        parsed = raw ? JSON.parse(raw) : null;
+      } catch {
+        parsed = null;
+      }
+      if (!tokenResp.ok || !parsed?.access_token) {
+        return json({ error: "session_expired" }, 401);
+      }
+      return json(normalizeTokenResponse(parsed));
+    }
+
+    if (request.method === "POST" && path === "auth/logout") {
+      const token = getBearerToken(request);
+      if (token) {
+        await fetch(`${getSupabaseUrl()}/auth/v1/logout`, {
+          method: "POST",
+          headers: {
+            apikey: getAuthApiKey(),
+            Authorization: `Bearer ${token}`,
+          },
+        }).catch(() => {});
+      }
+      return json({ ok: true });
+    }
+
+    // ---- All routes below require a verified Supabase Auth JWT ----
+    const session = await verifySessionUser(request);
+    if (!session) {
+      return json({ error: "unauthorized" }, 401);
+    }
+    const userId = session.user.id;
+
+    if (request.method === "GET" && path === "me") {
+      return json({ user: session.user });
+    }
+
+    if (request.method === "GET" && path === "sync") {
+      const res = await restRequest(
+        `/rest/v1/user_sync_state?user_id=eq.${encodeURIComponent(userId)}&select=favorites,notif_read_ids,updated_at`,
+      );
+      if (!res.ok) {
+        console.error("Failed reading user_sync_state:", res.status, res.data);
+        return json({ error: "sync_read_failed" }, 500);
+      }
+      const rows = Array.isArray(res.data) ? res.data : [];
+      const row = (rows[0] || {}) as Record<string, unknown>;
+      return json({
+        favorites: Array.isArray(row.favorites) ? row.favorites : [],
+        notif_read_ids: Array.isArray(row.notif_read_ids) ? row.notif_read_ids : [],
+        updated_at: row.updated_at || null,
+      });
+    }
+
+    if (request.method === "PUT" && path === "sync") {
+      const body = await readJsonBody(request, 65536);
+      if (!body) return json({ error: "invalid_json" }, 400);
+
+      const favorites = cleanSlugList(body.favorites, MAX_FAVORITES, 120);
+      const notifReadIds = cleanSlugList(body.notif_read_ids, MAX_READ_NOTIFICATIONS, 160);
+      const updatedAt = new Date().toISOString();
+
+      const res = await restRequest(
+        "/rest/v1/user_sync_state?on_conflict=user_id",
+        {
+          method: "POST",
+          headers: {
+            Prefer: "resolution=merge-duplicates,return=representation",
+          },
+          body: JSON.stringify({
+            user_id: userId,
+            favorites,
+            notif_read_ids: notifReadIds,
+            updated_at: updatedAt,
+          }),
+        },
+      );
+      if (!res.ok) {
+        console.error("Failed writing user_sync_state:", res.status, res.data);
+        return json({ error: "sync_write_failed" }, 500);
+      }
+      return json({
+        ok: true,
+        favorites,
+        notif_read_ids: notifReadIds,
+        updated_at: updatedAt,
+      });
+    }
+
+    if (request.method === "GET" && path === "devices") {
+      const res = await restRequest(
+        `/rest/v1/user_device_profiles?user_id=eq.${encodeURIComponent(userId)}&select=id,label,device_id,device_name,model,soc,gpu,ram,resolution,android_version,is_default,created_at,updated_at&order=is_default.desc,updated_at.desc`,
+      );
+      if (!res.ok) {
+        console.error("Failed reading device profiles:", res.status, res.data);
+        return json({ error: "devices_read_failed" }, 500);
+      }
+      return json({
+        devices: Array.isArray(res.data) ? res.data : [],
+      });
+    }
+
+    if (request.method === "POST" && path === "devices") {
+      const body = await readJsonBody(request, 8192);
+      if (!body) return json({ error: "invalid_json" }, 400);
+
+      const clean = sanitizeDeviceProfileInput(body);
+      if (!clean) return json({ error: "label_required" }, 400);
+
+      const countRes = await restRequest(
+        `/rest/v1/user_device_profiles?user_id=eq.${encodeURIComponent(userId)}&select=id`,
+      );
+      const existing = Array.isArray(countRes.data) ? countRes.data : [];
+      if (existing.length >= MAX_DEVICE_PROFILES) {
+        return json({ error: "max_devices_reached" }, 400);
+      }
+
+      const shouldBeDefault = clean.is_default || existing.length === 0;
+      if (shouldBeDefault && existing.length > 0) {
+        await restRequest(
+          `/rest/v1/user_device_profiles?user_id=eq.${encodeURIComponent(userId)}`,
+          {
+            method: "PATCH",
+            body: JSON.stringify({ is_default: false }),
+          },
+        );
+      }
+
+      const res = await restRequest("/rest/v1/user_device_profiles", {
+        method: "POST",
+        headers: { Prefer: "return=representation" },
+        body: JSON.stringify({
+          user_id: userId,
+          ...clean,
+          is_default: shouldBeDefault,
+          updated_at: new Date().toISOString(),
+        }),
+      });
+      if (!res.ok) {
+        console.error("Failed creating device profile:", res.status, res.data);
+        return json({ error: "device_create_failed" }, 500);
+      }
+      const created = Array.isArray(res.data) ? res.data[0] : res.data;
+      return json({ ok: true, device: created }, 201);
+    }
+
+    if (request.method === "PATCH" && path === "devices") {
+      const body = await readJsonBody(request, 8192);
+      if (!body) return json({ error: "invalid_json" }, 400);
+
+      const id = cleanText(body.id, 64);
+      if (!isUuid(id)) return json({ error: "invalid_device_id" }, 400);
+
+      const patchPayload: Record<string, unknown> = {
+        updated_at: new Date().toISOString(),
+      };
+
+      if (body.label !== undefined) {
+        const label = cleanText(body.label, 60);
+        if (!label) return json({ error: "label_required" }, 400);
+        patchPayload.label = label;
+      }
+      if (body.device_id !== undefined) patchPayload.device_id = cleanText(body.device_id, 200);
+      if (body.device_name !== undefined) patchPayload.device_name = cleanText(body.device_name, 160);
+      if (body.model !== undefined) patchPayload.model = cleanText(body.model, 120);
+      if (body.soc !== undefined) patchPayload.soc = cleanText(body.soc, 120);
+      if (body.gpu !== undefined) patchPayload.gpu = cleanText(body.gpu, 120);
+      if (body.ram !== undefined) patchPayload.ram = cleanText(body.ram, 24);
+      if (body.resolution !== undefined) {
+        patchPayload.resolution = cleanText(body.resolution, 32).replace(/×/g, "x");
+      }
+      if (body.android_version !== undefined) {
+        patchPayload.android_version = cleanText(body.android_version, 24);
+      }
+
+      if (body.is_default === true) {
+        await restRequest(
+          `/rest/v1/user_device_profiles?user_id=eq.${encodeURIComponent(userId)}`,
+          {
+            method: "PATCH",
+            body: JSON.stringify({ is_default: false }),
+          },
+        );
+        patchPayload.is_default = true;
+      } else if (body.is_default === false) {
+        patchPayload.is_default = false;
+      }
+
+      const res = await restRequest(
+        `/rest/v1/user_device_profiles?id=eq.${encodeURIComponent(id)}&user_id=eq.${encodeURIComponent(userId)}`,
+        {
+          method: "PATCH",
+          headers: { Prefer: "return=representation" },
+          body: JSON.stringify(patchPayload),
+        },
+      );
+      if (!res.ok) {
+        console.error("Failed updating device profile:", res.status, res.data);
+        return json({ error: "device_update_failed" }, 500);
+      }
+      const rows = Array.isArray(res.data) ? res.data : [];
+      if (!rows.length) return json({ error: "not_found" }, 404);
+      return json({ ok: true, device: rows[0] });
+    }
+
+    if (request.method === "DELETE" && path === "devices") {
+      const id = cleanText(url.searchParams.get("id") || "", 64);
+      if (!isUuid(id)) return json({ error: "invalid_device_id" }, 400);
+
+      const res = await restRequest(
+        `/rest/v1/user_device_profiles?id=eq.${encodeURIComponent(id)}&user_id=eq.${encodeURIComponent(userId)}`,
+        {
+          method: "DELETE",
+          headers: { Prefer: "return=representation" },
+        },
+      );
+      if (!res.ok) {
+        console.error("Failed deleting device profile:", res.status, res.data);
+        return json({ error: "device_delete_failed" }, 500);
+      }
+      return json({ ok: true });
+    }
+
+    if (request.method === "POST" && path === "link-legacy") {
+      const body = await readJsonBody(request, 2048);
+      if (!body?.token) return json({ error: "missing_token" }, 400);
+      const tokenHash = await hashLegacyToken(body.token);
+      const result = await rpc("napl_link_legacy_token", {
+        p_user_id: userId,
+        p_token_hash: tokenHash,
+      });
+      return json(result || { ok: true, linked_votes: 0, linked_reports: 0 });
+    }
+
+    if (request.method === "GET" && path === "activity") {
+      const result = await rpc("napl_get_user_activity", {
+        p_user_id: userId,
+      });
+      return json(result || { ratings: [], reports: [] });
+    }
+
+    if (request.method === "POST" && path === "delete-account") {
+      // Delete synced rows and unlink owned history via FK cascades/set null.
+      const deleteResp = await fetch(
+        `${getSupabaseUrl()}/auth/v1/admin/users/${encodeURIComponent(userId)}`,
+        {
+          method: "DELETE",
+          headers: serviceHeaders(),
+        },
+      );
+      if (!deleteResp.ok) {
+        console.error("Failed deleting auth user:", deleteResp.status);
+        return json({ error: "account_delete_failed" }, 500);
+      }
+      return json({ ok: true });
+    }
+
+    return json({ error: "not_found" }, 404);
+  } catch (error) {
+    const status = (error as Error & { status?: number })?.status;
+    const message = error instanceof Error ? error.message : "server_error";
+    if (status === 413) return json({ error: "body_too_large" }, 413);
+    if (message === "invalid_token") return json({ error: "invalid_token" }, 400);
+    console.error("Account function error:", error);
+    return json({ error: "server_error" }, 500);
+  }
+});
