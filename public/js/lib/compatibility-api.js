@@ -10,7 +10,7 @@ import {
     REPORT_LINK_API_URL,
     USER_DEVICE_STORAGE_KEY,
 } from "./config.js";
-import { getRatingToken, getStoredRatingToken } from "./ratings.js";
+import { getRatingToken, getStoredRatingToken } from "./ratings.js?v=2";
 import { loadCommunitySummary } from "./community-summary.js";
 import { getAccessToken } from "./auth.js";
 
