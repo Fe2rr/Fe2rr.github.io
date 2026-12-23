@@ -1,6 +1,6 @@
 /* NAPL popularity service — GitHub snapshot for reads, dwell-gated & bot-filtered writes. */
 import { createSlug } from "./helpers.js";
-import { POPULARITY_API_BASE } from "./config.js";
+import { POPULARITY_API_BASE } from "./config.js?v=2";
 import { loadCommunitySummary } from "./community-summary.js";
 
 const POPULARITY_CACHE_TTL_MS = 30 * 60 * 1000;

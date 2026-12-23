@@ -2,49 +2,21 @@
    NAPL — OPTIONAL ACCOUNTS & SAVED DEVICE PROFILES
    ========================================================= */
 
-#account-button {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 36px;
-  height: 36px;
-  border-radius: var(--radius-md);
-  color: var(--text-secondary);
-  background: transparent;
-  border: 1px solid transparent;
-  transition:
-    background-color var(--duration-fast) var(--ease-out),
-    border-color var(--duration-fast) var(--ease-out),
-    color var(--duration-fast) var(--ease-out),
-    transform var(--duration-fast) var(--ease-out);
-}
-
-#account-button:hover,
-#account-button.is-open {
-  background: var(--surface-2);
-  border-color: var(--border-subtle);
-  color: var(--text-strong);
-}
-
 #account-button.is-authenticated {
   color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--border-subtle));
 }
 
 #account-button.is-authenticated::after {
   content: "";
   position: absolute;
-  top: 6px;
-  right: 6px;
+  top: 7px;
+  right: 7px;
   width: 7px;
   height: 7px;
   border-radius: 999px;
   background: var(--accent);
-  box-shadow: 0 0 0 2px var(--surface-header);
-}
-
-#account-button:active {
-  transform: scale(0.95);
+  box-shadow: 0 0 0 2px var(--surface-1);
 }
 
 .side-menu-account-button {

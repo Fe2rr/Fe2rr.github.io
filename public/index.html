@@ -157,22 +157,49 @@
         })();
     </script>
 
-    <link rel="modulepreload" href="js/home.js?v=87">
+    <link rel="modulepreload" href="js/home.js?v=88">
+    <link rel="modulepreload" href="js/lib/config.js?v=2">
     <link rel="modulepreload" href="js/lib/helpers.js">
     <link rel="modulepreload" href="js/lib/catalog-schema.js">
     <link rel="modulepreload" href="js/lib/data.js">
+    <link rel="modulepreload" href="js/lib/community-summary.js">
     <link rel="modulepreload" href="js/lib/cover-fallback.js">
-    <link rel="modulepreload" href="js/ui/categories.js?v=32">
+    <link rel="modulepreload" href="js/lib/favorites.js?v=2">
+    <link rel="modulepreload" href="js/lib/favorite-notifications.js?v=2">
+    <link rel="modulepreload" href="js/lib/popularity.js">
+    <link rel="modulepreload" href="js/lib/auth.js?v=6">
+    <link rel="modulepreload" href="js/lib/ratings.js?v=3">
+    <link rel="modulepreload" href="js/lib/compatibility-api.js?v=7">
+    <link rel="modulepreload" href="js/lib/account-sync.js?v=7">
+    <link rel="modulepreload" href="js/ui/account.js?v=7">
+    <link rel="modulepreload" href="js/ui/categories.js?v=33">
     <link rel="modulepreload" href="js/ui/game-card.js?v=20">
 
-    <link rel="stylesheet" href="assets/css/main.css?v=29">
+    <link rel="stylesheet" href="assets/css/main.css?v=30">
     <link rel="stylesheet" href="assets/css/components.css?v=73">
     <link rel="stylesheet" href="assets/css/loading.css?v=7">
     <link rel="stylesheet" href="assets/css/home.css?v=54">
-    <link rel="stylesheet" href="assets/css/game.css?v=68">
-    <link rel="stylesheet" href="assets/css/compatibility.css?v=25">
     <link rel="stylesheet" href="assets/css/skeleton.css?v=31">
-    <link rel="stylesheet" href="assets/css/account.css?v=1">
+    <link id="css-game" rel="stylesheet" href="assets/css/game.css?v=68" media="print" onload="this.media='all'">
+    <link id="css-compat" rel="stylesheet" href="assets/css/compatibility.css?v=25" media="print" onload="this.media='all'">
+    <link id="css-account" rel="stylesheet" href="assets/css/account.css?v=2" media="print" onload="this.media='all'">
+    <script>
+        (function () {
+            var v = document.documentElement.getAttribute("data-initial-view");
+            if (v === "game") {
+                var g = document.getElementById("css-game");
+                if (g) g.media = "all";
+            } else if (v === "compatibility") {
+                var c = document.getElementById("css-compat");
+                if (c) c.media = "all";
+            }
+        })();
+    </script>
+    <noscript>
+        <link rel="stylesheet" href="assets/css/game.css?v=68">
+        <link rel="stylesheet" href="assets/css/compatibility.css?v=25">
+        <link rel="stylesheet" href="assets/css/account.css?v=2">
+    </noscript>
     <!-- Google Tag Manager (deferred to avoid competing with initial paint) -->
     <script>
         (function(w,d,s,l,i){
@@ -1419,7 +1446,7 @@
     </svg>
 </button>
 
-<script type="module" src="js/home.js?v=85"></script>
+<script type="module" src="js/home.js?v=88"></script>
 
 
 </body>

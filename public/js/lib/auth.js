@@ -11,7 +11,7 @@
  *   return URL restoration cleanly.
  */
 
-import { ACCOUNT_API_URL, SUPABASE_AUTH_AUTHORIZE_URL } from "./config.js";
+import { ACCOUNT_API_URL, SUPABASE_AUTH_AUTHORIZE_URL } from "./config.js?v=2";
 
 const PKCE_VERIFIER_KEY = "napl_oauth_pkce_verifier_v1";
 const OAUTH_STARTED_AT_KEY = "napl_oauth_started_at_v1";

@@ -26,8 +26,8 @@ import {
     getPopularVisits,
     ensureAllTimePopular,
 } from "../lib/popularity.js";
-import { loadPortRatings } from "../lib/ratings.js";
-import { loadAllCompatibilitySummaries } from "../lib/compatibility-api.js?v=5";
+import { loadPortRatings } from "../lib/ratings.js?v=3";
+import { loadAllCompatibilitySummaries } from "../lib/compatibility-api.js?v=7";
 import {
     createHomeGameCard,
     getRepresentativePort,

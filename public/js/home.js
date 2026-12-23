@@ -16,9 +16,9 @@ import { initNotifications, syncGameCardUpdateBadges } from "./ui/notifications.
 import { initSearch } from "./ui/search.js?v=5";
 import { initThemeToggle, syncThemeFromStorage } from "./ui/theme.js?v=6";
 import { renderErrorBox, renderListSkeletons } from "./ui/loading.js";
-import { createCategoryController } from "./ui/categories.js?v=32";
+import { createCategoryController } from "./ui/categories.js?v=33";
 import { createSpotlightController } from "./ui/spotlight.js?v=13";
-import { initAccount } from "./ui/account.js?v=6";
+import { initAccount } from "./ui/account.js?v=7";
 
 initThemeToggle();
 initAccount();
@@ -479,7 +479,7 @@ let gameViewControllerPromise = null;
 function getGameViewController() {
     if (gameViewController) return Promise.resolve(gameViewController);
     if (!gameViewControllerPromise) {
-        gameViewControllerPromise = import("./ui/game-view.js?v=32")
+        gameViewControllerPromise = import("./ui/game-view.js?v=33")
             .then(({ createGameViewController }) => {
                 gameViewController = createGameViewController();
                 return gameViewController;
@@ -497,7 +497,7 @@ let compatViewControllerPromise = null;
 function getCompatViewController() {
     if (compatViewController) return Promise.resolve(compatViewController);
     if (!compatViewControllerPromise) {
-        compatViewControllerPromise = import("./ui/compat-view.js?v=20")
+        compatViewControllerPromise = import("./ui/compat-view.js?v=21")
             .then(({ createCompatViewController }) => {
                 compatViewController = createCompatViewController();
                 if (state.catalog) {
@@ -1241,7 +1241,6 @@ async function initHomePage() {
             state.platformOrder = catalog.platformOrder;
 
             notificationsController.setCatalogGames(state.games);
-            syncFavoriteNotificationsWithCatalog(state.games);
 
             renderHeroStats(catalog);
             searchController.setGames(state.games);
@@ -1267,22 +1266,26 @@ async function initHomePage() {
             if (state.activePage === "home") {
             }
 
+            const runDeferredBootWork = () => {
+                syncFavoriteNotificationsWithCatalog(state.games);
+                syncGameCardUpdateBadges();
+                navController.renderPlatforms(
+                    state.platformOrder,
+                    state.games
+                );
+            };
             if (typeof window.requestAnimationFrame === "function") {
                 window.requestAnimationFrame(() => {
-                    navController.renderPlatforms(
-                        state.platformOrder,
-                        state.games
-                    );
+                    runDeferredBootWork();
                 });
             } else {
-                navController.renderPlatforms(state.platformOrder, state.games);
+                setTimeout(runDeferredBootWork, 0);
             }
         };
 
-        const [catalog] = await Promise.all([
-            initialCatalogPromise.catch(() => loadCatalog()),
-            initialManifestPromise,
-        ]);
+        // Do not block initial catalog text/card DOM on assets/covers/manifest.json.
+        // cover-fallback.js already awaits preloadCoverManifest() per image before any fallback.
+        const catalog = await initialCatalogPromise.catch(() => loadCatalog());
         applyCatalog(catalog);
 
         const CATALOG_RECHECK_MS = 10 * 60 * 1000;

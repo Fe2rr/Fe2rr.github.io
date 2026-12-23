@@ -31,7 +31,7 @@ import {
     isNonUniqueProjectName,
     findGamesUsingApp,
     createGamesUsingAppSection,
-} from "./multi-game-apps.js";
+} from "./multi-game-apps.js?v=4";
 import {
     COMPAT_STATUSES,
     COMPAT_INPUT_METHODS,
@@ -47,11 +47,11 @@ import {
     setStoredUserDevice,
     parseDeviceDisplayParts,
     groupIdenticalCompatReports,
-} from "../lib/compatibility-api.js?v=5";
+} from "../lib/compatibility-api.js?v=7";
 import {
     getSavedDeviceProfiles,
     subscribeDeviceProfiles,
-} from "../lib/account-sync.js?v=4";
+} from "../lib/account-sync.js?v=7";
 
 
 let ratingPopoverEventsInitialized = false;

@@ -10,9 +10,9 @@ import {
     RATINGS_API_BASE,
     RATINGS_READ_API_URL,
     RATING_TOKEN_STORAGE_KEY,
-} from "./config.js";
+} from "./config.js?v=2";
 import { loadCommunitySummary } from "./community-summary.js";
-import { getAccessToken } from "./auth.js";
+import { getAccessToken } from "./auth.js?v=6";
 
 const MY_VOTES_STORAGE_KEY = "napl_my_votes_v1";
 const MY_VOTES_TTL_MS = 24 * 60 * 60 * 1000;

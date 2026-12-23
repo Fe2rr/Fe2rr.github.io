@@ -21,7 +21,7 @@ import {
     getStoredUserDevice,
     getMyCompatReportsList,
     getPopularHardwarePresets,
-} from "../lib/compatibility-api.js?v=5";
+} from "../lib/compatibility-api.js?v=7";
 import { createPlatformIcon } from "./platform-icons.js";
 
 const FALLBACK_POPULAR_SOCS = [

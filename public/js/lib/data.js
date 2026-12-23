@@ -7,7 +7,7 @@
  */
 
 import { hydrateCatalog } from "./catalog-schema.js";
-import { resolveCatalogApiBase } from "./config.js";
+import { resolveCatalogApiBase } from "./config.js?v=2";
 
 let catalogPromise = null;
 let lastLoadedVersion = "";

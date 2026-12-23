@@ -370,7 +370,8 @@ header h1,
 
 #menu-button,
 #search-button,
-#notifications-button {
+#notifications-button,
+#account-button {
   width: 40px;
   height: 40px;
   display: inline-flex;
@@ -415,14 +416,17 @@ header h1,
 
 #menu-button svg,
 #search-button svg,
-#notifications-button svg {
+#notifications-button svg,
+#account-button svg {
   transition: transform var(--duration-fast) var(--ease-out);
 }
 
 #menu-button:hover,
 #search-button:hover,
 #notifications-button:hover,
-#notifications-button.is-open {
+#notifications-button.is-open,
+#account-button:hover,
+#account-button.is-open {
   background: var(--surface-2);
   border-color: var(--border-strong);
   color: var(--accent);
@@ -430,13 +434,15 @@ header h1,
 
 #menu-button:hover svg,
 #search-button:hover svg,
-#notifications-button:hover svg {
+#notifications-button:hover svg,
+#account-button:hover svg {
   transform: scale(1.08);
 }
 
 #menu-button:active,
 #search-button:active,
-#notifications-button:active {
+#notifications-button:active,
+#account-button:active {
   transform: scale(0.94);
 }
 
@@ -447,7 +453,8 @@ header h1,
   align-items: center;
 }
 
-#notifications-button {
+#notifications-button,
+#account-button {
   position: relative;
 }
 
@@ -840,7 +847,8 @@ html[data-theme="light"] .notification-type-tag.is-port-update {
 
   #menu-button,
   #search-button,
-  #notifications-button {
+  #notifications-button,
+  #account-button {
     width: 36px;
     height: 36px;
   }
@@ -1649,6 +1657,7 @@ footer p {
   #menu-button:active,
   #search-button:active,
   #notifications-button:active,
+  #account-button:active,
   #menu-close:active,
   #home-button:active,
   .platform-button:active {

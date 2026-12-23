@@ -14,7 +14,7 @@ import {
     parseGithubRepo,
     parseGitlabProject,
 } from "./source-parsers.js";
-import { LOOKUP_METADATA_API_URL } from "./config.js";
+import { LOOKUP_METADATA_API_URL } from "./config.js?v=2";
 
 const LEGACY_PAT_SESSION_KEY = "napl_github_pat_v1";
 const VAULT_STORAGE_KEY = "napl_github_vault_v1";

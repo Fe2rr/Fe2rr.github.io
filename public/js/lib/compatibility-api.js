@@ -9,10 +9,10 @@ import {
     COMPATIBILITY_API_URL,
     REPORT_LINK_API_URL,
     USER_DEVICE_STORAGE_KEY,
-} from "./config.js";
-import { getRatingToken, getStoredRatingToken } from "./ratings.js?v=2";
+} from "./config.js?v=2";
+import { getRatingToken, getStoredRatingToken } from "./ratings.js?v=3";
 import { loadCommunitySummary } from "./community-summary.js";
-import { getAccessToken } from "./auth.js";
+import { getAccessToken } from "./auth.js?v=6";
 
 let devicesCache = null;
 let devicesPromise = null;
