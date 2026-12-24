@@ -198,6 +198,7 @@ export function getGameCompatibilityAggregate(game, compatMap) {
         playable: 0,
         playablePct: null,
         dominantTier: "empty",
+        portId: "",
         counts: {
             playable_60: 0,
             playable_30: 0,
@@ -210,51 +211,84 @@ export function getGameCompatibilityAggregate(game, compatMap) {
         return empty;
     }
 
-    let playable_60 = 0;
-    let playable_30 = 0;
-    let low_fps = 0;
-    let crash = 0;
+    let best = null;
 
     for (const port of game.ports) {
         const portId = String(port?.portId || "").trim();
         if (!portId) continue;
         const entry = compatMap[portId];
         if (!entry || typeof entry !== "object") continue;
+
+        let playable_60 = 0;
+        let playable_30 = 0;
+        let low_fps = 0;
+        let crash = 0;
         const counts = entry.counts;
         if (counts && typeof counts === "object") {
-            playable_60 += Math.max(0, Number(counts.playable_60) || 0);
-            playable_30 += Math.max(0, Number(counts.playable_30) || 0);
-            low_fps += Math.max(0, Number(counts.low_fps) || 0);
-            crash += Math.max(0, Number(counts.crash) || 0);
+            playable_60 = Math.max(0, Number(counts.playable_60) || 0);
+            playable_30 = Math.max(0, Number(counts.playable_30) || 0);
+            low_fps = Math.max(0, Number(counts.low_fps) || 0);
+            crash = Math.max(0, Number(counts.crash) || 0);
         } else {
-            playable_30 += Math.max(0, Number(entry.yes) || 0);
-            crash += Math.max(0, Number(entry.no) || 0);
+            playable_30 = Math.max(0, Number(entry.yes) || 0);
+            crash = Math.max(0, Number(entry.no) || 0);
+        }
+
+        const playable = playable_60 + playable_30;
+        const total = playable + low_fps + crash;
+        if (total <= 0) continue;
+
+        const playableRatio = playable / total;
+        const playablePct = Math.round(playableRatio * 100);
+        const fps60Ratio = playable_60 / total;
+
+        const isBetter =
+            !best ||
+            playablePct > best.playablePct ||
+            (playablePct === best.playablePct && fps60Ratio > best.fps60Ratio) ||
+            (playablePct === best.playablePct &&
+                fps60Ratio === best.fps60Ratio &&
+                total > best.total) ||
+            (playablePct === best.playablePct &&
+                fps60Ratio === best.fps60Ratio &&
+                total === best.total &&
+                playable > best.playable);
+
+        if (isBetter) {
+            best = {
+                portId,
+                total,
+                playable,
+                playablePct,
+                fps60Ratio,
+                counts: { playable_60, playable_30, low_fps, crash },
+            };
         }
     }
 
-    const playable = playable_60 + playable_30;
-    const total = playable + low_fps + crash;
-    if (total <= 0) {
+    if (!best) {
         return empty;
     }
 
-    const playablePct = Math.round((playable / total) * 100);
+    const { playable_60, playable_30, low_fps } = best.counts;
+    const { crash } = best.counts;
     let dominantTier = "playable-30";
-    if (playablePct >= 70 && playable_60 >= playable_30) {
+    if (best.playablePct >= 70 && playable_60 >= playable_30) {
         dominantTier = "playable-60";
-    } else if (playablePct >= 60) {
+    } else if (best.playablePct >= 60) {
         dominantTier = "playable-30";
-    } else if (low_fps >= crash && playablePct >= 30) {
+    } else if (low_fps >= crash && best.playablePct >= 30) {
         dominantTier = "low-fps";
     } else {
         dominantTier = "crash";
     }
 
     return {
-        total,
-        playable,
-        playablePct,
+        total: best.total,
+        playable: best.playable,
+        playablePct: best.playablePct,
         dominantTier,
+        portId: best.portId,
         counts: { playable_60, playable_30, low_fps, crash },
     };
 }

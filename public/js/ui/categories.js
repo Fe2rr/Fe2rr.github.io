@@ -26,8 +26,11 @@ import {
     getPopularVisits,
     ensureAllTimePopular,
 } from "../lib/popularity.js";
-import { loadPortRatings } from "../lib/ratings.js?v=3";
-import { loadAllCompatibilitySummaries } from "../lib/compatibility-api.js?v=7";
+import { loadPortRatings, subscribeRatingUpdates } from "../lib/ratings.js?v=4";
+import {
+    loadAllCompatibilitySummaries,
+    subscribeCompatibilityUpdates,
+} from "../lib/compatibility-api.js?v=9";
 import {
     createHomeGameCard,
     getRepresentativePort,
@@ -35,7 +38,7 @@ import {
     getGameCompatibilityAggregate,
     updateHomeCardRating,
     updateHomeCardCompat,
-} from "./game-card.js?v=20";
+} from "./game-card.js?v=21";
 import { createPlatformIcon } from "./platform-icons.js";
 import {
     isDualScreen,
@@ -1311,6 +1314,18 @@ export function createCategoryController(state, options = {}) {
         }
         return portCompatPromise;
     }
+
+    subscribeRatingUpdates((portId, rating) => {
+        if (!portId || !rating || !portRatingsMap) return;
+        portRatingsMap[portId] = rating;
+        patchRenderedCardRatings();
+    });
+
+    subscribeCompatibilityUpdates((portId, summary) => {
+        if (!portId || !summary || !portCompatMap) return;
+        portCompatMap[portId] = summary;
+        patchRenderedCardCompat();
+    });
 
     function buildGameCardElement(game, returnUrl, loading = "lazy") {
         const hasScopedPortFilter = Boolean(

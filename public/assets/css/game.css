@@ -2292,6 +2292,10 @@ html[data-theme="light"] .port-compat-choice.selected.is-crash {
   border-color: var(--accent);
 }
 
+.port-compat-version-input.is-invalid {
+  border-color: var(--danger, #f87171);
+}
+
 .port-compat-specs-row {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

@@ -40,6 +40,8 @@ import {
     normalizeCompatPortVersion,
     normalizeCompatRam,
     normalizeCompatResolution,
+    parseCompatRamInput,
+    parseCompatResolutionInput,
     normalizeCompatInputMethods,
     loadDevices,
     searchDevices,
@@ -47,11 +49,11 @@ import {
     setStoredUserDevice,
     parseDeviceDisplayParts,
     groupIdenticalCompatReports,
-} from "../lib/compatibility-api.js?v=7";
+} from "../lib/compatibility-api.js?v=9";
 import {
     getSavedDeviceProfiles,
     subscribeDeviceProfiles,
-} from "../lib/account-sync.js?v=7";
+} from "../lib/account-sync.js?v=8";
 
 
 let ratingPopoverEventsInitialized = false;
@@ -844,7 +846,8 @@ function createPortCompatibility(
     ramInput.className = "port-compat-version-input port-compat-spec-input";
     ramInput.maxLength = 24;
     ramInput.autocomplete = "off";
-    ramInput.placeholder = "e.g. 8 GB";
+    ramInput.placeholder = "e.g. 4, 8, 12 GB";
+    ramInput.title = "Whole number in GB (e.g. 2, 4, 12 GB)";
 
     ramField.append(ramLabel, ramInput);
 
@@ -863,7 +866,8 @@ function createPortCompatibility(
     resolutionInput.className = "port-compat-version-input port-compat-spec-input";
     resolutionInput.maxLength = 32;
     resolutionInput.autocomplete = "off";
-    resolutionInput.placeholder = "e.g. 1280x720";
+    resolutionInput.placeholder = "x1.5, 1650x720, 80%";
+    resolutionInput.title = "Format: x1, x1.5, 1650x720, or 80%";
 
     resolutionField.append(resolutionLabel, resolutionInput);
     specsRow.append(ramField, resolutionField);
@@ -961,11 +965,113 @@ function createPortCompatibility(
     let selectedDevice = getStoredUserDevice();
     let devicesList = null;
 
+    function getRamForDevice(device) {
+        const directRam = normalizeCompatRam(
+            device?.ram ?? device?.ram_gb ?? device?.ramGb
+        );
+        if (directRam) return directRam;
+        const deviceId = String(device?.id || "").trim();
+        if (!deviceId) return "";
+        const matchingProfile = getSavedDeviceProfiles().find(
+            (profile) =>
+                String(profile?.device_id || "").trim() === deviceId &&
+                Boolean(normalizeCompatRam(profile?.ram))
+        );
+        return matchingProfile ? normalizeCompatRam(matchingProfile.ram) : "";
+    }
+
+    function syncSpecFieldValidation(inputEl, parsed) {
+        const invalid = !parsed.valid;
+        inputEl.classList.toggle("is-invalid", invalid);
+        inputEl.setAttribute("aria-invalid", invalid ? "true" : "false");
+    }
+
+    function validateSpecFields({ normalize = false } = {}) {
+        const ramResult = parseCompatRamInput(ramInput.value);
+        const resResult = parseCompatResolutionInput(resolutionInput.value);
+        syncSpecFieldValidation(ramInput, ramResult);
+        syncSpecFieldValidation(resolutionInput, resResult);
+        if (normalize) {
+            if (ramResult.valid) ramInput.value = ramResult.value;
+            if (resResult.valid) resolutionInput.value = resResult.value;
+        }
+        return { ramResult, resResult };
+    }
+
+    function prefillRamFromSelectedDevice({ overwrite = false } = {}) {
+        if (!overwrite && ramInput.value.trim()) return false;
+        const deviceRam = getRamForDevice(selectedDevice);
+        if (!deviceRam) return false;
+        ramInput.value = deviceRam;
+        syncSpecFieldValidation(ramInput, { valid: true, value: deviceRam });
+        return true;
+    }
+
+    function syncSavedProfileSelection() {
+        const deviceId = String(selectedDevice?.id || "").trim();
+        if (!deviceId) {
+            savedProfileSelect.value = "";
+            return;
+        }
+        const match = getSavedDeviceProfiles().find(
+            (profile) => String(profile?.device_id || "").trim() === deviceId
+        );
+        savedProfileSelect.value = match ? match.id : "";
+    }
+
+    const clearSpecErrorFeedback = (prefix) => {
+        if (feedback.classList.contains("error") && feedback.textContent.startsWith(prefix)) {
+            setCompatFeedback(
+                selectedStatus && selectedDevice?.id
+                    ? "Ready to submit."
+                    : "Choose a performance level and select an exact device."
+            );
+        }
+    };
+
+    ramInput.addEventListener("input", () => {
+        const parsed = parseCompatRamInput(ramInput.value);
+        if (parsed.valid || !ramInput.value.trim()) {
+            syncSpecFieldValidation(ramInput, { valid: true, value: parsed.value });
+            clearSpecErrorFeedback("RAM ");
+        }
+    });
+    ramInput.addEventListener("blur", () => {
+        const parsed = parseCompatRamInput(ramInput.value);
+        syncSpecFieldValidation(ramInput, parsed);
+        if (parsed.valid) {
+            ramInput.value = parsed.value;
+            clearSpecErrorFeedback("RAM ");
+        } else {
+            setCompatFeedback("RAM must be a whole number in GB (e.g. 2, 4, 12 GB).", "error");
+        }
+    });
+
+    resolutionInput.addEventListener("input", () => {
+        const parsed = parseCompatResolutionInput(resolutionInput.value);
+        if (parsed.valid || !resolutionInput.value.trim()) {
+            syncSpecFieldValidation(resolutionInput, { valid: true, value: parsed.value });
+            clearSpecErrorFeedback("Resolution ");
+        }
+    });
+    resolutionInput.addEventListener("blur", () => {
+        const parsed = parseCompatResolutionInput(resolutionInput.value);
+        syncSpecFieldValidation(resolutionInput, parsed);
+        if (parsed.valid) {
+            resolutionInput.value = parsed.value;
+            clearSpecErrorFeedback("Resolution ");
+        } else {
+            setCompatFeedback("Resolution must be x1, x1.5, 1650x720, or 80%.", "error");
+        }
+    });
+
     async function applySavedProfile(profile) {
         if (!profile) return;
         const displayModel = profile.model || profile.device_name || profile.label;
-        if (profile.ram) {
-            ramInput.value = normalizeCompatRam(profile.ram);
+        const profileRam = normalizeCompatRam(profile.ram);
+        if (profileRam) {
+            ramInput.value = profileRam;
+            syncSpecFieldValidation(ramInput, { valid: true, value: profileRam });
         }
 
         const savedId = String(profile.device_id || "").trim();
@@ -975,7 +1081,9 @@ function createPortCompatibility(
                 name: profile.device_name || displayModel,
                 model: displayModel,
                 soc: profile.soc || "",
+                ...(profileRam ? { ram: profileRam } : {}),
             };
+            setStoredUserDevice(selectedDevice);
             resultsBox.hidden = true;
             updateSelectedDeviceUI();
             updateCompatSubmitState();
@@ -999,12 +1107,21 @@ function createPortCompatibility(
                     String(d.name || "").trim().toLowerCase() === normalizedQuery
             );
             if (exact) {
+                const resolvedRam =
+                    profileRam ||
+                    normalizeCompatRam(exact.ram ?? exact.ram_gb ?? exact.ramGb);
                 selectedDevice = {
                     id: exact.id,
                     name: exact.name,
                     model: exact.model || exact.name,
                     soc: exact.soc || profile.soc || "",
+                    ...(resolvedRam ? { ram: resolvedRam } : {}),
                 };
+                if (resolvedRam) {
+                    ramInput.value = resolvedRam;
+                    syncSpecFieldValidation(ramInput, { valid: true, value: resolvedRam });
+                }
+                setStoredUserDevice(selectedDevice);
                 resultsBox.hidden = true;
                 updateSelectedDeviceUI();
                 updateCompatSubmitState();
@@ -1013,11 +1130,19 @@ function createPortCompatibility(
             }
             if (matches.length > 0) {
                 renderDeviceResults(matches);
-                setCompatFeedback("RAM and resolution filled — select the exact device from the list.");
+                setCompatFeedback(
+                    profileRam
+                        ? "RAM filled — select the exact device from the list."
+                        : "Select the exact device from the list."
+                );
                 return;
             }
         }
-        setCompatFeedback("RAM and resolution filled — search and select your device from the list.");
+        setCompatFeedback(
+            profileRam
+                ? "RAM filled — search and select your device from the list."
+                : "Search and select your device from the list."
+        );
     }
 
     function syncSavedProfilesDropdown() {
@@ -1038,7 +1163,7 @@ function createPortCompatibility(
         for (const profile of profiles) {
             const option = document.createElement("option");
             option.value = profile.id;
-            const detail = [profile.model || "", profile.ram || ""]
+            const detail = [profile.model || "", normalizeCompatRam(profile.ram)]
                 .filter(Boolean)
                 .join(" · ");
             option.textContent = detail
@@ -1046,6 +1171,7 @@ function createPortCompatibility(
                 : profile.label;
             savedProfileSelect.appendChild(option);
         }
+        syncSavedProfileSelection();
     }
 
     savedProfileSelect.addEventListener("change", () => {
@@ -1058,8 +1184,10 @@ function createPortCompatibility(
     subscribeDeviceProfiles(() => {
         if (!popover.isConnected) return;
         syncSavedProfilesDropdown();
+        prefillRamFromSelectedDevice({ overwrite: false });
     });
     syncSavedProfilesDropdown();
+    prefillRamFromSelectedDevice({ overwrite: false });
     let loadingDevices = false;
     let submitting = false;
 
@@ -1146,13 +1274,20 @@ function createPortCompatibility(
             }
 
             option.addEventListener("click", () => {
+                const resolvedRam = getRamForDevice(device);
                 selectedDevice = {
                     id: device.id,
                     name: device.name,
                     model: device.model || device.name,
                     soc: device.soc || "",
+                    ...(resolvedRam ? { ram: resolvedRam } : {}),
                 };
+                if (resolvedRam) {
+                    ramInput.value = resolvedRam;
+                    syncSpecFieldValidation(ramInput, { valid: true, value: resolvedRam });
+                }
                 setStoredUserDevice(selectedDevice);
+                syncSavedProfileSelection();
                 resultsBox.hidden = true;
                 updateSelectedDeviceUI();
                 updateCompatSubmitState();
@@ -1203,6 +1338,18 @@ function createPortCompatibility(
             return;
         }
 
+        const { ramResult, resResult } = validateSpecFields({ normalize: true });
+        if (!ramResult.valid) {
+            ramInput.focus();
+            setCompatFeedback("RAM must be a whole number in GB (e.g. 2, 4, 12 GB).", "error");
+            return;
+        }
+        if (!resResult.valid) {
+            resolutionInput.focus();
+            setCompatFeedback("Resolution must be x1, x1.5, 1650x720, or 80%.", "error");
+            return;
+        }
+
         submitting = true;
         updateCompatSubmitState();
         setCompatFeedback("Saving compatibility report...");
@@ -1216,8 +1363,8 @@ function createPortCompatibility(
                 deviceSoc: selectedDevice.soc,
                 status: selectedStatus,
                 portVersion: versionInput.value,
-                ram: ramInput.value,
-                resolution: resolutionInput.value,
+                ram: ramResult.value,
+                resolution: resResult.value,
                 inputMethods: normalizeCompatInputMethods(
                     Array.from(selectedInputs)
                 ),
@@ -1268,23 +1415,32 @@ function createPortCompatibility(
                         }
                     }
                     versionInput.value = myReport.portVersion || defaultPortVersion;
-                    ramInput.value = myReport.ram || "";
-                    resolutionInput.value = myReport.resolution || "";
+                    ramInput.value = normalizeCompatRam(myReport.ram) || getRamForDevice(selectedDevice) || "";
+                    resolutionInput.value = normalizeCompatResolution(myReport.resolution) || "";
+                    syncSpecFieldValidation(ramInput, { valid: true, value: ramInput.value });
+                    syncSpecFieldValidation(resolutionInput, { valid: true, value: resolutionInput.value });
                     selectedInputs.clear();
                     for (const methodId of myReport.inputMethods || []) {
                         selectedInputs.add(methodId);
                     }
                     syncInputMethodButtonsUI();
                     updateCompatSubmitState();
-                } else if (!versionInput.value.trim()) {
-                    versionInput.value = defaultPortVersion;
+                } else {
+                    if (!versionInput.value.trim()) {
+                        versionInput.value = defaultPortVersion;
+                    }
+                    prefillRamFromSelectedDevice({ overwrite: false });
                 }
             } catch {
-                // Keep defaults when session report cannot be read.
+                prefillRamFromSelectedDevice({ overwrite: false });
             }
-        } else if (!versionInput.value.trim()) {
-            versionInput.value = defaultPortVersion;
+        } else {
+            if (!versionInput.value.trim()) {
+                versionInput.value = defaultPortVersion;
+            }
+            prefillRamFromSelectedDevice({ overwrite: false });
         }
+        syncSavedProfileSelection();
 
         popover.hidden = false;
         trigger.classList.add("is-open");

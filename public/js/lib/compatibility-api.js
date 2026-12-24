@@ -10,7 +10,7 @@ import {
     REPORT_LINK_API_URL,
     USER_DEVICE_STORAGE_KEY,
 } from "./config.js?v=2";
-import { getRatingToken, getStoredRatingToken } from "./ratings.js?v=3";
+import { getRatingToken, getStoredRatingToken } from "./ratings.js?v=4";
 import { loadCommunitySummary } from "./community-summary.js";
 import { getAccessToken } from "./auth.js?v=6";
 
@@ -92,29 +92,84 @@ export function normalizeCompatPortVersion(rawValue) {
     return clean;
 }
 
-export function normalizeCompatRam(rawValue) {
+export function parseCompatRamInput(rawValue) {
     const clean = String(rawValue ?? "")
         .replace(/[\u0000-\u001f\u007f]/g, "")
         .replace(/\s+/g, " ")
-        .trim()
-        .slice(0, 24);
+        .trim();
     if (!clean || clean === "-" || clean === "—" || /^n\/?a$/i.test(clean)) {
-        return "";
+        return { valid: true, value: "" };
     }
-    return clean;
+    const match = clean.match(/^(\d{1,3})\s*(?:gb)?$/i);
+    if (!match) {
+        return { valid: false, value: "" };
+    }
+    const gb = Number.parseInt(match[1], 10);
+    if (!Number.isInteger(gb) || gb < 1 || gb > 128) {
+        return { valid: false, value: "" };
+    }
+    return { valid: true, value: `${gb} GB` };
+}
+
+export function normalizeCompatRam(rawValue) {
+    return parseCompatRamInput(rawValue).value;
+}
+
+export function parseCompatResolutionInput(rawValue) {
+    const clean = String(rawValue ?? "")
+        .replace(/[\u0000-\u001f\u007f]/g, "")
+        .replace(/[×✕]/g, "x")
+        .replace(/\s+/g, " ")
+        .trim();
+    if (!clean || clean === "-" || clean === "—" || /^n\/?a$/i.test(clean)) {
+        return { valid: true, value: "" };
+    }
+
+    // Scale multiplier: x1, x1.5, x2 (also accepts 1.5x and normalizes to x1.5)
+    const scaleMatch =
+        clean.match(/^x\s*(\d+(?:[.,]\d{1,2})?)$/i) ||
+        clean.match(/^(\d+(?:[.,]\d{1,2})?)\s*x$/i);
+    if (scaleMatch) {
+        const factor = Number.parseFloat(scaleMatch[1].replace(",", "."));
+        if (Number.isFinite(factor) && factor > 0 && factor <= 8) {
+            return { valid: true, value: `x${Number(factor.toFixed(2))}` };
+        }
+        return { valid: false, value: "" };
+    }
+
+    // Pixel dimensions: 1650x720
+    const dimsMatch = clean.match(/^(\d{2,5})\s*x\s*(\d{2,5})$/i);
+    if (dimsMatch) {
+        const width = Number.parseInt(dimsMatch[1], 10);
+        const height = Number.parseInt(dimsMatch[2], 10);
+        if (
+            Number.isInteger(width) &&
+            Number.isInteger(height) &&
+            width >= 100 &&
+            width <= 16384 &&
+            height >= 100 &&
+            height <= 16384
+        ) {
+            return { valid: true, value: `${width}x${height}` };
+        }
+        return { valid: false, value: "" };
+    }
+
+    // Percentage: 80%
+    const pctMatch = clean.match(/^(\d+(?:[.,]\d{1,2})?)\s*%$/);
+    if (pctMatch) {
+        const pct = Number.parseFloat(pctMatch[1].replace(",", "."));
+        if (Number.isFinite(pct) && pct > 0 && pct <= 400) {
+            return { valid: true, value: `${Number(pct.toFixed(2))}%` };
+        }
+        return { valid: false, value: "" };
+    }
+
+    return { valid: false, value: "" };
 }
 
 export function normalizeCompatResolution(rawValue) {
-    const clean = String(rawValue ?? "")
-        .replace(/[\u0000-\u001f\u007f]/g, "")
-        .replace(/×/g, "x")
-        .replace(/\s+/g, " ")
-        .trim()
-        .slice(0, 32);
-    if (!clean || clean === "-" || clean === "—" || /^n\/?a$/i.test(clean)) {
-        return "";
-    }
-    return clean;
+    return parseCompatResolutionInput(rawValue).value;
 }
 
 export function normalizeCompatInputMethods(rawValue) {
@@ -253,7 +308,35 @@ function writeCachedCompatibility(data) {
     }
 }
 
-function readCompatOverrides() {
+const compatUpdateListeners = new Set();
+
+export function subscribeCompatibilityUpdates(listener) {
+    if (typeof listener !== "function") return () => {};
+    compatUpdateListeners.add(listener);
+    return () => {
+        compatUpdateListeners.delete(listener);
+    };
+}
+
+function notifyCompatibilityUpdated(portId, summary) {
+    if (!portId || !summary || typeof summary !== "object") return;
+    for (const listener of compatUpdateListeners) {
+        try {
+            listener(portId, summary);
+        } catch {
+            // Keep other listeners running
+        }
+    }
+}
+
+function parseSnapshotTimestamp(snapshot) {
+    const raw = snapshot?.generatedAt;
+    if (!raw) return 0;
+    const ms = Date.parse(raw);
+    return Number.isFinite(ms) ? ms : 0;
+}
+
+function readCompatOverrides(snapshotTimestampMs = 0) {
     try {
         const raw = localStorage.getItem(COMPAT_OVERRIDES_STORAGE_KEY);
         if (!raw) return {};
@@ -273,6 +356,10 @@ function readCompatOverrides() {
                 entry.summary &&
                 typeof entry.summary === "object"
             ) {
+                if (snapshotTimestampMs > 0 && entry.savedAt < snapshotTimestampMs) {
+                    pruned = true;
+                    continue;
+                }
                 active[portId] = normalizeCompatSummary(entry.summary);
             } else {
                 pruned = true;
@@ -730,6 +817,9 @@ function normalizeDeviceRecord(device) {
         .join(" ")
         .toLowerCase();
 
+    const ram = normalizeCompatRam(
+        device?.ram ?? device?.ram_gb ?? device?.ramGb
+    );
     return {
         id,
         name: displayName,
@@ -737,6 +827,7 @@ function normalizeDeviceRecord(device) {
         model,
         soc,
         deviceType,
+        ...(ram ? { ram } : {}),
         lower: searchText,
         modelLower: model.toLowerCase(),
     };
@@ -1053,6 +1144,7 @@ export function getStoredUserDevice() {
             parsed.name.trim()
         ) {
             const parts = parseDeviceDisplayParts(parsed.name, parsed.soc || "");
+            const ram = normalizeCompatRam(parsed.ram);
             return {
                 id: parsed.id,
                 name: parsed.name,
@@ -1062,6 +1154,7 @@ export function getStoredUserDevice() {
                 soc: typeof parsed.soc === "string" && parsed.soc.trim()
                     ? parsed.soc.trim()
                     : parts.soc,
+                ...(ram ? { ram } : {}),
             };
         }
     } catch {
@@ -1076,6 +1169,7 @@ export function setStoredUserDevice(device) {
             localStorage.removeItem(USER_DEVICE_STORAGE_KEY);
             return;
         }
+        const ram = normalizeCompatRam(device.ram);
         localStorage.setItem(
             USER_DEVICE_STORAGE_KEY,
             JSON.stringify({
@@ -1083,6 +1177,7 @@ export function setStoredUserDevice(device) {
                 name: device.name,
                 model: device.model || "",
                 soc: device.soc || "",
+                ...(ram ? { ram } : {}),
             })
         );
     } catch {
@@ -1103,62 +1198,66 @@ export async function loadGameCompatibility(portIds, fresh = false) {
     const missingIds = [];
 
     if (!fresh) {
-        const overrides = readCompatOverrides();
+        // Prefer the static GitHub snapshot (zero Supabase calls) over stale
+        // localStorage entries so newly regenerated snapshots appear immediately,
+        // while keeping local overrides that are newer than the snapshot.
+        let snapshot = null;
+        let snapshotTime = 0;
+        let hasReportDetails = false;
+        try {
+            snapshot = await loadCommunitySummary();
+            snapshotTime = parseSnapshotTimestamp(snapshot);
+            const compatibility = snapshot?.compatibility;
+            const snapshotValues =
+                compatibility && typeof compatibility === "object"
+                    ? Object.values(compatibility)
+                    : [];
+            hasReportDetails =
+                compatibility &&
+                typeof compatibility === "object" &&
+                (snapshotValues.length === 0 ||
+                    snapshotValues.some((item) => Array.isArray(item?.reports)));
+        } catch (error) {
+            console.warn("NAPL: could not load static compatibility snapshot.", error);
+        }
+
+        const overrides = readCompatOverrides(snapshotTime);
+        const fromSnapshot = {};
         for (const id of cleanIds) {
             if (overrides[id]) {
                 cached[id] = overrides[id];
+                continue;
+            }
+            if (hasReportDetails) {
+                const value = snapshot.compatibility[id];
+                fromSnapshot[id] = value
+                    ? normalizeCompatSummary(value)
+                    : {
+                          yes: 0,
+                          no: 0,
+                          total: 0,
+                          counts: {
+                              playable_60: 0,
+                              playable_30: 0,
+                              low_fps: 0,
+                              crash: 0,
+                          },
+                          inputCounts: {
+                              touch: 0,
+                              controller: 0,
+                          },
+                          reports: [],
+                      };
                 continue;
             }
             const value = readCachedCompatibility(id);
             if (value) cached[id] = value;
             else missingIds.push(id);
         }
-        if (missingIds.length === 0) return cached;
-
-        // The scheduled GitHub snapshot includes counts and recent device reports.
-        // Use it for passive page loads so they do not query Supabase.
-        try {
-            const snapshot = await loadCommunitySummary();
-            const compatibility = snapshot?.compatibility;
-            const snapshotValues =
-                compatibility && typeof compatibility === "object"
-                    ? Object.values(compatibility)
-                    : [];
-            const hasReportDetails =
-                compatibility &&
-                typeof compatibility === "object" &&
-                (snapshotValues.length === 0 ||
-                    snapshotValues.some((item) => Array.isArray(item?.reports)));
-
-            if (hasReportDetails) {
-                const fromSnapshot = {};
-                for (const id of missingIds) {
-                    const value = compatibility[id];
-                    fromSnapshot[id] = value
-                        ? normalizeCompatSummary(value)
-                        : {
-                              yes: 0,
-                              no: 0,
-                              total: 0,
-                              counts: {
-                                  playable_60: 0,
-                                  playable_30: 0,
-                                  low_fps: 0,
-                                  crash: 0,
-                              },
-                              inputCounts: {
-                                  touch: 0,
-                                  controller: 0,
-                              },
-                              reports: [],
-                          };
-                }
-                writeCachedCompatibility(fromSnapshot);
-                return { ...cached, ...fromSnapshot };
-            }
-        } catch (error) {
-            console.warn("NAPL: could not load static compatibility snapshot.", error);
+        if (hasReportDetails) {
+            return { ...cached, ...fromSnapshot };
         }
+        if (missingIds.length === 0) return cached;
     }
 
     const requestedIds = (fresh ? cleanIds : missingIds).slice(0, 10);
@@ -1201,21 +1300,23 @@ export async function loadGameCompatibility(portIds, fresh = false) {
 }
 
 let allCompatCache = null;
+let allCompatSnapshotTime = 0;
 let allCompatPromise = null;
 
 export async function loadAllCompatibilitySummaries(forceRefresh = false) {
     if (!forceRefresh && allCompatCache) {
-        return { ...allCompatCache, ...readCompatOverrides() };
+        return { ...allCompatCache, ...readCompatOverrides(allCompatSnapshotTime) };
     }
 
     if (!forceRefresh && allCompatPromise) {
         const base = await allCompatPromise;
-        return { ...(base || {}), ...readCompatOverrides() };
+        return { ...(base || {}), ...readCompatOverrides(allCompatSnapshotTime) };
     }
 
     const request = (async () => {
         try {
             const snapshot = await loadCommunitySummary(forceRefresh);
+            allCompatSnapshotTime = parseSnapshotTimestamp(snapshot);
             const rawCompat = snapshot?.compatibility;
             const normalized = {};
 
@@ -1244,7 +1345,7 @@ export async function loadAllCompatibilitySummaries(forceRefresh = false) {
 
     allCompatPromise = request;
     const base = await request;
-    return { ...(base || {}), ...readCompatOverrides() };
+    return { ...(base || {}), ...readCompatOverrides(allCompatSnapshotTime) };
 }
 
 export function createCompatibilityActions() {
@@ -1278,9 +1379,17 @@ export function createCompatibilityActions() {
             const headers = { "Content-Type": "application/json" };
             if (accessToken) headers.Authorization = `Bearer ${accessToken}`;
             const meta = getCompatStatusMeta(status, works);
+            const parsedRam = parseCompatRamInput(ram);
+            if (!parsedRam.valid) {
+                throw new Error("RAM must be a whole number in GB (e.g. 2, 4, 12 GB).");
+            }
+            const parsedResolution = parseCompatResolutionInput(resolution);
+            if (!parsedResolution.valid) {
+                throw new Error("Resolution must be x1, x1.5, 1650x720, or 80%.");
+            }
             const cleanPortVersion = normalizeCompatPortVersion(portVersion);
-            const cleanRam = normalizeCompatRam(ram);
-            const cleanResolution = normalizeCompatResolution(resolution);
+            const cleanRam = parsedRam.value;
+            const cleanResolution = parsedResolution.value;
             const cleanInputMethods = normalizeCompatInputMethods(inputMethods);
 
             const response = await fetch(COMPATIBILITY_API_URL, {
@@ -1430,6 +1539,7 @@ export function createCompatibilityActions() {
                 const normalizedSummary = reconcileSummary(data.summary);
                 writeCachedCompatibility({ [portId]: normalizedSummary });
                 saveCompatOverride(portId, normalizedSummary);
+                notifyCompatibilityUpdated(portId, normalizedSummary);
                 return {
                     report: data.report,
                     summary: normalizedSummary,
@@ -1442,6 +1552,7 @@ export function createCompatibilityActions() {
             if (fallbackSummary) {
                 writeCachedCompatibility({ [portId]: fallbackSummary });
                 saveCompatOverride(portId, fallbackSummary);
+                notifyCompatibilityUpdated(portId, fallbackSummary);
             }
             return {
                 report: data.report,
@@ -1506,6 +1617,7 @@ export function createCompatibilityActions() {
                 const normalizedSummary = normalizeCompatSummary(data.summary);
                 writeCachedCompatibility({ [portId]: normalizedSummary });
                 saveCompatOverride(portId, normalizedSummary);
+                notifyCompatibilityUpdated(portId, normalizedSummary);
                 return {
                     removed: Boolean(data.removed),
                     summary: normalizedSummary,
@@ -1516,6 +1628,7 @@ export function createCompatibilityActions() {
             const fallbackSummary = refreshed[portId] || null;
             if (fallbackSummary) {
                 saveCompatOverride(portId, fallbackSummary);
+                notifyCompatibilityUpdated(portId, fallbackSummary);
             }
             return {
                 removed: Boolean(data.removed),

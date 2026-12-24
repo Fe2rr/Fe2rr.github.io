@@ -105,31 +105,69 @@ function sanitizePortVersion(value: unknown): string {
   return cleaned;
 }
 
-function sanitizeRam(value: unknown): string {
-  if (typeof value !== "string") return "";
+function parseRam(value: unknown): { valid: boolean; value: string } {
+  if (typeof value !== "string") return { valid: true, value: "" };
   const cleaned = value
     .replace(/[\u0000-\u001f\u007f]/g, "")
     .replace(/\s+/g, " ")
-    .trim()
-    .slice(0, 24);
+    .trim();
   if (!cleaned || cleaned === "-" || cleaned === "—" || /^n\/?a$/i.test(cleaned)) {
-    return "";
+    return { valid: true, value: "" };
   }
-  return cleaned;
+  const match = cleaned.match(/^(\d{1,3})\s*(?:gb)?$/i);
+  if (!match) return { valid: false, value: "" };
+  const gb = Number.parseInt(match[1], 10);
+  if (!Number.isInteger(gb) || gb < 1 || gb > 128) {
+    return { valid: false, value: "" };
+  }
+  return { valid: true, value: `${gb} GB` };
 }
 
-function sanitizeResolution(value: unknown): string {
-  if (typeof value !== "string") return "";
+function parseResolution(value: unknown): { valid: boolean; value: string } {
+  if (typeof value !== "string") return { valid: true, value: "" };
   const cleaned = value
     .replace(/[\u0000-\u001f\u007f]/g, "")
-    .replace(/×/g, "x")
+    .replace(/[×✕]/g, "x")
     .replace(/\s+/g, " ")
-    .trim()
-    .slice(0, 32);
+    .trim();
   if (!cleaned || cleaned === "-" || cleaned === "—" || /^n\/?a$/i.test(cleaned)) {
-    return "";
+    return { valid: true, value: "" };
   }
-  return cleaned;
+  const scaleMatch =
+    cleaned.match(/^x\s*(\d+(?:[.,]\d{1,2})?)$/i) ||
+    cleaned.match(/^(\d+(?:[.,]\d{1,2})?)\s*x$/i);
+  if (scaleMatch) {
+    const factor = Number.parseFloat(scaleMatch[1].replace(",", "."));
+    if (Number.isFinite(factor) && factor > 0 && factor <= 8) {
+      return { valid: true, value: `x${Number(factor.toFixed(2))}` };
+    }
+    return { valid: false, value: "" };
+  }
+  const dimsMatch = cleaned.match(/^(\d{2,5})\s*x\s*(\d{2,5})$/i);
+  if (dimsMatch) {
+    const width = Number.parseInt(dimsMatch[1], 10);
+    const height = Number.parseInt(dimsMatch[2], 10);
+    if (
+      Number.isInteger(width) &&
+      Number.isInteger(height) &&
+      width >= 100 &&
+      width <= 16384 &&
+      height >= 100 &&
+      height <= 16384
+    ) {
+      return { valid: true, value: `${width}x${height}` };
+    }
+    return { valid: false, value: "" };
+  }
+  const pctMatch = cleaned.match(/^(\d+(?:[.,]\d{1,2})?)\s*%$/);
+  if (pctMatch) {
+    const pct = Number.parseFloat(pctMatch[1].replace(",", "."));
+    if (Number.isFinite(pct) && pct > 0 && pct <= 400) {
+      return { valid: true, value: `${Number(pct.toFixed(2))}%` };
+    }
+    return { valid: false, value: "" };
+  }
+  return { valid: false, value: "" };
 }
 
 function sanitizeInputMethods(value: unknown): string[] {
@@ -285,8 +323,22 @@ Deno.serve(async (request: Request) => {
 
       const works = resolvedStatus === "playable_30" || resolvedStatus === "playable_60";
       const portVersion = sanitizePortVersion(body.port_version);
-      const ram = sanitizeRam(body.ram);
-      const resolution = sanitizeResolution(body.resolution);
+      const parsedRam = parseRam(body.ram);
+      if (!parsedRam.valid) {
+        return json({
+          success: false,
+          error: "RAM must be a whole number in GB (e.g. 2, 4, 12 GB).",
+        }, 400);
+      }
+      const parsedResolution = parseResolution(body.resolution);
+      if (!parsedResolution.valid) {
+        return json({
+          success: false,
+          error: "Resolution must be x1, x1.5, 1650x720, or 80%.",
+        }, 400);
+      }
+      const ram = parsedRam.value;
+      const resolution = parsedResolution.value;
       const inputMethods = sanitizeInputMethods(body.input_methods);
       const tokenHash = await hashToken(token);
       const saved = await rpc("upsert_compatibility_report_v2", {

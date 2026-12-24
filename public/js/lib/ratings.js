@@ -122,7 +122,35 @@ function writeStoredMyVotes(token, votes) {
     }
 }
 
-function readRatingOverrides() {
+const ratingUpdateListeners = new Set();
+
+export function subscribeRatingUpdates(listener) {
+    if (typeof listener !== "function") return () => {};
+    ratingUpdateListeners.add(listener);
+    return () => {
+        ratingUpdateListeners.delete(listener);
+    };
+}
+
+function notifyRatingUpdated(portId, rating) {
+    if (!portId || !rating || typeof rating !== "object") return;
+    for (const listener of ratingUpdateListeners) {
+        try {
+            listener(portId, rating);
+        } catch {
+            // Keep other listeners running
+        }
+    }
+}
+
+function parseSnapshotTimestamp(snapshot) {
+    const raw = snapshot?.generatedAt;
+    if (!raw) return 0;
+    const ms = Date.parse(raw);
+    return Number.isFinite(ms) ? ms : 0;
+}
+
+function readRatingOverrides(snapshotTimestampMs = 0) {
     try {
         const raw = localStorage.getItem(RATING_OVERRIDES_STORAGE_KEY);
         if (!raw) return {};
@@ -142,6 +170,10 @@ function readRatingOverrides() {
                 entry.rating &&
                 typeof entry.rating === "object"
             ) {
+                if (snapshotTimestampMs > 0 && entry.savedAt < snapshotTimestampMs) {
+                    pruned = true;
+                    continue;
+                }
                 active[portId] = normalizeRatingEntry(entry.rating);
             } else {
                 pruned = true;
@@ -324,14 +356,13 @@ async function loadMyVotes(portId) {
 export async function loadPortRatings(fresh = false) {
     if (!fresh && ratingsCache) return ratingsCache;
 
-    const overrides = readRatingOverrides();
-
     // Static GitHub snapshot first: passive game page loads make zero Supabase
     // calls and zero database egress. Local overrides keep recent votes instant.
     if (!fresh) {
         try {
             const summary = await loadCommunitySummary();
             if (summary?.ratings && Array.isArray(summary.ratings.ports)) {
+                const overrides = readRatingOverrides(parseSnapshotTimestamp(summary));
                 ratingsCache = {
                     ...normalizeRatingsPayload(summary.ratings),
                     ...overrides,
@@ -342,6 +373,8 @@ export async function loadPortRatings(fresh = false) {
             console.warn("NAPL: could not load the static ratings summary.", error);
         }
     }
+
+    const overrides = readRatingOverrides();
 
     // Fallback to live Supabase endpoint only if explicitly forced or snapshot is unavailable.
     try {
@@ -394,6 +427,7 @@ export function createRatingActions() {
                 if (!ratingsCache) ratingsCache = {};
                 ratingsCache[portId] = normalizedRating;
                 saveRatingOverride(portId, normalizedRating);
+                notifyRatingUpdated(portId, normalizedRating);
                 return { myVote: stars, rating: normalizedRating };
             }
 
@@ -415,6 +449,7 @@ export function createRatingActions() {
                 if (!ratingsCache) ratingsCache = {};
                 ratingsCache[portId] = normalizedRating;
                 saveRatingOverride(portId, normalizedRating);
+                notifyRatingUpdated(portId, normalizedRating);
                 return { myVote: 0, rating: normalizedRating };
             }
 
@@ -449,6 +484,7 @@ export function createRatingActions() {
                 if (!ratingsCache) ratingsCache = {};
                 ratingsCache[portId] = fallbackRating;
                 saveRatingOverride(portId, fallbackRating);
+                notifyRatingUpdated(portId, fallbackRating);
                 return { myVote: 0, rating: fallbackRating };
             }
 
@@ -456,6 +492,7 @@ export function createRatingActions() {
             if (!ratingsCache) ratingsCache = {};
             ratingsCache[portId] = emptyRating;
             saveRatingOverride(portId, emptyRating);
+            notifyRatingUpdated(portId, emptyRating);
             return { myVote: 0, rating: emptyRating };
         },
     };

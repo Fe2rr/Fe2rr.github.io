@@ -18,7 +18,7 @@ import {
     subscribeAuth,
     hasPendingNewAccountCreation,
     clearPendingNewAccountCreation,
-} from "./auth.js?v=5";
+} from "./auth.js?v=6";
 import {
     getFavoriteSlugs,
     getGuestFavoriteSlugs,
@@ -33,8 +33,8 @@ import {
     setFavoriteNotificationsScope,
     subscribeFavoriteNotifications,
 } from "./favorite-notifications.js?v=2";
-import { getStoredUserDevice } from "./compatibility-api.js";
-import { getStoredRatingToken } from "./ratings.js";
+import { getStoredUserDevice } from "./compatibility-api.js?v=9";
+import { getStoredRatingToken } from "./ratings.js?v=4";
 
 const LINKED_TOKEN_PREFIX = "napl_legacy_linked_v2:";
 const ACCOUNT_SEEDED_PREFIX = "napl_account_seeded_v1:";

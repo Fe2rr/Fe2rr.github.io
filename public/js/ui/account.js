@@ -9,7 +9,7 @@ import {
     signInWithProvider,
     signOut,
     subscribeAuth,
-} from "../lib/auth.js?v=5";
+} from "../lib/auth.js?v=6";
 import {
     createDeviceProfile,
     deleteDeviceProfile,
@@ -22,9 +22,9 @@ import {
     subscribeDeviceProfiles,
     subscribeSyncStatus,
     updateDeviceProfile,
-} from "../lib/account-sync.js?v=7";
+} from "../lib/account-sync.js?v=8";
 import { loadCatalog } from "../lib/data.js";
-import { loadDevices, searchDevices } from "../lib/compatibility-api.js?v=5";
+import { loadDevices, parseCompatRamInput, searchDevices } from "../lib/compatibility-api.js?v=9";
 import { getFavoriteCount } from "../lib/favorites.js?v=2";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
@@ -381,8 +381,9 @@ export function initAccount() {
         const ramF = createField("RAM (optional)", existingProfile?.ram, {
             name: "ram",
             maxLength: 24,
-            placeholder: "e.g. 12 GB",
+            placeholder: "e.g. 4, 8, 12 GB",
         });
+        ramF.input.title = "Whole number in GB (e.g. 2, 4, 12 GB)";
 
         grid.append(labelF.wrap, modelWrap, socWrap, ramF.wrap);
 
@@ -525,6 +526,12 @@ export function initAccount() {
                 setFeedback("Select a model from the device database.", "error");
                 return;
             }
+            const parsedRam = parseCompatRamInput(ramF.input.value);
+            if (!parsedRam.valid) {
+                setFeedback("RAM must be a whole number in GB (e.g. 2, 4, 12 GB).", "error");
+                ramF.input.focus();
+                return;
+            }
             saveBtn.disabled = true;
             saveBtn.textContent = "Saving…";
             const payload = {
@@ -533,7 +540,7 @@ export function initAccount() {
                 device_name: selectedDevice.name,
                 model: selectedDevice.model || selectedDevice.name,
                 soc: selectedDevice.soc || "",
-                ram: ramF.input.value.trim(),
+                ram: parsedRam.value,
                 is_default: defaultCheck.checked,
             };
             try {

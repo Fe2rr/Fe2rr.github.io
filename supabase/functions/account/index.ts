@@ -220,6 +220,18 @@ async function hashFullLegacyToken(token: unknown): Promise<string> {
     .join("");
 }
 
+function sanitizeRam(value: unknown): string {
+  const cleaned = cleanText(value, 24);
+  if (!cleaned || cleaned === "-" || cleaned === "—" || /^n\/?a$/i.test(cleaned)) {
+    return "";
+  }
+  const match = cleaned.match(/^(\d{1,3})\s*(?:gb)?$/i);
+  if (!match) return "";
+  const gb = Number.parseInt(match[1], 10);
+  if (!Number.isInteger(gb) || gb < 1 || gb > 128) return "";
+  return `${gb} GB`;
+}
+
 function sanitizeDeviceProfileInput(body: Record<string, unknown>) {
   const label = cleanText(body.label, 60);
   if (!label) return null;
@@ -229,7 +241,7 @@ function sanitizeDeviceProfileInput(body: Record<string, unknown>) {
     device_name: cleanText(body.device_name, 160),
     model: cleanText(body.model, 120),
     soc: cleanText(body.soc, 120),
-    ram: cleanText(body.ram, 24),
+    ram: sanitizeRam(body.ram),
     is_default: Boolean(body.is_default),
   };
 }
@@ -484,7 +496,7 @@ Deno.serve(async (request: Request) => {
       if (body.device_name !== undefined) patchPayload.device_name = cleanText(body.device_name, 160);
       if (body.model !== undefined) patchPayload.model = cleanText(body.model, 120);
       if (body.soc !== undefined) patchPayload.soc = cleanText(body.soc, 120);
-      if (body.ram !== undefined) patchPayload.ram = cleanText(body.ram, 24);
+      if (body.ram !== undefined) patchPayload.ram = sanitizeRam(body.ram);
 
       if (body.is_default === true) {
         await restRequest(
