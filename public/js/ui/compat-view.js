@@ -21,7 +21,7 @@ import {
     getStoredUserDevice,
     getMyCompatReportsList,
     getPopularHardwarePresets,
-} from "../lib/compatibility-api.js?v=9";
+} from "../lib/compatibility-api.js?v=10";
 import { createPlatformIcon } from "./platform-icons.js";
 
 const FALLBACK_POPULAR_SOCS = [
@@ -978,7 +978,7 @@ export function createCompatViewController() {
 
                 const tableHead = document.createElement("div");
                 tableHead.className = "compat-report-table-head";
-                for (const colTitle of ["Device / SoC", "Version", "Date", "Status"]) {
+                for (const colTitle of ["Device / SoC", "Date", "Version", "Resolution", "Status"]) {
                     const col = document.createElement("span");
                     col.textContent = colTitle;
                     tableHead.appendChild(col);
@@ -1026,19 +1026,22 @@ export function createCompatViewController() {
                     }
 
                     const cleanRam = normalizeCompatRam(item.ram);
-                    const cleanResolution = normalizeCompatResolution(item.resolution);
-                    if (cleanRam || cleanResolution) {
+                    if (cleanRam) {
                         const devSpecs = document.createElement("span");
                         devSpecs.className = "compat-report-specs";
-                        const specParts = [];
-                        if (cleanRam) specParts.push(cleanRam);
-                        if (cleanResolution) specParts.push(cleanResolution);
-                        devSpecs.textContent = specParts.join(" · ");
+                        devSpecs.textContent = cleanRam;
                         devWrap.appendChild(devSpecs);
                     }
 
+                    const cleanResolution = normalizeCompatResolution(item.resolution);
+
                     const metaWrap = document.createElement("div");
                     metaWrap.className = "compat-report-meta-mobile";
+
+                    const dateText = formatReportDate(item.updatedAt);
+                    const dateEl = document.createElement("span");
+                    dateEl.className = "compat-report-date";
+                    dateEl.textContent = dateText || "—";
 
                     const cleanVersion = normalizeCompatPortVersion(item.portVersion);
                     const versionEl = document.createElement("span");
@@ -1048,12 +1051,16 @@ export function createCompatViewController() {
                         versionEl.title = `Tested on port version ${cleanVersion}`;
                     }
 
-                    const dateText = formatReportDate(item.updatedAt);
-                    const dateEl = document.createElement("span");
-                    dateEl.className = "compat-report-date";
-                    dateEl.textContent = dateText || "—";
+                    const resolutionEl = document.createElement("span");
+                    resolutionEl.className = cleanResolution
+                        ? "compat-report-resolution"
+                        : "compat-report-resolution is-empty";
+                    resolutionEl.textContent = cleanResolution || "—";
+                    if (cleanResolution) {
+                        resolutionEl.title = `Resolution ${cleanResolution}`;
+                    }
 
-                    metaWrap.append(versionEl, dateEl);
+                    metaWrap.append(dateEl, versionEl, resolutionEl);
 
                     const tier = getCompatStatusMeta(item.status, item.works);
                     const statusEl = document.createElement("span");

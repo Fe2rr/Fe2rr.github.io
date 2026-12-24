@@ -2375,8 +2375,8 @@ html[data-theme="light"] .port-compat-input-choice.selected {
   z-index: 25;
   top: calc(100% + 10px);
   right: 0;
-  width: 468px;
-  max-width: min(468px, calc(100vw - 24px));
+  width: 510px;
+  max-width: min(510px, calc(100vw - 24px));
   padding: 14px;
   background: var(--surface-2);
   border: 1px solid var(--border-strong);
@@ -2409,8 +2409,8 @@ html[data-theme="light"] .port-compat-input-choice.selected {
 .port-compat-table-head,
 .port-compat-list-scroll .port-compat-row {
   display: grid;
-  grid-template-columns: minmax(0, 1.55fr) 82px minmax(58px, 0.7fr) 64px;
-  column-gap: 10px;
+  grid-template-columns: minmax(0, 1.45fr) 74px minmax(50px, 0.65fr) 68px 52px;
+  column-gap: 8px;
   align-items: start;
 }
 
@@ -2481,7 +2481,8 @@ html[data-theme="light"] .port-compat-input-choice.selected {
 }
 
 .port-compat-list-scroll .port-compat-date,
-.port-compat-list-scroll .port-compat-version {
+.port-compat-list-scroll .port-compat-version,
+.port-compat-list-scroll .port-compat-resolution {
   font-family: var(--font-mono);
   font-size: 11px;
   font-variant-numeric: tabular-nums;
@@ -2495,13 +2496,19 @@ html[data-theme="light"] .port-compat-input-choice.selected {
   white-space: nowrap;
 }
 
-.port-compat-list-scroll .port-compat-version {
+.port-compat-list-scroll .port-compat-version,
+.port-compat-list-scroll .port-compat-resolution {
   color: var(--text-secondary);
   font-weight: 600;
   overflow-wrap: anywhere;
 }
 
-.port-compat-list-scroll .port-compat-version.is-empty {
+.port-compat-list-scroll .port-compat-resolution {
+  white-space: nowrap;
+}
+
+.port-compat-list-scroll .port-compat-version.is-empty,
+.port-compat-list-scroll .port-compat-resolution.is-empty {
   color: var(--text-muted);
   font-weight: 400;
 }
@@ -2749,20 +2756,45 @@ html[data-theme="light"] .port-compat-status.is-crash {
   }
 
   .port-compat-list-popover {
-    width: 360px;
-    padding: 12px;
+    width: min(420px, calc(100vw - 16px));
+    max-width: calc(100vw - 16px);
+    padding: 10px;
   }
 
   .port-compat-table-head,
   .port-compat-list-scroll .port-compat-row {
-    grid-template-columns: minmax(0, 1.4fr) 74px minmax(46px, 0.65fr) 54px;
-    column-gap: 6px;
-    padding: 7px 8px;
+    grid-template-columns: minmax(0, 1.35fr) 58px minmax(38px, 0.55fr) 54px 40px;
+    column-gap: 4px;
+    padding: 6px;
   }
 
+  .port-compat-col-head {
+    font-size: 7.5px;
+    letter-spacing: 0.01em;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .port-compat-list-scroll .port-compat-device {
+    font-size: 10.5px;
+  }
+
+  .port-compat-list-scroll .port-compat-soc,
+  .port-compat-list-scroll .port-compat-specs,
   .port-compat-list-scroll .port-compat-date,
-  .port-compat-list-scroll .port-compat-version {
-    font-size: 10px;
+  .port-compat-list-scroll .port-compat-version,
+  .port-compat-list-scroll .port-compat-resolution {
+    font-size: 9px;
+  }
+
+  .port-compat-list-scroll .port-compat-resolution {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .port-compat-list-scroll .port-compat-status {
+    font-size: 9.5px;
   }
 }
 

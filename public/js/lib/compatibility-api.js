@@ -111,6 +111,84 @@ export function parseCompatRamInput(rawValue) {
     return { valid: true, value: `${gb} GB` };
 }
 
+export function formatCompatRamDigits(rawValue) {
+    const clean = String(rawValue ?? "")
+        .replace(/[\u0000-\u001f\u007f]/g, "")
+        .replace(/\s+/g, " ")
+        .trim();
+    if (!clean || clean === "-" || clean === "—" || /^n\/?a$/i.test(clean)) {
+        return "";
+    }
+    const match = clean.match(/^(\d{1,3})\s*(?:gb)?$/i);
+    if (!match) return "";
+    const gb = Number.parseInt(match[1], 10);
+    if (!Number.isInteger(gb) || gb < 1 || gb > 128) return "";
+    return String(gb);
+}
+
+export function sanitizeCompatResolutionTyping(rawValue) {
+    let clean = String(rawValue ?? "")
+        .replace(/[×✕]/g, "x")
+        .replace(/,/g, ".")
+        .replace(/[^0-9xX.%]/g, "");
+    if (!clean) return "";
+
+    // Scale mode starting with "x": x1, x1.5, x2
+    if (/^[xX]/.test(clean)) {
+        const rest = clean.slice(1).replace(/[xX%]/g, "");
+        const dotIdx = rest.indexOf(".");
+        const body =
+            dotIdx === -1
+                ? rest.slice(0, 1)
+                : `${rest.slice(0, dotIdx).slice(0, 1)}.${rest
+                      .slice(dotIdx + 1)
+                      .replace(/\./g, "")
+                      .slice(0, 2)}`;
+        return `x${body}`;
+    }
+
+    // Percentage mode containing "%": 80%, 75.5%
+    if (clean.includes("%")) {
+        const beforePct = clean.split("%")[0].replace(/[xX]/g, "");
+        const dotIdx = beforePct.indexOf(".");
+        const num =
+            dotIdx === -1
+                ? beforePct.slice(0, 3)
+                : `${beforePct.slice(0, dotIdx).slice(0, 3)}.${beforePct
+                      .slice(dotIdx + 1)
+                      .replace(/\./g, "")
+                      .slice(0, 2)}`;
+        return num ? `${num}%` : "";
+    }
+
+    // Dimensions (1650x720) or suffix scale (1.5x)
+    const xIdx = clean.search(/[xX]/);
+    if (xIdx !== -1) {
+        const left = clean.slice(0, xIdx);
+        const right = clean.slice(xIdx + 1).replace(/[xX%.]/g, "");
+        if (left.includes(".")) {
+            // Only allow 1.5x suffix scale when left has decimal
+            const dotIdx = left.indexOf(".");
+            const num = `${left.slice(0, dotIdx).slice(0, 1)}.${left
+                .slice(dotIdx + 1)
+                .replace(/\./g, "")
+                .slice(0, 2)}`;
+            return `${num}x`;
+        }
+        return `${left.slice(0, 5)}x${right.slice(0, 5)}`;
+    }
+
+    // Still typing digits or decimal before x / %
+    const dotIdx = clean.indexOf(".");
+    if (dotIdx !== -1) {
+        return `${clean.slice(0, dotIdx).slice(0, 3)}.${clean
+            .slice(dotIdx + 1)
+            .replace(/\./g, "")
+            .slice(0, 2)}`;
+    }
+    return clean.slice(0, 5);
+}
+
 export function normalizeCompatRam(rawValue) {
     return parseCompatRamInput(rawValue).value;
 }
@@ -1442,6 +1520,13 @@ export function createCompatibilityActions() {
                 updatedAt: nowIso,
             });
             writeSessionCompatReports(token, reports);
+
+            if (cleanRam) {
+                const storedDevice = getStoredUserDevice();
+                if (storedDevice && storedDevice.id === deviceId) {
+                    setStoredUserDevice({ ...storedDevice, ram: cleanRam });
+                }
+            }
 
             compatibilitySearchCache.clear();
             compatibilitySearchPromises.clear();

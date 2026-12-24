@@ -33,7 +33,7 @@ import {
     setFavoriteNotificationsScope,
     subscribeFavoriteNotifications,
 } from "./favorite-notifications.js?v=2";
-import { getStoredUserDevice } from "./compatibility-api.js?v=9";
+import { getStoredUserDevice } from "./compatibility-api.js?v=10";
 import { getStoredRatingToken } from "./ratings.js?v=4";
 
 const LINKED_TOKEN_PREFIX = "napl_legacy_linked_v2:";

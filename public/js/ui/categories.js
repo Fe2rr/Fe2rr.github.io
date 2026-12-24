@@ -30,7 +30,7 @@ import { loadPortRatings, subscribeRatingUpdates } from "../lib/ratings.js?v=4";
 import {
     loadAllCompatibilitySummaries,
     subscribeCompatibilityUpdates,
-} from "../lib/compatibility-api.js?v=9";
+} from "../lib/compatibility-api.js?v=10";
 import {
     createHomeGameCard,
     getRepresentativePort,

@@ -22,9 +22,16 @@ import {
     subscribeDeviceProfiles,
     subscribeSyncStatus,
     updateDeviceProfile,
-} from "../lib/account-sync.js?v=8";
+} from "../lib/account-sync.js?v=9";
 import { loadCatalog } from "../lib/data.js";
-import { loadDevices, parseCompatRamInput, searchDevices } from "../lib/compatibility-api.js?v=9";
+import {
+    formatCompatRamDigits,
+    getStoredUserDevice,
+    loadDevices,
+    parseCompatRamInput,
+    searchDevices,
+    setStoredUserDevice,
+} from "../lib/compatibility-api.js?v=10";
 import { getFavoriteCount } from "../lib/favorites.js?v=2";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
@@ -378,12 +385,20 @@ export function initAccount() {
         socValue.value = existingProfile?.soc || "";
         socWrap.append(socLabel, socValue);
 
-        const ramF = createField("RAM (optional)", existingProfile?.ram, {
+        const ramF = createField("RAM (GB, optional)", formatCompatRamDigits(existingProfile?.ram), {
             name: "ram",
-            maxLength: 24,
-            placeholder: "e.g. 4, 8, 12 GB",
+            maxLength: 3,
+            placeholder: "e.g. 4, 8, 12",
         });
-        ramF.input.title = "Whole number in GB (e.g. 2, 4, 12 GB)";
+        ramF.input.inputMode = "numeric";
+        ramF.input.pattern = "[0-9]*";
+        ramF.input.title = "Whole number in GB (e.g. 2, 4, 12)";
+        ramF.input.addEventListener("input", () => {
+            const digitsOnly = ramF.input.value.replace(/\D+/g, "").slice(0, 3);
+            if (ramF.input.value !== digitsOnly) {
+                ramF.input.value = digitsOnly;
+            }
+        });
 
         grid.append(labelF.wrap, modelWrap, socWrap, ramF.wrap);
 
@@ -550,6 +565,16 @@ export function initAccount() {
                 } else {
                     await createDeviceProfile(payload);
                     modalFeedback = { message: "Device profile saved.", type: "success" };
+                }
+                const stored = getStoredUserDevice();
+                if (payload.is_default || stored?.id === payload.device_id) {
+                    setStoredUserDevice({
+                        id: payload.device_id,
+                        name: payload.device_name,
+                        model: payload.model,
+                        soc: payload.soc,
+                        ...(payload.ram ? { ram: payload.ram } : {}),
+                    });
                 }
                 formOpen = false;
                 editingDeviceId = "";
