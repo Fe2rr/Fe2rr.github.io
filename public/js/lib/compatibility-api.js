@@ -148,7 +148,7 @@ export function sanitizeCompatResolutionTyping(rawValue) {
     }
 
     // Vertical resolution shorthand: 540p, 720p, 1080p.
-    if (/^\\d{1,5}p$/i.test(clean)) {
+    if (/^\d{1,5}p$/i.test(clean)) {
         return clean.toLowerCase().slice(0, -1).slice(0, 5) + "p";
     }
 
@@ -239,7 +239,7 @@ export function parseCompatResolutionInput(rawValue) {
     }
 
     // Vertical resolution shorthand: 540p, 720p, 1080p.
-    const verticalMatch = clean.match(/^(\\d{3,5})\\s*p$/i);
+    const verticalMatch = clean.match(/^(\d{3,5})\s*p$/i);
     if (verticalMatch) {
         const height = Number.parseInt(verticalMatch[1], 10);
         if (Number.isInteger(height) && height >= 144 && height <= 4320) {
