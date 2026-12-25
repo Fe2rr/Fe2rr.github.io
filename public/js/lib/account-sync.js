@@ -590,6 +590,13 @@ export async function updateActivityRating(portId, stars) {
         );
     }
     applyExternalRatingUpdate(portId, data?.rating || null, stars);
+    setAccountActivity({
+        ...accountActivityCache,
+        ratings: [
+            ...accountActivityCache.ratings.filter((item) => item.port_id !== portId),
+            { ...(accountActivityCache.ratings.find((item) => item.port_id === portId) || {}), port_id: portId, stars, updated_at: new Date().toISOString() },
+        ],
+    });
     return data;
 }
 
@@ -605,6 +612,10 @@ export async function deleteActivityRating(portId) {
         );
     }
     applyExternalRatingUpdate(portId, data?.rating || null, 0);
+    setAccountActivity({
+        ...accountActivityCache,
+        ratings: accountActivityCache.ratings.filter((item) => item.port_id !== portId),
+    });
     return data;
 }
 
@@ -643,6 +654,13 @@ export async function updateActivityReport({
         deviceId,
         report: data?.report || null,
     });
+    setAccountActivity({
+        ...accountActivityCache,
+        reports: [
+            ...accountActivityCache.reports.filter((item) => !(item.port_id === portId && item.device_id === deviceId)),
+            data?.report || { port_id: portId, device_id: deviceId, status, port_version: portVersion, ram, resolution, input_methods: inputMethods, updated_at: new Date().toISOString() },
+        ],
+    });
     return data;
 }
 
@@ -660,6 +678,10 @@ export async function deleteActivityReport({ portId, deviceId }) {
     applyExternalCompatibilityUpdate(portId, data?.summary || null, {
         deviceId,
         removed: true,
+    });
+    setAccountActivity({
+        ...accountActivityCache,
+        reports: accountActivityCache.reports.filter((item) => !(item.port_id === portId && item.device_id === deviceId)),
     });
     return data;
 }
@@ -722,6 +744,7 @@ export function initAccountSync() {
             hydratedForUserId = "";
             hasSyncedState = false;
             deviceProfiles = [];
+            setAccountActivity({ ratings: [], reports: [] });
             lastSyncedAt = null;
             lastHydratedAt = 0;
             lastSyncedFavsSnapshot = "";
