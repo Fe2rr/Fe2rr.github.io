@@ -36,7 +36,7 @@ import {
 import {
     applyExternalCompatibilityUpdate,
     getStoredUserDevice,
-} from "./compatibility-api.js?v=12";
+} from "./compatibility-api.js?v=13";
 import {
     applyExternalRatingUpdate,
     getStoredRatingToken,
