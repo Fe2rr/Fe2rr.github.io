@@ -1518,7 +1518,7 @@ export function createCompatibilityActions() {
             }
             const parsedResolution = parseCompatResolutionInput(resolution);
             if (!parsedResolution.valid) {
-                throw new Error("Resolution must be x1, x1.5, 1650x720, or 80%.");
+                throw new Error("Resolution must be x1, x1.5, 1650x720, 540p, or 80%.");
             }
             const cleanPortVersion = normalizeCompatPortVersion(portVersion);
             const cleanRam = parsedRam.value;
