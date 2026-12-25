@@ -36,7 +36,7 @@ import {
 import {
     applyExternalCompatibilityUpdate,
     getStoredUserDevice,
-} from "./compatibility-api.js?v=11";
+} from "./compatibility-api.js?v=12";
 import {
     applyExternalRatingUpdate,
     getStoredRatingToken,
@@ -48,6 +48,7 @@ const PUSH_DEBOUNCE_MS = 250;
 const MIN_REFRESH_INTERVAL_MS = 5 * 60_000;
 
 let deviceProfiles = [];
+let accountActivityCache = { ratings: [], reports: [] };
 let syncing = false;
 let lastSyncedAt = null;
 let lastHydratedAt = 0;
@@ -66,6 +67,7 @@ let hydratePromise = null;
 
 const profileListeners = new Set();
 const syncStatusListeners = new Set();
+const accountActivityListeners = new Set();
 
 function notifyProfileListeners() {
     const snapshot = getSavedDeviceProfiles();
@@ -101,6 +103,32 @@ export function subscribeSyncStatus(listener) {
     if (typeof listener !== "function") return () => {};
     syncStatusListeners.add(listener);
     return () => syncStatusListeners.delete(listener);
+}
+
+export function getAccountActivity() {
+    return {
+        ratings: accountActivityCache.ratings.map((item) => ({ ...item })),
+        reports: accountActivityCache.reports.map((item) => ({ ...item })),
+    };
+}
+
+export function subscribeAccountActivity(listener) {
+    if (typeof listener !== "function") return () => {};
+    accountActivityListeners.add(listener);
+    return () => accountActivityListeners.delete(listener);
+}
+
+function setAccountActivity(data) {
+    accountActivityCache = {
+        ratings: Array.isArray(data?.ratings) ? data.ratings : [],
+        reports: Array.isArray(data?.reports) ? data.reports : [],
+    };
+    const snapshot = getAccountActivity();
+    for (const listener of accountActivityListeners) {
+        try { listener(snapshot); } catch (error) {
+            console.error("NAPL: account activity listener error.", error);
+        }
+    }
 }
 
 export function getSavedDeviceProfiles() {
@@ -318,6 +346,16 @@ async function hydrateCloudAccount(user, { includeDevices = true } = {}) {
             const devicesResp = includeDevices
                 ? await authorizedFetch("/devices")
                 : null;
+            // Hydrate personal ratings/reports so port cards reflect account data
+            // even on a browser that does not have the original guest token.
+            try {
+                const activityResp = await authorizedFetch("/activity");
+                if (activityResp.ok) {
+                    setAccountActivity(await activityResp.json().catch(() => ({})));
+                }
+            } catch {
+                // Keep the last successful activity snapshot if the request fails.
+            }
 
             if (syncResp.ok) {
                 const syncData = await syncResp.json().catch(() => ({}));
@@ -534,10 +572,8 @@ export async function loadMyActivity() {
     if (!response.ok) {
         throw new Error("Could not load your account activity.");
     }
-    return {
-        ratings: Array.isArray(data?.ratings) ? data.ratings : [],
-        reports: Array.isArray(data?.reports) ? data.reports : [],
-    };
+    setAccountActivity(data);
+    return getAccountActivity();
 }
 
 export async function updateActivityRating(portId, stars) {
