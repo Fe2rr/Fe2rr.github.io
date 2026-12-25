@@ -986,10 +986,28 @@ export async function saveAndPublishCatalogState(
         configOverrides,
     });
 
+    let deploymentDispatch = null;
+    let deploymentDispatchError = "";
+    if (publishPublic) {
+        try {
+            deploymentDispatch = await dispatchWorkflow("deploy-pages.yml", {}, {
+                pat,
+                configOverrides,
+            });
+        } catch (error) {
+            // The catalog commit is already saved. Keep that success intact if
+            // Pages dispatch is temporarily unavailable; a later deploy can retry.
+            deploymentDispatchError = error?.message || "No se pudo iniciar la publicación de GitHub Pages.";
+            console.warn("NAPL catalog saved, but Pages deployment could not be dispatched:", error);
+        }
+    }
+
     return {
         success: true,
         commitSha,
         stateBlobSha,
+        deploymentDispatch,
+        deploymentDispatchError,
         state: stateToSave,
     };
 }
