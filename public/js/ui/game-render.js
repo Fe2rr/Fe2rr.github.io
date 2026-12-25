@@ -3583,6 +3583,32 @@ export function displayGame(
             );
             portList.appendChild(appCompatSection);
         }
+    } else if (Array.isArray(options?.games)) {
+        const matchingApps = options.games
+            .filter(
+                (item) =>
+                    item &&
+                    item !== game &&
+                    isMultiGameApp(item) &&
+                    Array.isArray(item.compatibleGames) &&
+                    item.compatibleGames.some((entry) => {
+                        const compatibleName =
+                            typeof entry === "string" ? entry : entry?.name;
+                        return normalizeText(compatibleName) === normalizeText(game.name);
+                    })
+            )
+            .map((item) => ({
+                name: item.name,
+                slug: item.slug,
+                platform: "Multi-Game App",
+                linked: true,
+            }));
+
+        if (matchingApps.length > 0) {
+            portList.appendChild(
+                createGamesUsingAppSection("Also available in:", matchingApps)
+            );
+        }
     }
 }
 
