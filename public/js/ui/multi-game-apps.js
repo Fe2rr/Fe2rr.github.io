@@ -30,11 +30,32 @@ export function isDualScreen(game) {
 }
 
 export function isMultiGameApp(game) {
-    if (!game || !Array.isArray(game.ports)) {
-        return false;
+    if (!game) return false;
+
+    // Public catalog projections may store the category at game level and omit
+    // the redundant per-port platform field. Check every canonical location.
+    if (isMultiGameAppsPlatform(game.platform)) return true;
+    if (
+        Array.isArray(game.platforms) &&
+        game.platforms.some(isMultiGameAppsPlatform)
+    ) {
+        return true;
+    }
+    if (
+        Array.isArray(game.compatibleGames) &&
+        game.compatibleGames.length > 0
+    ) {
+        return true;
     }
 
-    return game.ports.some((port) => isMultiGameAppsPlatform(port?.platform));
+    return (
+        Array.isArray(game.ports) &&
+        game.ports.some((port) =>
+            isMultiGameAppsPlatform(port?.platform) ||
+            (Array.isArray(port?.platforms) &&
+                port.platforms.some(isMultiGameAppsPlatform))
+        )
+    );
 }
 
 const NON_UNIQUE_PROJECT_NAMES = new Set([
