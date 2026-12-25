@@ -979,7 +979,7 @@ export function initAccount() {
                 const resInput = document.createElement("input");
                 resInput.type = "text";
                 resInput.maxLength = 32;
-                resInput.placeholder = "x1.5, 1650x720, 80%";
+                resInput.placeholder = "x1.5, 1650x720, 540p, 80%";
                 resInput.value = rep.resolution || "";
                 resInput.addEventListener("input", () => {
                     const clean = sanitizeCompatResolutionTyping(resInput.value);
@@ -1031,7 +1031,7 @@ export function initAccount() {
                     }
                     const resParsed = parseCompatResolutionInput(resInput.value);
                     if (!resParsed.valid) {
-                        setFeedback("Resolution must be x1, x1.5, 1650x720, or 80%.", "error");
+                        setFeedback("Resolution must be x1, x1.5, 1650x720, 540p, or 80%.", "error");
                         return;
                     }
                     saveBtn.disabled = true;
