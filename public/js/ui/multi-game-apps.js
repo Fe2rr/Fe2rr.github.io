@@ -129,28 +129,46 @@ export function findGamesUsingApp(
             const normalizedGameName = normalizeText(gameName);
             if (!normalizedGameName) continue;
             if (appNameNormalized && normalizedGameName === appNameNormalized) continue;
-            if (gamesUsingApp.has(normalizedGameName)) continue;
 
             const entryPlatform =
                 typeof entry === "object" && entry
                     ? String(entry.platform ?? "").trim()
                     : "";
+            const entryPlatformKey = entryPlatform
+                ? normalizeText(normalizePlatformLabel(entryPlatform))
+                : "";
+            const entryKey = `${normalizedGameName}::${entryPlatformKey}`;
+            if (gamesUsingApp.has(entryKey)) continue;
+
             const matchingRows = Array.isArray(allRows)
                 ? allRows.filter(
                       (row) =>
                           normalizeText(row?.game) === normalizedGameName &&
-                          normalizeProjectKey(row?.project) === appNameNormalized &&
                           String(row?.portId ?? "").trim()
                   )
                 : [];
-            const matchingRow =
-                matchingRows.find(
-                    (row) =>
-                        entryPlatform &&
-                        normalizeText(row.platform) === normalizeText(entryPlatform)
-                ) || matchingRows[0] || null;
+            const matchingRow = entryPlatformKey
+                ? matchingRows.find((row) => {
+                      const rowPlatforms = [
+                          row?.platform,
+                          ...(Array.isArray(row?.platforms) ? row.platforms : []),
+                      ];
+                      return rowPlatforms.some(
+                          (platform) =>
+                              normalizeText(normalizePlatformLabel(platform)) ===
+                              entryPlatformKey
+                      );
+                  }) || null
+                : (() => {
+                      const appProjectMatches = matchingRows.filter(
+                          (row) =>
+                              normalizeProjectKey(row?.project) === appNameNormalized
+                      );
+                      if (appProjectMatches.length === 1) return appProjectMatches[0];
+                      return matchingRows.length === 1 ? matchingRows[0] : null;
+                  })();
 
-            gamesUsingApp.set(normalizedGameName, {
+            gamesUsingApp.set(entryKey, {
                 name: gameName,
                 subtitle:
                     typeof entry === "object" && entry
@@ -162,7 +180,7 @@ export function findGamesUsingApp(
                         : "",
                 platform: entryPlatform || String(matchingRow?.platform ?? "").trim(),
                 year: String(matchingRow?.year ?? "").trim(),
-                slug: createSlug(gameName),
+                slug: String(matchingRow?.slug ?? createSlug(gameName)),
                 portId: String(matchingRow?.portId ?? "").trim() ||
                     (appSlug ? buildCompatGamePortId(appSlug, gameName) : ""),
                 linked: Boolean(matchingRow),
@@ -326,18 +344,19 @@ export function getMultiGameApps(games) {
                         ).trim();
                         const cKey = normalizeText(cName);
                         if (!cName || !cKey || cKey === key) continue;
-                        if (!app.compatibleGames.has(cKey)) {
-                            const compatiblePlatform =
-                                typeof entry === "object" && entry
-                                    ? String(entry.platform ?? "").trim()
-                                    : "";
+                        const compatiblePlatform =
+                            typeof entry === "object" && entry
+                                ? String(entry.platform ?? "").trim()
+                                : "";
+                        const compatibleKey = `${cKey}::${normalizeText(compatiblePlatform)}`;
+                        if (!app.compatibleGames.has(compatibleKey)) {
                             if (
                                 compatiblePlatform &&
                                 !isMultiGameAppsPlatform(compatiblePlatform)
                             ) {
                                 app.platforms.add(normalizePlatformLabel(compatiblePlatform));
                             }
-                            app.compatibleGames.set(cKey, {
+                            app.compatibleGames.set(compatibleKey, {
                                 name: cName,
                                 subtitle:
                                     typeof entry === "object" && entry

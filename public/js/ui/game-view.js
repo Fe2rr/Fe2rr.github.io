@@ -10,8 +10,8 @@ import {
     createCompatibilityActions,
 } from "../lib/compatibility-api.js?v=14";
 import { renderGameDetailSkeletons } from "./loading.js";
-import { isMultiGameApp, findGamesUsingApp } from "./multi-game-apps.js?v=9";
-import { displayGame } from "./game-render.js?v=47";
+import { isMultiGameApp, findGamesUsingApp } from "./multi-game-apps.js?v=10";
+import { displayGame } from "./game-render.js?v=48";
 
 export function createGameViewController() {
     const gameHeader = document.getElementById("game-header");
