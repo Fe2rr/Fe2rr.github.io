@@ -26,7 +26,7 @@ import {
     updateActivityRating,
     updateActivityReport,
     updateDeviceProfile,
-} from "../lib/account-sync.js?v=10";
+} from "../lib/account-sync.js?v=11";
 import { loadCatalog } from "../lib/data.js";
 import {
     COMPAT_INPUT_METHODS,
