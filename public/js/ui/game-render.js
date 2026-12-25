@@ -57,7 +57,7 @@ import {
     subscribeDeviceProfiles,
     getAccountActivity,
     subscribeAccountActivity,
-} from "../lib/account-sync.js?v=10";
+} from "../lib/account-sync.js?v=11";
 
 
 let ratingPopoverEventsInitialized = false;
