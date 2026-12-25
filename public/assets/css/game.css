@@ -3200,7 +3200,7 @@ html[data-theme="light"] .port-platform-chip {
 }
 
 @media (max-width: 760px) {
-  .app-compat-grid {
+  .app-compat-platform-grid {
     grid-template-columns: 1fr;
   }
   .app-compat-controls {
