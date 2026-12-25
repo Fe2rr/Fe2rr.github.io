@@ -257,7 +257,38 @@ export function initSearch(options = {}) {
 
     return {
         setGames(loadedGames) {
-            games = Array.isArray(loadedGames) ? loadedGames : [];
+            const catalogGames = Array.isArray(loadedGames) ? loadedGames : [];
+            const standaloneNames = new Set(
+                catalogGames.map((game) => normalizeSearchText(game?.name || ""))
+            );
+            const fallbackEntries = new Map();
+
+            for (const app of catalogGames) {
+                if (!Array.isArray(app?.compatibleGames) || app.compatibleGames.length === 0) {
+                    continue;
+                }
+                for (const entry of app.compatibleGames) {
+                    const name = String(
+                        typeof entry === "string" ? entry : entry?.name || ""
+                    ).trim();
+                    const key = normalizeSearchText(name);
+                    if (!key || standaloneNames.has(key) || fallbackEntries.has(key)) {
+                        continue;
+                    }
+                    fallbackEntries.set(key, {
+                        name,
+                        slug: app.slug,
+                        platform:
+                            typeof entry === "object" && entry
+                                ? String(entry.platform || app.platforms?.[0] || "")
+                                : String(app.platforms?.[0] || ""),
+                        _searchName: key,
+                        _multiGameAppFallback: true,
+                    });
+                }
+            }
+
+            games = [...catalogGames, ...fallbackEntries.values()];
             rebuildDuplicateNameIndex();
         },
         closeSearch,
