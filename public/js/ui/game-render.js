@@ -31,7 +31,7 @@ import {
     isNonUniqueProjectName,
     findGamesUsingApp,
     createGamesUsingAppSection,
-} from "./multi-game-apps.js?v=8";
+} from "./multi-game-apps.js?v=9";
 import {
     COMPAT_STATUSES,
     COMPAT_INPUT_METHODS,
@@ -3583,6 +3583,32 @@ export function displayGame(
             );
             portList.appendChild(appCompatSection);
         }
+    } else if (Array.isArray(options?.games)) {
+        const matchingApps = options.games
+            .filter(
+                (item) =>
+                    item &&
+                    item !== game &&
+                    isMultiGameApp(item) &&
+                    Array.isArray(item.compatibleGames) &&
+                    item.compatibleGames.some((entry) => {
+                        const compatibleName =
+                            typeof entry === "string" ? entry : entry?.name;
+                        return normalizeText(compatibleName) === normalizeText(game.name);
+                    })
+            )
+            .map((item) => ({
+                name: item.name,
+                slug: item.slug,
+                platform: "Multi-Game App",
+                linked: true,
+            }));
+
+        if (matchingApps.length > 0) {
+            portList.appendChild(
+                createGamesUsingAppSection("Also available in:", matchingApps)
+            );
+        }
     }
 }
 
@@ -3653,6 +3679,23 @@ function createAppGamesCompatSection(
 
     const grid = document.createElement("div");
     grid.className = "app-compat-grid";
+    const platformGroups = new Map();
+    const getPlatformGroup = (platform) => {
+        const label = String(platform || "").trim() || "Other";
+        if (!platformGroups.has(label)) {
+            const group = document.createElement("section");
+            group.className = "app-compat-platform-group";
+            const groupTitle = document.createElement("h3");
+            groupTitle.className = "app-compat-platform-title";
+            groupTitle.textContent = label;
+            const groupGrid = document.createElement("div");
+            groupGrid.className = "app-compat-platform-grid";
+            group.append(groupTitle, groupGrid);
+            platformGroups.set(label, { element: group, grid: groupGrid });
+            grid.appendChild(group);
+        }
+        return platformGroups.get(label);
+    };
 
     const emptyMsg = document.createElement("p");
     emptyMsg.className = "app-compat-empty";
@@ -3684,6 +3727,10 @@ function createAppGamesCompatSection(
                 filterMode === "all" || rec.totalReports > 0;
             const show = matchesQuery && matchesMode;
             rec.card.hidden = !show;
+            if (rec.group) {
+                rec.group.hidden = !Array.from(rec.group.querySelectorAll(".app-compat-game-card"))
+                    .some((card) => !card.hidden);
+            }
             if (show) visibleCount++;
         }
 
@@ -3815,7 +3862,9 @@ function createAppGamesCompatSection(
             });
         }
 
-        grid.appendChild(card);
+        const platformGroup = getPlatformGroup(item.platform);
+        platformGroup.grid.appendChild(card);
+        rec.group = platformGroup.element;
         records.push(rec);
     }
 
