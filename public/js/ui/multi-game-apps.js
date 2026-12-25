@@ -119,6 +119,41 @@ export function findGamesUsingApp(
 
     const gamesUsingApp = new Map();
 
+    // An explicit compatibleGames list is authoritative. Do not supplement it
+    // with catalog games: list-based apps report compatibility per listed game.
+    if (hasExtras) {
+        for (const entry of extraCompatibleGames) {
+            const gameName = String(
+                typeof entry === "string" ? entry : entry?.name ?? ""
+            ).trim();
+            const normalizedGameName = normalizeText(gameName);
+            if (!normalizedGameName) continue;
+            if (appNameNormalized && normalizedGameName === appNameNormalized) continue;
+            if (gamesUsingApp.has(normalizedGameName)) continue;
+
+            gamesUsingApp.set(normalizedGameName, {
+                name: gameName,
+                subtitle:
+                    typeof entry === "object" && entry
+                        ? String(entry.subtitle ?? "").trim()
+                        : "",
+                version:
+                    typeof entry === "object" && entry
+                        ? String(entry.version ?? "").trim()
+                        : "",
+                platform:
+                    typeof entry === "object" && entry
+                        ? String(entry.platform ?? "").trim()
+                        : "",
+                portId: appSlug ? buildCompatGamePortId(appSlug, gameName) : "",
+                linked: false,
+            });
+        }
+        return Array.from(gamesUsingApp.values()).sort((a, b) =>
+            a.name.localeCompare(b.name, "en", { sensitivity: "base" })
+        );
+    }
+
     if (
         appNameNormalized &&
         !isNonUniqueProjectName(appNameNormalized) &&
@@ -154,36 +189,6 @@ export function findGamesUsingApp(
                     existing.version = String(row.version).trim();
                 }
             }
-        }
-    }
-
-    if (hasExtras) {
-        for (const entry of extraCompatibleGames) {
-            const gameName = String(
-                typeof entry === "string" ? entry : entry?.name ?? ""
-            ).trim();
-            const normalizedGameName = normalizeText(gameName);
-            if (!normalizedGameName) continue;
-            if (appNameNormalized && normalizedGameName === appNameNormalized) continue;
-            if (gamesUsingApp.has(normalizedGameName)) continue;
-
-            gamesUsingApp.set(normalizedGameName, {
-                name: gameName,
-                subtitle:
-                    typeof entry === "object" && entry
-                        ? String(entry.subtitle ?? "").trim()
-                        : "",
-                version:
-                    typeof entry === "object" && entry
-                        ? String(entry.version ?? "").trim()
-                        : "",
-                platform:
-                    typeof entry === "object" && entry
-                        ? String(entry.platform ?? "").trim()
-                        : "",
-                portId: appSlug ? buildCompatGamePortId(appSlug, gameName) : "",
-                linked: false,
-            });
         }
     }
 
@@ -365,19 +370,13 @@ export function getMultiGameApps(games) {
         }
 
         const linkedGames = Array.from(app.games.values());
-        const mergedMap = new Map();
-        for (const item of linkedGames) {
-            const gKey = normalizeText(item.name);
-            if (gKey && !mergedMap.has(gKey)) mergedMap.set(gKey, item);
-        }
-        for (const [cKey, compatItem] of app.compatibleGames.entries()) {
-            if (!mergedMap.has(cKey)) {
-                mergedMap.set(cKey, compatItem);
-            }
-        }
+        const hasOwnList = app.compatibleGames.size > 0;
+        const displayedGames = hasOwnList
+            ? Array.from(app.compatibleGames.values())
+            : linkedGames;
 
-        app.linkedGameCount = linkedGames.length;
-        app.games = Array.from(mergedMap.values()).sort((a, b) =>
+        app.linkedGameCount = hasOwnList ? 0 : linkedGames.length;
+        app.games = displayedGames.sort((a, b) =>
             a.name.localeCompare(b.name, "en", { sensitivity: "base" })
         );
 
