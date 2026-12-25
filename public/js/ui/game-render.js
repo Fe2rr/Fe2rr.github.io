@@ -455,7 +455,6 @@ function createPortRating(port, ratings, ratingActions, onRatingUpdated = null) 
 
             setTimeout(() => {
                 closePopoverGroup(container);
-                rateButton.textContent = "Rate";
             }, 900);
         } catch (error) {
             console.error("Vote submission failed:", error);
@@ -2739,37 +2738,44 @@ function displayPortCard(
     title.textContent = port.project || `Port ${index + 1}`;
     topRow.appendChild(title);
 
-    const activityIndicators = document.createElement("div");
-    activityIndicators.className = "port-personal-activity";
-    activityIndicators.hidden = true;
-    activityIndicators.setAttribute("aria-label", "Your activity on this port");
-    Object.assign(activityIndicators.style, { display: "none", alignItems: "center", gap: "5px", marginLeft: "6px", flexWrap: "wrap" });
+    function setPortActionState(type, active) {
+        const isRating = type === "rating";
+        const button = card.querySelector(
+            isRating ? ".port-rating-button" : ".port-compat-button"
+        );
+        if (!button) return;
 
-    const ratedIndicator = document.createElement("span");
-    ratedIndicator.className = "port-personal-activity-badge is-rated";
-    ratedIndicator.textContent = "Rated";
-    Object.assign(ratedIndicator.style, { fontSize: "10px", fontWeight: "700", padding: "3px 7px", borderRadius: "999px", background: "rgba(234, 179, 8, .14)", color: "var(--accent, #d6a900)", border: "1px solid rgba(234, 179, 8, .3)" });
-    ratedIndicator.hidden = true;
+        button.textContent = active
+            ? (isRating ? "Rated" : "Reported")
+            : (isRating ? "Rate" : "Works?");
+        button.classList.toggle("is-personal-action-complete", active);
+        button.classList.toggle("is-rated", isRating && active);
+        button.classList.toggle("is-reported", !isRating && active);
 
-    const reportedIndicator = document.createElement("span");
-    reportedIndicator.className = "port-personal-activity-badge is-reported";
-    reportedIndicator.textContent = "Reported";
-    Object.assign(reportedIndicator.style, { fontSize: "10px", fontWeight: "700", padding: "3px 7px", borderRadius: "999px", background: "rgba(34, 197, 94, .12)", color: "var(--success, #22a06b)", border: "1px solid rgba(34, 197, 94, .28)" });
-    reportedIndicator.hidden = true;
-
-    activityIndicators.append(ratedIndicator, reportedIndicator);
-
-    function setPersonalActivity(type, active) {
-        const indicator = type === "rating" ? ratedIndicator : reportedIndicator;
-        indicator.hidden = !active;
-        activityIndicators.hidden = ratedIndicator.hidden && reportedIndicator.hidden;
-        activityIndicators.style.display = activityIndicators.hidden ? "none" : "inline-flex";
+        button.style.background = active
+            ? (isRating ? "#d97706" : "#16a34a")
+            : "";
+        button.style.color = active ? "#ffffff" : "";
+        button.style.borderColor = active
+            ? (isRating ? "#f59e0b" : "#22c55e")
+            : "";
+        button.style.boxShadow = active
+            ? (isRating
+                ? "0 0 0 2px rgba(245, 158, 11, .24)"
+                : "0 0 0 2px rgba(34, 197, 94, .24)")
+            : "";
+        button.setAttribute(
+            "aria-label",
+            active
+                ? (isRating ? "You rated this port" : "You reported compatibility for this port")
+                : (isRating ? "Rate this port" : "Report compatibility")
+        );
     }
 
     card.addEventListener("napl:personal-activity", (event) => {
         const detail = event.detail || {};
         if (detail.type === "rating" || detail.type === "report") {
-            setPersonalActivity(detail.type, Boolean(detail.active));
+            setPortActionState(detail.type, Boolean(detail.active));
         }
     });
 
@@ -2782,7 +2788,6 @@ function displayPortCard(
     if (rating) {
         topRow.appendChild(rating);
     }
-    topRow.appendChild(activityIndicators);
     top.appendChild(topRow);
     card.appendChild(top);
 
@@ -2790,13 +2795,17 @@ function displayPortCard(
         if (ratingActions?.getMyVote) {
             try {
                 const vote = await ratingActions.getMyVote(port.portId);
-                setPersonalActivity("rating", Number(vote) >= 1 && Number(vote) <= 5);
+                card.dispatchEvent(new CustomEvent("napl:personal-activity", {
+                    detail: { type: "rating", active: Number(vote) >= 1 && Number(vote) <= 5 },
+                }));
             } catch {}
         }
         if (compatibilityActions?.getMyReport) {
             try {
                 const report = await compatibilityActions.getMyReport(port.portId);
-                setPersonalActivity("report", Boolean(report));
+                card.dispatchEvent(new CustomEvent("napl:personal-activity", {
+                    detail: { type: "report", active: Boolean(report) },
+                }));
             } catch {}
         }
     };
