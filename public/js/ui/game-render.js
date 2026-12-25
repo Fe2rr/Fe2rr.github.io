@@ -944,7 +944,7 @@ function createPortCompatibility(
     resolutionInput.maxLength = 32;
     resolutionInput.autocomplete = "off";
     resolutionInput.placeholder = "x1.5, 1650x720, 540p, 80%";
-    resolutionInput.title = "Format: x1, x1.5, 1650x720, or 80%";
+    resolutionInput.title = "Format: x1, x1.5, 1650x720, 540p, or 80%";
 
     resolutionField.append(resolutionLabel, resolutionInput);
     specsRow.append(ramField, resolutionField);
