@@ -2743,7 +2743,7 @@ function displayPortCard(
     activityIndicators.className = "port-personal-activity";
     activityIndicators.hidden = true;
     activityIndicators.setAttribute("aria-label", "Your activity on this port");
-    Object.assign(activityIndicators.style, { display: "inline-flex", alignItems: "center", gap: "5px", marginLeft: "6px", flexWrap: "wrap" });
+    Object.assign(activityIndicators.style, { alignItems: "center", gap: "5px", marginLeft: "6px", flexWrap: "wrap" });
 
     const ratedIndicator = document.createElement("span");
     ratedIndicator.className = "port-personal-activity-badge is-rated";
@@ -2785,6 +2785,7 @@ function displayPortCard(
         });
     }
     topRow.appendChild(activityIndicators);
+    top.appendChild(topRow);
     card.appendChild(top);
 
     const refreshPersonalActivity = async () => {
