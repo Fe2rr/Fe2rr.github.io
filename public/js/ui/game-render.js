@@ -214,7 +214,7 @@ function createRatingStars(average, animate = false) {
     return stars;
 }
 
-function createPortRating(port, ratings, ratingActions, onRatingUpdated = null, subjectLabel = "port") {
+function createPortRating(port, ratings, ratingActions, onRatingUpdated = null) {
     if (!port.portId) return null;
 
     const container = document.createElement("div");
@@ -224,8 +224,8 @@ function createPortRating(port, ratings, ratingActions, onRatingUpdated = null, 
     summaryElement.className = "port-rating-summary";
     summaryElement.setAttribute("role", "button");
     summaryElement.tabIndex = 0;
-    summaryElement.title = `Rate this ${subjectLabel}`;
-    summaryElement.setAttribute("aria-label", `Open ${subjectLabel} rating`);
+    summaryElement.title = "Rate this port";
+    summaryElement.setAttribute("aria-label", "Open port rating");
 
     let currentRating = ratings?.[port.portId] || {};
     let starsElement = createRatingStars(Number(currentRating.avg) || 0);
@@ -267,7 +267,7 @@ function createPortRating(port, ratings, ratingActions, onRatingUpdated = null, 
 
     const heading = document.createElement("h4");
     heading.className = "port-rating-popover-title";
-    heading.textContent = `Rate this ${subjectLabel}`;
+    heading.textContent = "Rate this port";
 
     const description = document.createElement("p");
     description.className = "port-rating-popover-description";
@@ -2787,8 +2787,7 @@ function displayPortCard(
         port,
         ratings,
         ratingActions,
-        onRatingUpdated,
-        ratingOnly ? "app" : "port"
+        onRatingUpdated
     );
     if (rating) {
         topRow.appendChild(rating);
