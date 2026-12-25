@@ -51,7 +51,7 @@ import {
     setStoredUserDevice,
     parseDeviceDisplayParts,
     groupIdenticalCompatReports,
-} from "../lib/compatibility-api.js?v=11";
+} from "../lib/compatibility-api.js?v=12";
 import {
     getSavedDeviceProfiles,
     subscribeDeviceProfiles,
