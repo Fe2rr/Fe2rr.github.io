@@ -167,6 +167,7 @@ export function hydrateCatalog(doc) {
 
             const port = {
                 game: gameName,
+                slug,
                 platform: portPlatform,
                 platforms: portPlatforms,
                 year: String(rawPort.year || gameYear || ""),
