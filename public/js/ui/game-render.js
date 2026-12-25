@@ -31,7 +31,7 @@ import {
     isNonUniqueProjectName,
     findGamesUsingApp,
     createGamesUsingAppSection,
-} from "./multi-game-apps.js?v=9";
+} from "./multi-game-apps.js?v=10";
 import {
     COMPAT_STATUSES,
     COMPAT_INPUT_METHODS,
