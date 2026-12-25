@@ -230,7 +230,7 @@ export function getMultiGameApps(games) {
 
             const projectName = String(port.project ?? "").trim();
 
-            const isMarkedAsApp = isMultiGameAppsPlatform(port.platform);
+            const isMarkedAsApp = isMultiGameApp(game);
 
             if (isNonUniqueProjectName(projectName)) {
                 continue;
