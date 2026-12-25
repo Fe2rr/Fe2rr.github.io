@@ -1353,38 +1353,50 @@ export async function loadGameCompatibility(portIds, fresh = false) {
         if (missingIds.length === 0) return cached;
     }
 
-    const requestedIds = (fresh ? cleanIds : missingIds).slice(0, 10);
+    const requestedIds = fresh ? cleanIds : missingIds;
     if (requestedIds.length === 0) return cached;
 
+    const CHUNK_SIZE = 50;
+    const chunks = [];
+    for (let i = 0; i < requestedIds.length; i += CHUNK_SIZE) {
+        chunks.push(requestedIds.slice(i, i + CHUNK_SIZE));
+    }
+
     try {
-        const params = new URLSearchParams({
-            port_ids: requestedIds.join(","),
-        });
-        if (fresh) params.set("fresh", "1");
-        const response = await fetch(
-            `${COMPATIBILITY_API_URL}?${params.toString()}`,
-            {
-                method: "GET",
-                cache: fresh ? "no-store" : "default",
-            }
-        );
-
-        if (!response.ok) {
-            throw new Error(
-                `Compatibility API returned HTTP ${response.status}.`
-            );
-        }
-
-        const data = await response.json();
-        if (!data || typeof data.compatibility !== "object") {
-            return cached;
-        }
-
         const normalizedMap = {};
-        for (const [id, summaryValue] of Object.entries(data.compatibility)) {
-            normalizedMap[id] = normalizeCompatSummary(summaryValue);
+        await Promise.all(
+            chunks.map(async (chunk) => {
+                const params = new URLSearchParams({
+                    port_ids: chunk.join(","),
+                });
+                if (fresh) params.set("fresh", "1");
+                const response = await fetch(
+                    `${COMPATIBILITY_API_URL}?${params.toString()}`,
+                    {
+                        method: "GET",
+                        cache: fresh ? "no-store" : "default",
+                    }
+                );
+
+                if (!response.ok) {
+                    throw new Error(
+                        `Compatibility API returned HTTP ${response.status}.`
+                    );
+                }
+
+                const data = await response.json();
+                if (!data || typeof data.compatibility !== "object") return;
+
+                for (const [id, summaryValue] of Object.entries(
+                    data.compatibility
+                )) {
+                    normalizedMap[id] = normalizeCompatSummary(summaryValue);
+                }
+            })
+        );
+        if (Object.keys(normalizedMap).length > 0) {
+            writeCachedCompatibility(normalizedMap);
         }
-        writeCachedCompatibility(normalizedMap);
         return { ...cached, ...normalizedMap };
     } catch (error) {
         console.warn("NAPL: could not load compatibility reports.", error);

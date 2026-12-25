@@ -1845,6 +1845,171 @@ button {
   color: var(--text);
   line-height: 1.35;
 }
+.multi-app-compat-section {
+  display: grid;
+  gap: 10px;
+}
+.multi-app-compat-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.multi-app-compat-head h2 {
+  margin: 0;
+  font-size: 14px;
+}
+.multi-app-compat-head small {
+  display: block;
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 11px;
+}
+.multi-app-compat-head-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.multi-app-compat-add-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: center;
+}
+.multi-app-compat-add-row input,
+.multi-app-compat-filter {
+  width: 100%;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: #142824;
+  color: var(--text);
+  padding: 7px 9px;
+  font-size: 12px;
+  outline: none;
+}
+.multi-app-compat-add-row input:focus,
+.multi-app-compat-filter:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px rgba(116, 238, 166, 0.14);
+}
+.multi-app-compat-list {
+  display: grid;
+  gap: 5px;
+  max-height: 240px;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+.multi-app-compat-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 9px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: #142824;
+  font-size: 12px;
+}
+.multi-app-compat-row-main {
+  min-width: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.multi-app-compat-row-main strong {
+  font-weight: 600;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.multi-app-compat-row-main small {
+  color: var(--muted);
+  font-size: 11px;
+}
+.multi-app-compat-row.is-catalog strong {
+  color: var(--accent);
+}
+.multi-app-compat-source {
+  display: grid;
+  gap: 7px;
+  padding: 11px 12px;
+  border: 1px solid rgba(116, 238, 166, 0.24);
+  border-radius: 9px;
+  background: rgba(20, 40, 36, 0.8);
+}
+.multi-app-compat-source > label {
+  margin: 0;
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+.multi-app-compat-source-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: center;
+}
+.multi-app-compat-source-row input {
+  width: 100%;
+  margin-top: 0;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: #142824;
+  color: var(--text);
+  padding: 8px 10px;
+  font-size: 12px;
+  outline: none;
+}
+.multi-app-compat-source-row input:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px rgba(116, 238, 166, 0.14);
+}
+.multi-app-compat-source-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.4;
+}
+.multi-app-compat-feedback {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.4;
+}
+.multi-app-compat-feedback.is-error {
+  color: #fca5a5;
+}
+.multi-app-compat-feedback.is-success {
+  color: var(--accent);
+}
+.multi-app-compat-manual {
+  border-top: 1px solid var(--line);
+  padding-top: 8px;
+}
+.multi-app-compat-manual > summary {
+  cursor: pointer;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+}
+.multi-app-compat-manual-body {
+  display: grid;
+  gap: 8px;
+  margin-top: 8px;
+}
+@media (max-width: 680px) {
+  .multi-app-compat-add-row,
+  .multi-app-compat-source-row {
+    grid-template-columns: 1fr;
+  }
+}
 .watcher-add-form .watcher-check-label input[type="checkbox"] {
   width: 14px;
   height: 14px;

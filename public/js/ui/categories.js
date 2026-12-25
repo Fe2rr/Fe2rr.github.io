@@ -30,7 +30,7 @@ import { loadPortRatings, subscribeRatingUpdates } from "../lib/ratings.js?v=5";
 import {
     loadAllCompatibilitySummaries,
     subscribeCompatibilityUpdates,
-} from "../lib/compatibility-api.js?v=11";
+} from "../lib/compatibility-api.js?v=14";
 import {
     createHomeGameCard,
     getRepresentativePort,
@@ -45,7 +45,7 @@ import {
     getMultiGameApps,
     sortMultiGameApps,
     createGamesUsingAppSection,
-} from "./multi-game-apps.js?v=4";
+} from "./multi-game-apps.js?v=6";
 import {
     isFavoriteGame,
     subscribeFavorites,
@@ -138,9 +138,13 @@ export function createCategoryController(state, options = {}) {
     const homeLayoutOptions = document.querySelectorAll(".home-layout-option[data-layout]");
     const favoritesViewBanner = document.getElementById("favorites-view-banner");
     const popularPeriodRow = document.getElementById("popular-period-row");
-    const popularTabs = document.querySelectorAll(".popular-tab");
+    const popularTabs = document.querySelectorAll(".popular-tab[data-period]");
+    const multiAppsFilterRow = document.getElementById("multi-apps-filter-row");
+    const multiAppsFilterTabs = document.querySelectorAll("[data-apps-filter]");
     const showMoreContainer = document.getElementById("show-more-container");
     const showMoreButton = document.getElementById("show-more-button");
+
+    let selectedAppsSegment = "all";
 
     const LIST_PAGE_SIZE = 30;
     const GRID_PAGE_SIZE = 60;
@@ -761,10 +765,36 @@ export function createCategoryController(state, options = {}) {
         const isMultiGameAppsView =
             state.selectedCategory === "multi-game-apps" && !hasAnyFilter;
 
+        categorySortOptions.forEach((option) => {
+            if (option.dataset.sort === "reports") {
+                option.hidden = isMultiGameAppsView;
+            }
+        });
+
+        if (isMultiGameAppsView && state.selectedCategorySort === "reports") {
+            state.selectedCategorySort = "updated";
+            if (categorySortValue) {
+                categorySortValue.textContent = SORT_LABELS.updated || "Updated";
+            }
+            categorySortOptions.forEach((option) => {
+                const active = option.dataset.sort === "updated";
+                option.classList.toggle("active", active);
+                option.setAttribute("aria-selected", String(active));
+            });
+        }
+
         if (popularPeriodRow) {
             popularPeriodRow.hidden =
                 state.selectedCategorySort !== "popular" || isMultiGameAppsView;
         }
+        if (multiAppsFilterRow) {
+            multiAppsFilterRow.hidden = !isMultiGameAppsView;
+        }
+        multiAppsFilterTabs.forEach((tab) => {
+            const active = tab.dataset.appsFilter === selectedAppsSegment;
+            tab.classList.toggle("active", active);
+            tab.setAttribute("aria-pressed", String(active));
+        });
     }
 
     function getDisplayValueForFilter(key) {
@@ -1252,7 +1282,21 @@ export function createCategoryController(state, options = {}) {
     let portCompatPromise = null;
 
     function patchRenderedCardRatings() {
-        if (!portRatingsMap || renderedCards.length === 0 || currentMode !== "games") {
+        if (!portRatingsMap || renderedCards.length === 0) {
+            return;
+        }
+        if (currentMode === "apps") {
+            for (const card of renderedCards) {
+                const portId = card?.dataset?.appPortId || "";
+                const slot = card.querySelector("[data-app-rating-slot]");
+                const sep = card.querySelector("[data-app-rating-sep]");
+                if (!portId || !slot) continue;
+                renderMultiAppRatingSlot(slot, portRatingsMap[portId]);
+                if (sep) sep.hidden = slot.hidden;
+            }
+            return;
+        }
+        if (currentMode !== "games") {
             return;
         }
         const bySlug = new Map();
@@ -1267,6 +1311,31 @@ export function createCategoryController(state, options = {}) {
                 updateHomeCardRating(card, game, portRatingsMap);
             }
         }
+    }
+
+    function renderMultiAppRatingSlot(slot, rating) {
+        if (!slot) return;
+        const avg = Number(rating?.avg) || 0;
+        const votes = Number(rating?.votes) || 0;
+        if (votes <= 0 || avg <= 0) {
+            slot.replaceChildren();
+            slot.hidden = true;
+            return;
+        }
+        const star = document.createElement("span");
+        star.className = "multi-game-app-rating-star";
+        star.setAttribute("aria-hidden", "true");
+        star.textContent = "★";
+
+        const val = document.createElement("span");
+        val.textContent = avg.toFixed(1);
+
+        const count = document.createElement("span");
+        count.className = "multi-game-app-rating-votes";
+        count.textContent = `(${votes})`;
+
+        slot.replaceChildren(star, val, count);
+        slot.hidden = false;
     }
 
     function patchRenderedCardCompat() {
@@ -1410,6 +1479,9 @@ export function createCategoryController(state, options = {}) {
     function buildMultiGameAppElement(app) {
         const element = document.createElement("article");
         element.className = "game multi-game-app-card";
+        if (app.explicitApp && app.portId) {
+            element.dataset.appPortId = String(app.portId).trim();
+        }
         attachCardSpotlight(element);
 
         const attachCompleteCheck = (imgEl, onLoaded) => {
@@ -1570,7 +1642,15 @@ export function createCategoryController(state, options = {}) {
 
         const name = document.createElement("h2");
         name.className = "game-name";
-        name.textContent = app.name;
+        if (app.explicitApp && app.slug) {
+            const titleLink = document.createElement("a");
+            titleLink.className = "multi-game-app-title-link";
+            titleLink.href = `./?game=${encodeURIComponent(app.slug)}`;
+            titleLink.textContent = app.name;
+            name.appendChild(titleLink);
+        } else {
+            name.textContent = app.name;
+        }
 
         const count = document.createElement("span");
         count.className = "multi-game-app-count";
@@ -1635,8 +1715,14 @@ export function createCategoryController(state, options = {}) {
             app.latestUpdate instanceof Date &&
             !Number.isNaN(app.latestUpdate.getTime());
         const externalUrl = String(app.url || "").trim();
+        const appRating =
+            app.explicitApp && app.portId && portRatingsMap
+                ? portRatingsMap[app.portId]
+                : null;
+        const hasAppRating =
+            Number(appRating?.votes) > 0 && Number(appRating?.avg) > 0;
 
-        if (hasValidDate || externalUrl) {
+        if (hasValidDate || externalUrl || (app.explicitApp && app.portId)) {
             const subRow = document.createElement("div");
             subRow.className = "multi-game-app-subrow";
 
@@ -1650,7 +1736,27 @@ export function createCategoryController(state, options = {}) {
                 subRow.appendChild(meta);
             }
 
-            if (hasValidDate && externalUrl) {
+            if (app.explicitApp && app.portId) {
+                const ratingSlot = document.createElement("span");
+                ratingSlot.className = "multi-game-app-rating";
+                ratingSlot.dataset.appRatingSlot = "true";
+                if (hasValidDate) {
+                    const sep = document.createElement("span");
+                    sep.className = "multi-game-app-meta-sep";
+                    sep.dataset.appRatingSep = "true";
+                    sep.setAttribute("aria-hidden", "true");
+                    sep.textContent = "·";
+                    sep.hidden = !hasAppRating;
+                    ratingSlot.hidden = !hasAppRating;
+                    renderMultiAppRatingSlot(ratingSlot, appRating);
+                    subRow.append(sep, ratingSlot);
+                } else {
+                    renderMultiAppRatingSlot(ratingSlot, appRating);
+                    subRow.appendChild(ratingSlot);
+                }
+            }
+
+            if ((hasValidDate || hasAppRating) && externalUrl) {
                 const sep = document.createElement("span");
                 sep.className = "multi-game-app-meta-sep";
                 sep.setAttribute("aria-hidden", "true");
@@ -1694,7 +1800,7 @@ export function createCategoryController(state, options = {}) {
 
         if (Array.isArray(app.games) && app.games.length > 0) {
             element.appendChild(
-                createGamesUsingAppSection("Playable Games", app.games, {
+                createGamesUsingAppSection("With this app you can play", app.games, {
                     icon: "gamepad",
                     showCount: false,
                     searchable: true,
@@ -1768,9 +1874,7 @@ export function createCategoryController(state, options = {}) {
                 );
             }
             newCards.push(card);
-            if (currentMode === "games") {
-                renderedCards.push(card);
-            }
+            renderedCards.push(card);
         }
 
         const fragment = document.createDocumentFragment();
@@ -1853,7 +1957,12 @@ export function createCategoryController(state, options = {}) {
         if (currentList.length === 0) {
             const message = document.createElement("div");
             message.className = "no-results";
-            message.textContent = "No Multi-game Apps found.";
+            message.textContent =
+                selectedAppsSegment === "apps"
+                    ? "No matching apps found."
+                    : selectedAppsSegment === "collections"
+                      ? "No matching collections found."
+                      : "No Multi-game Apps found.";
             gameList.appendChild(message);
             updatePaginationUI();
             return;
@@ -1896,20 +2005,29 @@ export function createCategoryController(state, options = {}) {
 
         if (state.selectedCategory === "multi-game-apps" && !hasAnyFilter) {
             const renderApps = () => {
-                const apps = getMultiGameApps(state.games);
+                let apps = getMultiGameApps(state.games);
+                if (selectedAppsSegment === "apps") {
+                    apps = apps.filter((a) => Boolean(a.explicitApp));
+                } else if (selectedAppsSegment === "collections") {
+                    apps = apps.filter((a) => !a.explicitApp);
+                }
                 if (query) {
                     displayMultiGameApps(
                         filterAndSortByQuery(apps, (a) => a.name, query, queryNormalizer),
                         { skipAnimation }
                     );
                 } else {
+                    const effectiveSort =
+                        state.selectedCategorySort === "added" ||
+                        state.selectedCategorySort === "reports"
+                            ? "updated"
+                            : state.selectedCategorySort;
                     displayMultiGameApps(
                         sortMultiGameApps(
                             apps,
-                            state.selectedCategorySort === "added"
-                                ? "updated"
-                                : state.selectedCategorySort,
-                            state.categorySortDescending
+                            effectiveSort,
+                            state.categorySortDescending,
+                            portRatingsMap
                         ),
                         { skipAnimation }
                     );
@@ -1918,6 +2036,9 @@ export function createCategoryController(state, options = {}) {
 
             if (!query && state.selectedCategorySort === "popular") {
                 return ensureAllTimePopular().then(renderApps);
+            }
+            if (!query && state.selectedCategorySort === "rating") {
+                return ensurePortRatingsLoaded().then(renderApps);
             }
 
             renderApps();
@@ -2156,6 +2277,16 @@ export function createCategoryController(state, options = {}) {
             const period = tab.dataset.period;
             if (!period || state.selectedPopularPeriod === period) return;
             state.selectedPopularPeriod = period;
+            syncSortControls();
+            displayFilteredGames();
+        });
+    });
+
+    multiAppsFilterTabs.forEach((tab) => {
+        tab.addEventListener("click", () => {
+            const segment = tab.dataset.appsFilter;
+            if (!segment || selectedAppsSegment === segment) return;
+            selectedAppsSegment = segment;
             syncSortControls();
             displayFilteredGames();
         });

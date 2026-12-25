@@ -21,8 +21,12 @@ import {
     getStoredUserDevice,
     getMyCompatReportsList,
     getPopularHardwarePresets,
-} from "../lib/compatibility-api.js?v=13";
+} from "../lib/compatibility-api.js?v=14";
 import { createPlatformIcon } from "./platform-icons.js";
+import {
+    isMultiGameApp,
+    buildCompatGamePortId,
+} from "./multi-game-apps.js?v=6";
 
 const FALLBACK_POPULAR_SOCS = [
     { type: "soc", value: "MediaTek Helio G99" },
@@ -179,6 +183,46 @@ export function createCompatViewController() {
                 if (!port?.portId) continue;
                 if (!map.has(port.portId)) {
                     map.set(port.portId, { game, port });
+                }
+            }
+            if (isMultiGameApp(game) && Array.isArray(game.compatibleGames)) {
+                const appPort = game.ports?.[0] || {};
+                for (const compat of game.compatibleGames) {
+                    const compatName = String(
+                        typeof compat === "string" ? compat : compat?.name || ""
+                    ).trim();
+                    if (!compatName) continue;
+                    const compatPortId = buildCompatGamePortId(
+                        game.slug,
+                        compatName
+                    );
+                    if (map.has(compatPortId)) continue;
+                    const compatPlatform =
+                        (typeof compat === "object" && compat?.platform) ||
+                        game.platforms?.find(
+                            (p) =>
+                                p &&
+                                p.toLowerCase() !== "multi-game apps" &&
+                                p.toLowerCase() !== "multi game apps"
+                        ) ||
+                        game.platform ||
+                        "";
+                    map.set(compatPortId, {
+                        game: {
+                            ...game,
+                            name: compatName,
+                            platform: compatPlatform,
+                        },
+                        port: {
+                            ...appPort,
+                            portId: compatPortId,
+                            project: game.name,
+                            version:
+                                (typeof compat === "object" && compat?.version) ||
+                                appPort.version ||
+                                "",
+                        },
+                    });
                 }
             }
         }

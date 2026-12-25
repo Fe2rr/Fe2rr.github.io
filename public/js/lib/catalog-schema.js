@@ -211,6 +211,38 @@ export function hydrateCatalog(doc) {
         const yearDisplay = normalizeYearValue(gameYear);
         const yearKey = normalizeText(yearDisplay);
 
+        const compatibleGames = [];
+        const seenCompatNames = new Set();
+        if (Array.isArray(rawGame.compatibleGames)) {
+            for (const entry of rawGame.compatibleGames) {
+                const rawName =
+                    typeof entry === "string"
+                        ? entry
+                        : entry && typeof entry === "object"
+                          ? entry.name
+                          : "";
+                const name = String(rawName || "").trim();
+                const nameKey = normalizeText(name);
+                if (!name || !nameKey || seenCompatNames.has(nameKey)) continue;
+                seenCompatNames.add(nameKey);
+                if (typeof entry === "object" && entry) {
+                    compatibleGames.push({
+                        name,
+                        subtitle: String(entry.subtitle || "").trim(),
+                        version: String(entry.version || "").trim(),
+                        platform: String(entry.platform || "").trim(),
+                    });
+                } else {
+                    compatibleGames.push({
+                        name,
+                        subtitle: "",
+                        version: "",
+                        platform: "",
+                    });
+                }
+            }
+        }
+
         games.push({
             name: gameName,
             year: gameYear,
@@ -223,6 +255,7 @@ export function hydrateCatalog(doc) {
             platform,
             platforms,
             ports: hydratedPorts,
+            compatibleGames,
             _normName: normalizeText(gameName),
             _searchName: normalizeSearchText(gameName),
             _genres: genres,

@@ -26,7 +26,7 @@ import {
     updateActivityRating,
     updateActivityReport,
     updateDeviceProfile,
-} from "../lib/account-sync.js?v=12";
+} from "../lib/account-sync.js?v=13";
 import { loadCatalog } from "../lib/data.js";
 import {
     COMPAT_INPUT_METHODS,
@@ -40,8 +40,12 @@ import {
     sanitizeCompatResolutionTyping,
     searchDevices,
     setStoredUserDevice,
-} from "../lib/compatibility-api.js?v=13";
+} from "../lib/compatibility-api.js?v=14";
 import { getFavoriteCount } from "../lib/favorites.js?v=2";
+import {
+    isMultiGameApp,
+    buildCompatGamePortId,
+} from "./multi-game-apps.js?v=6";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 
@@ -98,6 +102,28 @@ async function ensurePortInfoMap() {
                         };
                         map.set(portId, entry);
                         map.set(portId.toLowerCase(), entry);
+                    }
+                    if (isMultiGameApp(game) && Array.isArray(game.compatibleGames)) {
+                        for (const compat of game.compatibleGames) {
+                            const compatName = String(
+                                typeof compat === "string"
+                                    ? compat
+                                    : compat?.name || ""
+                            ).trim();
+                            if (!compatName) continue;
+                            const compatPortId = buildCompatGamePortId(
+                                gameSlug,
+                                compatName
+                            );
+                            if (map.has(compatPortId)) continue;
+                            const compatEntry = {
+                                gameName: compatName,
+                                gameSlug,
+                                portName: gameName,
+                            };
+                            map.set(compatPortId, compatEntry);
+                            map.set(compatPortId.toLowerCase(), compatEntry);
+                        }
                     }
                 }
                 portInfoMap = map;

@@ -31,7 +31,7 @@ import {
     isNonUniqueProjectName,
     findGamesUsingApp,
     createGamesUsingAppSection,
-} from "./multi-game-apps.js?v=4";
+} from "./multi-game-apps.js?v=6";
 import {
     COMPAT_STATUSES,
     COMPAT_INPUT_METHODS,
@@ -51,13 +51,13 @@ import {
     setStoredUserDevice,
     parseDeviceDisplayParts,
     groupIdenticalCompatReports,
-} from "../lib/compatibility-api.js?v=13";
+} from "../lib/compatibility-api.js?v=14";
 import {
     getSavedDeviceProfiles,
     subscribeDeviceProfiles,
     getAccountActivity,
     subscribeAccountActivity,
-} from "../lib/account-sync.js?v=12";
+} from "../lib/account-sync.js?v=13";
 
 
 let ratingPopoverEventsInitialized = false;
@@ -2670,6 +2670,8 @@ function displayPortCard(
         onCompatibilityUpdated = null,
         developerCounts = null,
         currentGameName = "",
+        ratingOnly = false,
+        appCompatibleGamesMap = null,
     } = options;
 
     const card = document.createElement("article");
@@ -2973,15 +2975,17 @@ function displayPortCard(
         card.appendChild(notes);
     }
 
-    const compatSection = createPortCompatibility(
-        port,
-        compatibility,
-        compatibilityActions,
-        onCompatibilityUpdated,
-        updateSupportedInputsDetail
-    );
-    if (compatSection) {
-        card.appendChild(compatSection);
+    if (!ratingOnly) {
+        const compatSection = createPortCompatibility(
+            port,
+            compatibility,
+            compatibilityActions,
+            onCompatibilityUpdated,
+            updateSupportedInputsDetail
+        );
+        if (compatSection) {
+            card.appendChild(compatSection);
+        }
     }
 
     const rawPortUrl = String(port.url || "").trim();
@@ -3325,17 +3329,23 @@ function displayPortCard(
         card.appendChild(linkSection);
     }
 
-    const gamesList = !isNonUniqueProjectName(port.project)
-        ? findGamesUsingApp(port.project, allRows).filter(
-              (game) =>
-                  normalizeText(game.name) !== normalizeText(currentGameName)
-          )
-        : [];
+    const extraCompat =
+        !ratingOnly && appCompatibleGamesMap && port.project
+            ? appCompatibleGamesMap.get(normalizeText(port.project)) || []
+            : [];
+    const gamesList =
+        !ratingOnly && !isNonUniqueProjectName(port.project)
+            ? findGamesUsingApp(port.project, allRows, extraCompat).filter(
+                  (game) =>
+                      normalizeText(game.name) !== normalizeText(currentGameName)
+              )
+            : [];
     if (gamesList.length > 0) {
         card.appendChild(
             createGamesUsingAppSection(
                 "With this port you can also play:",
-                gamesList
+                gamesList,
+                { searchable: true }
             )
         );
     }
@@ -3369,6 +3379,26 @@ export function displayGame(
 
     displayGameSummary(game, gameHeader);
 
+    const isAppEntry = isMultiGameApp(game);
+    const appCompatibleGamesMap = new Map();
+    if (Array.isArray(options?.games)) {
+        for (const item of options.games) {
+            if (!item || !isMultiGameApp(item) || !Array.isArray(item.compatibleGames) || item.compatibleGames.length === 0) {
+                continue;
+            }
+            const nameKey = normalizeText(item.name);
+            if (nameKey && !appCompatibleGamesMap.has(nameKey)) {
+                appCompatibleGamesMap.set(nameKey, item.compatibleGames);
+            }
+            for (const p of item.ports || []) {
+                const pKey = normalizeText(p?.project);
+                if (pKey && !appCompatibleGamesMap.has(pKey)) {
+                    appCompatibleGamesMap.set(pKey, item.compatibleGames);
+                }
+            }
+        }
+    }
+
     const portCount = game.ports.length;
     statusElement.textContent = `${portCount} ${
         portCount === 1 ? "port" : "ports"
@@ -3384,15 +3414,21 @@ export function displayGame(
 
         const heading = document.createElement("h2");
         heading.className = "ports-section-title";
-        heading.textContent =
-            portCount === 1 ? "Available Port" : "Available Ports";
+        heading.textContent = isAppEntry
+            ? portCount === 1
+                ? "App Release"
+                : "App Releases"
+            : portCount === 1
+              ? "Available Port"
+              : "Available Ports";
 
         const subtitle = document.createElement("p");
         subtitle.className = "ports-section-description";
-        subtitle.textContent =
-            portCount > 1
-                ? `${portCount} native builds sorted by community score & recency`
-                : portCount === 1
+        subtitle.textContent = isAppEntry
+            ? "Multi-game native app · Rate the app and check or report each game below"
+            : portCount > 1
+              ? `${portCount} native builds sorted by community score & recency`
+              : portCount === 1
                 ? "1 native Android build listed"
                 : "No native Android ports listed yet";
 
@@ -3483,6 +3519,8 @@ export function displayGame(
                     recentUpdateAge,
                     developerCounts,
                     currentGameName: game.name,
+                    ratingOnly: isAppEntry,
+                    appCompatibleGamesMap,
                 }
             );
 
@@ -3527,15 +3565,298 @@ export function displayGame(
         }
     }
 
-    if (isMultiGameApp(game)) {
-        const gamesList = findGamesUsingApp(game.name, allRows);
+    if (isAppEntry) {
+        const gamesList = findGamesUsingApp(
+            game.name,
+            allRows,
+            game.compatibleGames,
+            game.slug
+        );
         if (gamesList.length > 0) {
-            const appSection = createGamesUsingAppSection(
-                "Games using this app",
-                gamesList
+            const primaryVersion = String(game.ports?.[0]?.version || "").trim();
+            const appCompatSection = createAppGamesCompatSection(
+                game,
+                gamesList,
+                compatibilityState,
+                compatibilityActions,
+                primaryVersion
             );
-            appSection.classList.add("games-using-app-full");
-            portList.appendChild(appSection);
+            portList.appendChild(appCompatSection);
         }
     }
+}
+
+function createAppGamesCompatSection(
+    appGame,
+    gamesList,
+    compatibilityState,
+    compatibilityActions,
+    defaultVersion = ""
+) {
+    const section = document.createElement("section");
+    section.className = "app-compat-section";
+    section.setAttribute("aria-label", "Compatible games and reports");
+
+    const header = document.createElement("div");
+    header.className = "app-compat-header";
+
+    const headingWrap = document.createElement("div");
+    headingWrap.className = "app-compat-heading-wrap";
+
+    const title = document.createElement("h2");
+    title.className = "app-compat-title";
+    title.textContent = "With this app you can play";
+
+    const subtitle = document.createElement("p");
+    subtitle.className = "app-compat-subtitle";
+
+    headingWrap.append(title, subtitle);
+
+    const controls = document.createElement("div");
+    controls.className = "app-compat-controls";
+
+    let filterQuery = "";
+    let filterMode = "all"; // "all" | "reported"
+
+    const filterTabs = document.createElement("div");
+    filterTabs.className = "app-compat-filter-tabs";
+    filterTabs.setAttribute("role", "tablist");
+    filterTabs.setAttribute("aria-label", "Filter games by reports");
+
+    const allTab = document.createElement("button");
+    allTab.type = "button";
+    allTab.className = "app-compat-filter-tab is-active";
+    allTab.textContent = `All (${gamesList.length})`;
+    allTab.setAttribute("role", "tab");
+    allTab.setAttribute("aria-selected", "true");
+
+    const reportedTab = document.createElement("button");
+    reportedTab.type = "button";
+    reportedTab.className = "app-compat-filter-tab";
+    reportedTab.setAttribute("role", "tab");
+    reportedTab.setAttribute("aria-selected", "false");
+
+    filterTabs.append(allTab, reportedTab);
+
+    let searchInput = null;
+    if (gamesList.length >= 6) {
+        searchInput = document.createElement("input");
+        searchInput.type = "search";
+        searchInput.className = "app-compat-search";
+        searchInput.placeholder = `Filter ${gamesList.length} games...`;
+        searchInput.setAttribute("aria-label", "Filter compatible games");
+        searchInput.autocomplete = "off";
+        controls.appendChild(searchInput);
+    }
+    controls.appendChild(filterTabs);
+    header.append(headingWrap, controls);
+
+    const grid = document.createElement("div");
+    grid.className = "app-compat-grid";
+
+    const emptyMsg = document.createElement("p");
+    emptyMsg.className = "app-compat-empty";
+    emptyMsg.hidden = true;
+
+    const records = [];
+
+    function countReportedGames() {
+        let count = 0;
+        for (const rec of records) {
+            if (rec.totalReports > 0) count++;
+        }
+        return count;
+    }
+
+    function updateMetaAndVisibility() {
+        const reportedGames = countReportedGames();
+        subtitle.textContent =
+            reportedGames > 0
+                ? `${gamesList.length} ${gamesList.length === 1 ? "game" : "games"} · ${reportedGames} with community reports`
+                : `${gamesList.length} ${gamesList.length === 1 ? "game" : "games"} · Select a game's Works? button to report how it runs`;
+        reportedTab.textContent = `Reported (${reportedGames})`;
+
+        const query = normalizeText(filterQuery);
+        let visibleCount = 0;
+        for (const rec of records) {
+            const matchesQuery = !query || rec.searchText.includes(query);
+            const matchesMode =
+                filterMode === "all" || rec.totalReports > 0;
+            const show = matchesQuery && matchesMode;
+            rec.card.hidden = !show;
+            if (show) visibleCount++;
+        }
+
+        if (visibleCount === 0) {
+            emptyMsg.hidden = false;
+            emptyMsg.textContent =
+                filterMode === "reported" && !query
+                    ? "No games have compatibility reports yet. Click Works? on any game to add the first one."
+                    : "No matching games found in this app.";
+        } else {
+            emptyMsg.hidden = true;
+        }
+    }
+
+    function setPersonalReportButtonState(card, active) {
+        const btn = card.querySelector(".port-compat-button");
+        if (!btn) return;
+        btn.textContent = active ? "Reported" : "Works?";
+        btn.classList.toggle("is-personal-action-complete", active);
+        btn.classList.toggle("is-reported", active);
+        btn.style.background = active ? "#16a34a" : "";
+        btn.style.color = active ? "#ffffff" : "";
+        btn.style.borderColor = active ? "#22c55e" : "";
+        btn.style.boxShadow = active
+            ? "0 0 0 2px rgba(34, 197, 94, .24)"
+            : "";
+        btn.setAttribute(
+            "aria-label",
+            active
+                ? "You reported compatibility for this game"
+                : "Report compatibility"
+        );
+    }
+
+    const reportedIdSet = new Set();
+    const syncReportedFromActivity = (activity) => {
+        reportedIdSet.clear();
+        for (const rep of activity?.reports || []) {
+            const pid = String(rep?.port_id || "").trim();
+            if (pid) reportedIdSet.add(pid);
+        }
+        for (const rec of records) {
+            if (rec.portId) {
+                setPersonalReportButtonState(
+                    rec.card,
+                    reportedIdSet.has(rec.portId)
+                );
+            }
+        }
+    };
+
+    for (const item of gamesList) {
+        const card = document.createElement("article");
+        card.className = "app-compat-game-card";
+
+        const head = document.createElement("div");
+        head.className = "app-compat-game-head";
+
+        const isLinked = item.linked !== false;
+        const nameEl = document.createElement(isLinked ? "a" : "span");
+        nameEl.className = isLinked
+            ? "app-compat-game-name is-linked"
+            : "app-compat-game-name";
+        nameEl.textContent = item.name;
+        if (isLinked) {
+            nameEl.href = `./?game=${encodeURIComponent(
+                item.slug || createSlug(item.name)
+            )}`;
+            const arrow = document.createElement("span");
+            arrow.className = "app-compat-game-arrow";
+            arrow.setAttribute("aria-hidden", "true");
+            arrow.textContent = "→";
+            nameEl.appendChild(arrow);
+        }
+        head.appendChild(nameEl);
+
+        const metaParts = isLinked
+            ? [item.year, item.platform].filter(Boolean)
+            : [item.version, item.subtitle, item.platform].filter(Boolean);
+        if (metaParts.length > 0) {
+            const metaEl = document.createElement("span");
+            metaEl.className = "app-compat-game-meta";
+            metaEl.textContent = metaParts.join(" · ");
+            head.appendChild(metaEl);
+        }
+
+        card.appendChild(head);
+
+        const rec = {
+            card,
+            portId: String(item.portId || "").trim(),
+            totalReports: Number(
+                normalizeCompatSummary(compatibilityState?.[item.portId])?.total || 0
+            ),
+            searchText: normalizeText(
+                [item.name, item.year, item.version, item.subtitle, item.platform]
+                    .filter(Boolean)
+                    .join(" ")
+            ),
+        };
+
+        if (rec.portId) {
+            const pseudoPort = {
+                portId: rec.portId,
+                project: appGame.name,
+                game: item.name,
+                version: item.version || defaultVersion || "",
+            };
+            const compatWidget = createPortCompatibility(
+                pseudoPort,
+                compatibilityState,
+                compatibilityActions,
+                (updatedPortId, updatedSummary) => {
+                    compatibilityState[updatedPortId] = updatedSummary;
+                },
+                (renderedSummary) => {
+                    rec.totalReports = Number(renderedSummary?.total) || 0;
+                    updateMetaAndVisibility();
+                }
+            );
+            if (compatWidget) {
+                card.appendChild(compatWidget);
+            }
+            card.addEventListener("napl:personal-activity", (event) => {
+                const detail = event.detail || {};
+                if (detail.type === "report") {
+                    setPersonalReportButtonState(card, Boolean(detail.active));
+                }
+            });
+        }
+
+        grid.appendChild(card);
+        records.push(rec);
+    }
+
+    allTab.addEventListener("click", () => {
+        filterMode = "all";
+        allTab.classList.add("is-active");
+        allTab.setAttribute("aria-selected", "true");
+        reportedTab.classList.remove("is-active");
+        reportedTab.setAttribute("aria-selected", "false");
+        updateMetaAndVisibility();
+    });
+
+    reportedTab.addEventListener("click", () => {
+        filterMode = "reported";
+        reportedTab.classList.add("is-active");
+        reportedTab.setAttribute("aria-selected", "true");
+        allTab.classList.remove("is-active");
+        allTab.setAttribute("aria-selected", "false");
+        updateMetaAndVisibility();
+    });
+
+    if (searchInput) {
+        searchInput.addEventListener("input", () => {
+            filterQuery = searchInput.value || "";
+            updateMetaAndVisibility();
+        });
+    }
+
+    const initialActivity = getAccountActivity();
+    if (initialActivity) {
+        syncReportedFromActivity(initialActivity);
+    }
+    const unsubActivity = subscribeAccountActivity((nextActivity) => {
+        if (!section.isConnected) {
+            unsubActivity?.();
+            return;
+        }
+        syncReportedFromActivity(nextActivity);
+    });
+
+    updateMetaAndVisibility();
+    section.append(header, grid, emptyMsg);
+    return section;
 }

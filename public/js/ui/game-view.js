@@ -8,9 +8,10 @@ import { loadPortRatings, createRatingActions } from "../lib/ratings.js?v=5";
 import {
     loadGameCompatibility,
     createCompatibilityActions,
-} from "../lib/compatibility-api.js?v=13";
+} from "../lib/compatibility-api.js?v=14";
 import { renderGameDetailSkeletons } from "./loading.js";
-import { displayGame } from "./game-render.js?v=43";
+import { isMultiGameApp, findGamesUsingApp } from "./multi-game-apps.js?v=6";
+import { displayGame } from "./game-render.js?v=45";
 
 export function createGameViewController() {
     const gameHeader = document.getElementById("game-header");
@@ -67,6 +68,7 @@ export function createGameViewController() {
         cancelPendingVisit = registerGameVisit(game.popularityKey || game.name);
 
         try {
+            const isAppEntry = isMultiGameApp(game);
             const portIds = Array.from(
                 new Set(
                     (game.ports || [])
@@ -74,10 +76,24 @@ export function createGameViewController() {
                         .filter(Boolean)
                 )
             );
+            const compatTargetIds = isAppEntry
+                ? Array.from(
+                      new Set(
+                          findGamesUsingApp(
+                              game.name,
+                              catalog.allRows,
+                              game.compatibleGames,
+                              game.slug
+                          )
+                              .map((item) => String(item?.portId || "").trim())
+                              .filter(Boolean)
+                      )
+                  )
+                : portIds;
 
             const [ratings, compatibility] = await Promise.all([
                 loadPortRatings(),
-                loadGameCompatibility(portIds),
+                loadGameCompatibility(compatTargetIds),
             ]);
 
             if (requestId !== activeRequestId) return;
@@ -89,7 +105,7 @@ export function createGameViewController() {
                 createRatingActions(),
                 compatibility,
                 createCompatibilityActions(),
-                { focusPortId }
+                { focusPortId, games: catalog.games }
             );
         } catch (error) {
             if (requestId !== activeRequestId) return;

@@ -58,36 +58,110 @@ export function isNonUniqueProjectName(projectName) {
     return NON_UNIQUE_PROJECT_NAMES.has(normalized);
 }
 
-export function findGamesUsingApp(appName, allRows) {
+function hashShortHex(input) {
+    let h = 2166136261;
+    const str = String(input || "");
+    for (let i = 0; i < str.length; i++) {
+        h ^= str.charCodeAt(i);
+        h = Math.imul(h, 16777619);
+    }
+    return (h >>> 0).toString(16).padStart(8, "0");
+}
+
+export function buildCompatGamePortId(appSlug, gameName) {
+    const rawApp = createSlug(String(appSlug || "app")) || "app";
+    const rawGame = createSlug(String(gameName || "game")) || "game";
+    const cleanApp = rawApp.slice(0, 36);
+    const cleanGame = rawGame.slice(0, 62);
+    const needsHash = rawApp.length > 36 || rawGame.length > 62;
+    return needsHash
+        ? `app:${cleanApp}:${cleanGame}-${hashShortHex(`${rawApp}:${rawGame}`)}`
+        : `app:${cleanApp}:${cleanGame}`;
+}
+
+export function findGamesUsingApp(
+    appName,
+    allRows,
+    extraCompatibleGames = [],
+    appSlug = ""
+) {
     const appNameNormalized = normalizeProjectKey(appName);
+    const hasExtras =
+        Array.isArray(extraCompatibleGames) && extraCompatibleGames.length > 0;
 
     if (
-        !appNameNormalized ||
-        isNonUniqueProjectName(appNameNormalized) ||
-        !Array.isArray(allRows)
+        (!appNameNormalized || isNonUniqueProjectName(appNameNormalized)) &&
+        !hasExtras
     ) {
         return [];
     }
 
     const gamesUsingApp = new Map();
 
-    for (const row of allRows) {
-        if (!row || !row.game || !row.project) {
-            continue;
+    if (
+        appNameNormalized &&
+        !isNonUniqueProjectName(appNameNormalized) &&
+        Array.isArray(allRows)
+    ) {
+        for (const row of allRows) {
+            if (!row || !row.game || !row.project) {
+                continue;
+            }
+
+            const gameName = String(row.game).trim();
+            const projectName = normalizeProjectKey(row.project);
+            const normalizedGameName = normalizeText(gameName);
+
+            if (!normalizedGameName || normalizedGameName === appNameNormalized) continue;
+            if (EXCLUDED_ALSO_PLAY_PROJECTS.has(projectName)) continue;
+            if (projectName !== appNameNormalized) continue;
+
+            if (!gamesUsingApp.has(normalizedGameName)) {
+                gamesUsingApp.set(normalizedGameName, {
+                    name: gameName,
+                    slug: String(row.slug || createSlug(gameName)),
+                    year: String(row.year ?? "").trim(),
+                    portId: String(row.portId ?? "").trim(),
+                    version: String(row.version ?? "").trim(),
+                    platform: String(row.platform ?? "").trim(),
+                    linked: true,
+                });
+            } else if (!gamesUsingApp.get(normalizedGameName).portId && row.portId) {
+                const existing = gamesUsingApp.get(normalizedGameName);
+                existing.portId = String(row.portId).trim();
+                if (!existing.version && row.version) {
+                    existing.version = String(row.version).trim();
+                }
+            }
         }
+    }
 
-        const gameName = String(row.game).trim();
-        const projectName = normalizeProjectKey(row.project);
-        const normalizedGameName = normalizeText(gameName);
+    if (hasExtras) {
+        for (const entry of extraCompatibleGames) {
+            const gameName = String(
+                typeof entry === "string" ? entry : entry?.name ?? ""
+            ).trim();
+            const normalizedGameName = normalizeText(gameName);
+            if (!normalizedGameName) continue;
+            if (appNameNormalized && normalizedGameName === appNameNormalized) continue;
+            if (gamesUsingApp.has(normalizedGameName)) continue;
 
-        if (normalizedGameName === appNameNormalized) continue;
-        if (EXCLUDED_ALSO_PLAY_PROJECTS.has(projectName)) continue;
-        if (projectName !== appNameNormalized) continue;
-
-        if (!gamesUsingApp.has(normalizedGameName)) {
             gamesUsingApp.set(normalizedGameName, {
                 name: gameName,
-                year: String(row.year ?? "").trim(),
+                subtitle:
+                    typeof entry === "object" && entry
+                        ? String(entry.subtitle ?? "").trim()
+                        : "",
+                version:
+                    typeof entry === "object" && entry
+                        ? String(entry.version ?? "").trim()
+                        : "",
+                platform:
+                    typeof entry === "object" && entry
+                        ? String(entry.platform ?? "").trim()
+                        : "",
+                portId: appSlug ? buildCompatGamePortId(appSlug, gameName) : "",
+                linked: false,
             });
         }
     }
@@ -147,12 +221,15 @@ export function getMultiGameApps(games) {
             if (!projects.has(key)) {
                 projects.set(key, {
                     name: appName,
+                    slug: "",
+                    portId: "",
                     coverUrl: "",
                     description: "",
                     url: "",
                     developers: new Set(),
                     platforms: new Set(),
                     games: new Map(),
+                    compatibleGames: new Map(),
                     latestUpdate: null,
                     visits: 0,
                     explicitlyMarked: false,
@@ -173,12 +250,56 @@ export function getMultiGameApps(games) {
 
             if (isMarkedAsApp) {
                 app.explicitlyMarked = true;
+                if (game.slug && !app.slug) {
+                    app.slug = String(game.slug).trim();
+                }
+                const pid = String(port.portId || "").trim();
+                if (pid && !app.portId) {
+                    app.portId = pid;
+                }
                 if (gameCoverUrl) {
                     app.coverUrl = gameCoverUrl;
                 }
                 const desc = String(game.description ?? "").trim();
                 if (desc && desc !== "-" && !app.description) {
                     app.description = desc;
+                }
+                const extraPlats = [
+                    ...(Array.isArray(port.platforms) ? port.platforms : []),
+                    ...(Array.isArray(game.platforms) ? game.platforms : []),
+                ];
+                for (const rawPlat of extraPlats) {
+                    const platformName = normalizePlatformLabel(rawPlat);
+                    if (platformName && !isMultiGameAppsPlatform(platformName)) {
+                        app.platforms.add(platformName);
+                    }
+                }
+                if (Array.isArray(game.compatibleGames)) {
+                    for (const entry of game.compatibleGames) {
+                        const cName = String(
+                            typeof entry === "string" ? entry : entry?.name ?? ""
+                        ).trim();
+                        const cKey = normalizeText(cName);
+                        if (!cName || !cKey || cKey === key) continue;
+                        if (!app.compatibleGames.has(cKey)) {
+                            app.compatibleGames.set(cKey, {
+                                name: cName,
+                                subtitle:
+                                    typeof entry === "object" && entry
+                                        ? String(entry.subtitle ?? "").trim()
+                                        : "",
+                                version:
+                                    typeof entry === "object" && entry
+                                        ? String(entry.version ?? "").trim()
+                                        : "",
+                                platform:
+                                    typeof entry === "object" && entry
+                                        ? String(entry.platform ?? "").trim()
+                                        : "",
+                                linked: false,
+                            });
+                        }
+                    }
                 }
             } else if (projectName && game.name) {
                 const platformName = normalizePlatformLabel(
@@ -196,6 +317,7 @@ export function getMultiGameApps(games) {
                         year: game.year || "",
                         platform: platformName || "",
                         coverUrl: gameCoverUrl,
+                        linked: true,
                     });
                 } else if (gameCoverUrl && !app.games.get(gameKey).coverUrl) {
                     app.games.get(gameKey).coverUrl = gameCoverUrl;
@@ -221,18 +343,32 @@ export function getMultiGameApps(games) {
             continue;
         }
 
-        app.games = Array.from(app.games.values()).sort((a, b) =>
+        const linkedGames = Array.from(app.games.values());
+        const mergedMap = new Map();
+        for (const item of linkedGames) {
+            const gKey = normalizeText(item.name);
+            if (gKey && !mergedMap.has(gKey)) mergedMap.set(gKey, item);
+        }
+        for (const [cKey, compatItem] of app.compatibleGames.entries()) {
+            if (!mergedMap.has(cKey)) {
+                mergedMap.set(cKey, compatItem);
+            }
+        }
+
+        app.linkedGameCount = linkedGames.length;
+        app.games = Array.from(mergedMap.values()).sort((a, b) =>
             a.name.localeCompare(b.name, "en", { sensitivity: "base" })
         );
 
-        app.slug = createSlug(app.name);
+        app.slug = app.slug || createSlug(app.name);
         app.gameCount = app.games.length;
         app.developers = Array.from(app.developers);
         app.platforms = Array.from(app.platforms);
+        app.explicitApp = Boolean(app.explicitlyMarked);
 
         let totalVisits = 0;
         const coverRankedGames = [];
-        for (const compatibleGame of app.games) {
+        for (const compatibleGame of linkedGames) {
             const gameSlug = compatibleGame.slug || createSlug(compatibleGame.name);
             const visits =
                 Number(
@@ -249,6 +385,9 @@ export function getMultiGameApps(games) {
                     visits,
                 });
             }
+        }
+        if (app.explicitApp && app.slug) {
+            totalVisits += Number(getAllTimeVisits(app.slug)) || 0;
         }
         app.visits = totalVisits;
 
@@ -270,14 +409,16 @@ export function getMultiGameApps(games) {
         app.backdropUrl = app.coverUrl || previewCovers[0] || "";
 
         delete app.explicitlyMarked;
+        delete app.compatibleGames;
         result.push(app);
     }
 
     return result;
 }
 
-export function sortMultiGameApps(list, sortBy, descending) {
+export function sortMultiGameApps(list, sortBy, descending, ratingsMap = null) {
     const sorted = Array.isArray(list) ? [...list] : [];
+    const dir = descending ? -1 : 1;
 
     switch (sortBy) {
         case "updated":
@@ -304,6 +445,31 @@ export function sortMultiGameApps(list, sortBy, descending) {
                 const res =
                     (Number(b.visits) || 0) - (Number(a.visits) || 0);
                 if (res !== 0) return descending ? -res : res;
+                return a.name.localeCompare(b.name, "en", {
+                    sensitivity: "base",
+                });
+            });
+            break;
+
+        case "rating":
+            sorted.sort((a, b) => {
+                const ra = a.portId && ratingsMap ? ratingsMap[a.portId] : null;
+                const rb = b.portId && ratingsMap ? ratingsMap[b.portId] : null;
+                const aVotes = Number(ra?.votes) || 0;
+                const bVotes = Number(rb?.votes) || 0;
+                const aAvg = Number(ra?.avg) || 0;
+                const bAvg = Number(rb?.avg) || 0;
+                const aHas = aVotes > 0 && aAvg > 0;
+                const bHas = bVotes > 0 && bAvg > 0;
+                if (!aHas && !bHas) {
+                    return a.name.localeCompare(b.name, "en", {
+                        sensitivity: "base",
+                    });
+                }
+                if (!aHas) return 1;
+                if (!bHas) return -1;
+                if (Math.abs(bAvg - aAvg) > 1e-6) return (bAvg - aAvg) * dir;
+                if (bVotes !== aVotes) return (bVotes - aVotes) * dir;
                 return a.name.localeCompare(b.name, "en", {
                     sensitivity: "base",
                 });
@@ -399,38 +565,65 @@ export function createGamesUsingAppSection(
 
     const rowRecords = [];
     for (const game of items) {
-        const link = document.createElement("a");
-        link.className = "games-using-app-item";
-        link.href = `./?game=${encodeURIComponent(
-            createSlug(game.name)
-        )}`;
+        const isLinked = game.linked !== false;
+        const rowEl = document.createElement(isLinked ? "a" : "div");
+        rowEl.className = isLinked
+            ? "games-using-app-item"
+            : "games-using-app-item is-unlinked";
+        if (isLinked) {
+            rowEl.href = `./?game=${encodeURIComponent(
+                game.slug || createSlug(game.name)
+            )}`;
+        }
 
         const nameSpan = document.createElement("span");
         nameSpan.className = "games-using-app-item-name";
         nameSpan.textContent = game.name;
-        link.appendChild(nameSpan);
+        rowEl.appendChild(nameSpan);
 
         const itemMeta = document.createElement("span");
         itemMeta.className = "games-using-app-item-meta";
 
-        if (game.year) {
-            const year = document.createElement("span");
-            year.className = "games-using-app-item-year";
-            year.textContent = String(game.year);
-            itemMeta.appendChild(year);
+        if (isLinked) {
+            if (game.year) {
+                const year = document.createElement("span");
+                year.className = "games-using-app-item-year";
+                year.textContent = String(game.year);
+                itemMeta.appendChild(year);
+            }
+
+            const itemArrow = document.createElement("span");
+            itemArrow.className = "games-using-app-item-arrow";
+            itemArrow.setAttribute("aria-hidden", "true");
+            itemArrow.textContent = "→";
+            itemMeta.appendChild(itemArrow);
+        } else {
+            const metaText = [
+                game.version ? String(game.version).trim() : "",
+                game.subtitle ? String(game.subtitle).trim() : "",
+                game.platform ? String(game.platform).trim() : "",
+            ]
+                .filter(Boolean)
+                .join(" · ");
+            if (metaText) {
+                const metaSpan = document.createElement("span");
+                metaSpan.className = "games-using-app-item-submeta";
+                metaSpan.textContent = metaText;
+                itemMeta.appendChild(metaSpan);
+            }
         }
 
-        const itemArrow = document.createElement("span");
-        itemArrow.className = "games-using-app-item-arrow";
-        itemArrow.setAttribute("aria-hidden", "true");
-        itemArrow.textContent = "→";
-        itemMeta.appendChild(itemArrow);
-
-        link.appendChild(itemMeta);
-        list.appendChild(link);
+        if (itemMeta.childNodes.length > 0) {
+            rowEl.appendChild(itemMeta);
+        }
+        list.appendChild(rowEl);
         rowRecords.push({
-            element: link,
-            normalizedName: normalizeText(game.name),
+            element: rowEl,
+            normalizedSearch: normalizeText(
+                [game.name, game.version, game.subtitle, game.platform]
+                    .filter(Boolean)
+                    .join(" ")
+            ),
         });
     }
 
@@ -459,7 +652,7 @@ export function createGamesUsingAppSection(
             const query = normalizeText(filterInput.value);
             let visibleCount = 0;
             for (const row of rowRecords) {
-                const match = !query || row.normalizedName.includes(query);
+                const match = !query || row.normalizedSearch.includes(query);
                 row.element.hidden = !match;
                 if (match) visibleCount++;
             }

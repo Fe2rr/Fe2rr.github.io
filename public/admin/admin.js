@@ -713,6 +713,8 @@ function canonicalizeGame(game) {
     steamUrl: String(game?.steamUrl || ""),
     launchboxUrl: String(game?.launchboxUrl || ""),
     itchUrl: String(game?.itchUrl || ""),
+    compatibleGamesUrl: String(game?.compatibleGamesUrl || "").trim(),
+    compatibleGames: normalizeCompatibleGamesList(game?.compatibleGames),
     ports: Array.isArray(game?.ports)
       ? game.ports.map((p) => ({
           portId: String(p?.portId || ""),
@@ -1292,6 +1294,212 @@ function normalizeMultiAppKey(value) {
 function isMultiGameAppsPlatform(platform) {
   const key = normalizeMultiAppKey(platform);
   return key === "multi-game apps" || key === "multi game apps";
+}
+
+function normalizeCompatibleGamesList(rawList) {
+  const out = [];
+  const seen = new Set();
+  if (!Array.isArray(rawList)) return out;
+  for (const entry of rawList) {
+    const rawName = typeof entry === "string" ? entry : (entry && typeof entry === "object" ? entry.name : "");
+    const name = String(rawName || "").trim();
+    const key = normalizeWatcherNameKey(name, false);
+    if (!name || !key || seen.has(key)) continue;
+    seen.add(key);
+    out.push({
+      name,
+      subtitle: typeof entry === "object" && entry ? String(entry.subtitle || "").trim() : "",
+      version: typeof entry === "object" && entry ? String(entry.version || "").trim() : "",
+      platform: typeof entry === "object" && entry ? String(entry.platform || "").trim() : "",
+    });
+  }
+  out.sort((a, b) => a.name.localeCompare(b.name, "en", { sensitivity: "base" }));
+  return out;
+}
+
+let multiAppCompatFilterQuery = "";
+let multiAppCompatFetching = false;
+let multiAppCompatFeedback = { gameRef: null, type: "", message: "" };
+
+function findSuggestedCompatUrlForMultiApp(appGame) {
+  if (!appGame || !isMultiGameAppsPlatform(appGame.platform)) return null;
+  for (const port of appGame.ports || []) {
+    const rawUrl = String(port?.url || "").trim();
+    if (!rawUrl || !/^https?:\/\//i.test(rawUrl)) continue;
+    if (
+      normalizeGithubSlug(rawUrl) ||
+      parseGiteaRepo(rawUrl, { allowAnyHost: false }) ||
+      parseGitlabProject(rawUrl) ||
+      /\.(json|md|markdown|csv|tsv)(?:$|\?)/i.test(rawUrl)
+    ) {
+      return {
+        url: rawUrl,
+        label: "URL del port",
+      };
+    }
+  }
+  return null;
+}
+
+function getMultiAppCompatFeedback(game) {
+  if (!game || !multiAppCompatFeedback.message || multiAppCompatFeedback.gameRef !== game) {
+    return null;
+  }
+  return multiAppCompatFeedback;
+}
+
+function setMultiAppCompatFeedback(game, type, message) {
+  multiAppCompatFeedback = { gameRef: game || null, type: type || "", message: message || "" };
+}
+
+function renderMultiAppCompatEditor() {
+  const host = $("multi-app-compat-editor");
+  if (!host) return;
+  const game = currentGame();
+  if (!game || !isMultiGameAppsPlatform(game.platform)) {
+    host.hidden = true;
+    host.innerHTML = "";
+    return;
+  }
+
+  const normalizedCompat = normalizeCompatibleGamesList(game.compatibleGames);
+  const compatUrl = String(game.compatibleGamesUrl || "").trim();
+  const associated = findAssociatedPortsForMultiApp(game, getBaselineKeysForApp(game));
+  const linkedNameSet = new Set(
+    associated.entries.map(({ game: g }) => normalizeWatcherNameKey(g?.name, false)).filter(Boolean)
+  );
+  const suggested = !compatUrl ? findSuggestedCompatUrlForMultiApp(game) : null;
+  const feedback = getMultiAppCompatFeedback(game);
+  const hasCustomList = Boolean(compatUrl) || normalizedCompat.length > 0;
+  const isBusy = multiAppCompatFetching || watchersState.checking;
+  const query = String(multiAppCompatFilterQuery || "").trim().toLowerCase();
+  const visibleItems = normalizedCompat.filter((item) => {
+    if (!query) return true;
+    return [item.name, item.version, item.subtitle, item.platform].join(" ").toLowerCase().includes(query);
+  });
+
+  const subtitleText = hasCustomList
+    ? `${normalizedCompat.length} en lista compatible · ${associated.gameCount} vinculado(s) en catálogo${linkedNameSet.size > 0 ? " (se enlazan automáticamente sin duplicarse)" : ""}`
+    : `Modo automático: usando ${associated.gameCount} ${associated.gameCount === 1 ? "juego vinculado" : "juegos vinculados"} por proyecto en el catálogo.`;
+
+  const listBodyHtml = `
+    <div class="multi-app-compat-add-row">
+      <input type="text" data-compat-add-name placeholder="Agregar juego manualmente (ej: Mario Kart…)" autocomplete="off">
+      <input type="text" data-compat-add-meta placeholder="Estado / versión opcional (ej: Playable)" autocomplete="off">
+      <button type="button" class="button small secondary" data-compat-add-btn>+ Agregar</button>
+    </div>
+    ${normalizedCompat.length >= 8 ? `<input type="search" class="multi-app-compat-filter" data-compat-filter-input value="${esc(multiAppCompatFilterQuery)}" placeholder="Filtrar ${normalizedCompat.length} juegos…" autocomplete="off">` : ""}
+    <div class="multi-app-compat-list">
+      ${visibleItems.length
+        ? visibleItems.map((item) => {
+            const key = normalizeWatcherNameKey(item.name, false);
+            const inCatalog = Boolean(key && linkedNameSet.has(key));
+            const meta = [item.version, item.subtitle, item.platform].filter(Boolean).join(" · ");
+            return `
+              <div class="multi-app-compat-row ${inCatalog ? "is-catalog" : ""}">
+                <div class="multi-app-compat-row-main">
+                  <strong>${esc(item.name)}</strong>
+                  ${meta ? `<small>${esc(meta)}</small>` : ""}
+                  ${inCatalog ? `<small>· En catálogo</small>` : ""}
+                </div>
+                <button type="button" class="watcher-delete-btn" data-remove-app-compat="${esc(key)}" title="Quitar ${esc(item.name)}" aria-label="Quitar ${esc(item.name)}">×</button>
+              </div>`;
+          }).join("")
+        : `<p class="muted">${query ? "Sin coincidencias en la lista." : "Sin juegos cargados en la lista manual."}</p>`}
+    </div>`;
+
+  host.hidden = false;
+  host.innerHTML = `
+    <div class="multi-app-compat-head">
+      <div>
+        <h2>With this app you can play</h2>
+        <small>${esc(subtitleText)}</small>
+      </div>
+      <div class="multi-app-compat-head-actions">
+        ${hasCustomList ? `<button type="button" class="button small quiet" data-clear-app-compat ${isBusy ? "disabled" : ""}>Usar solo vinculados</button>` : ""}
+      </div>
+    </div>
+    <div class="multi-app-compat-source">
+      <label for="multi-app-compat-url">Lista externa de juegos compatibles (opcional)</label>
+      <div class="multi-app-compat-source-row">
+        <input id="multi-app-compat-url" type="text" data-compat-url-input value="${esc(compatUrl)}" placeholder="Repo de GitHub, Gitea, GitLab o URL .json/.md/.csv (vacío = usar vinculados)" autocomplete="off" spellcheck="false">
+        <button type="button" class="button small primary" data-fetch-compat-url-btn ${isBusy ? "disabled" : ""}>${multiAppCompatFetching ? "Buscando…" : "Buscar lista"}</button>
+      </div>
+      <div class="multi-app-compat-source-meta">
+        <span>Dejá este campo vacío si querés que se muestren los juegos vinculados por proyecto como funciona actualmente.</span>
+        ${suggested ? `<button type="button" class="link-button" data-use-suggested-compat-url="${esc(suggested.url)}">Usar ${esc(suggested.label)}</button>` : ""}
+      </div>
+      ${feedback ? `<p class="multi-app-compat-feedback ${feedback.type === "error" ? "is-error" : "is-success"}">${esc(feedback.message)}</p>` : ""}
+    </div>
+    ${normalizedCompat.length > 0
+      ? listBodyHtml
+      : `<details class="multi-app-compat-manual"><summary>Agregar juegos manualmente a la lista (opcional)</summary><div class="multi-app-compat-manual-body">${listBodyHtml}</div></details>`}`;
+}
+
+async function fetchCompatibleGamesFromUrl(game, rawUrl) {
+  if (!game || !isMultiGameAppsPlatform(game.platform) || multiAppCompatFetching) return;
+  const cleanUrl = String(rawUrl ?? game.compatibleGamesUrl ?? "").trim();
+  if (!cleanUrl) {
+    setMultiAppCompatFeedback(game, "error", "Pegá una URL o repositorio (GitHub, Gitea, .json, .md o .csv), o dejalo vacío para usar los juegos vinculados.");
+    renderMultiAppCompatEditor();
+    return;
+  }
+
+  const repoSlug = normalizeGithubSlug(cleanUrl) || "";
+  const normalizedUrl = repoSlug && /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(cleanUrl)
+    ? `https://github.com/${repoSlug}`
+    : cleanUrl;
+
+  multiAppCompatFetching = true;
+  setMultiAppCompatFeedback(game, "", "");
+  renderMultiAppCompatEditor();
+
+  try {
+    const tempWatcher = {
+      name: game.name || repoSlug || "Multi-Game App",
+      sourceUrl: normalizedUrl,
+      repoSlug,
+    };
+    const remoteEntries = await fetchWatcherRemoteEntries(tempWatcher);
+    const nextList = normalizeCompatibleGamesList(
+      remoteEntries.map((entry) => ({
+        name: entry.name,
+        subtitle: entry.subtitle || "",
+        version: entry.since || "",
+        platform: entry.platformHint || "",
+      }))
+    );
+
+    const prevList = normalizeCompatibleGamesList(game.compatibleGames);
+    const prevKeys = new Set(prevList.map((item) => normalizeWatcherNameKey(item.name, false)));
+    const nextKeys = new Set(nextList.map((item) => normalizeWatcherNameKey(item.name, false)));
+    let added = 0;
+    let removed = 0;
+    for (const k of nextKeys) {
+      if (!prevKeys.has(k)) added++;
+    }
+    for (const k of prevKeys) {
+      if (!nextKeys.has(k)) removed++;
+    }
+
+    game.compatibleGamesUrl = normalizedUrl;
+    game.compatibleGames = nextList;
+
+    const msg = prevList.length
+      ? `Lista actualizada: +${added} nuevos · ${removed} quitados · ${nextList.length} en total.`
+      : `Se encontraron ${nextList.length} juegos compatibles. Guardá localmente y publicá para aplicar.`;
+    setMultiAppCompatFeedback(game, "success", msg);
+    notice(msg, "success");
+    renderGameList();
+    updatePublishUi();
+  } catch (error) {
+    const msg = error?.message || "No se pudo obtener la lista de juegos compatibles desde esa URL.";
+    setMultiAppCompatFeedback(game, "error", msg);
+    notice(msg, "error");
+  } finally {
+    multiAppCompatFetching = false;
+    renderMultiAppCompatEditor();
+  }
 }
 
 function getMultiAppSharedSignature(game) {
@@ -2556,12 +2764,12 @@ function renderWatchersSidebarView(q, visibleRows) {
   const headerHtml = `
     <div class="watchers-panel-head">
       <div class="watchers-panel-meta">
-        <strong>Novedades de proyectos</strong>
-        <small>${visibleRows.length} nuevo(s) · ${watchersState.watchers.length} proyecto(s)</small>
+        <strong>Novedades</strong>
+        <small>${watchersState.watchers.length} proyecto(s) · ${visibleRows.length} pendiente(s)</small>
       </div>
       <div class="watchers-head-actions">
         <button type="button" class="button small secondary" data-toggle-add-watcher>${watchersState.addFormOpen ? "Cerrar" : "+ Proyecto"}</button>
-        <button type="button" class="button small secondary" data-check-all-watchers ${watchersState.checking ? "disabled" : ""} title="Buscar juegos nuevos en todos los proyectos">
+        <button type="button" class="button small secondary" data-check-all-watchers ${watchersState.checking ? "disabled" : ""} title="Buscar juegos nuevos en los proyectos monitoreados">
           ${watchersState.checking ? "Revisando…" : "↻ Revisar"}
         </button>
       </div>
@@ -2571,25 +2779,45 @@ function renderWatchersSidebarView(q, visibleRows) {
   const addFormHtml = watchersState.addFormOpen ? `
     <form id="add-watcher-form" class="watcher-add-form">
       <label>Nombre del proyecto
-        <input name="name" type="text" required placeholder="Ej: Peanuts Native, Winlator…">
+        <input name="name" type="text" required placeholder="Ej: Polar, Asterwake, Machlator…">
       </label>
       <label>Repositorio GitHub o URL de lista
         <input name="sourceUrl" type="text" required placeholder="https://github.com/usuario/repo o URL .json/.md">
       </label>
       <label>Plataforma por defecto (opcional)
-        <input name="defaultPlatform" type="text" list="watcher-platform-options" placeholder="Ej: Nintendo Switch, Android, PC…">
+        <input name="defaultPlatform" type="text" list="watcher-platform-options" placeholder="Ej: PlayStation 2, Nintendo 3DS…">
         <datalist id="watcher-platform-options">${platformOptions.map((p) => `<option value="${esc(p)}">`).join("")}</datalist>
       </label>
       <label class="watcher-check-label">
-        <input name="includeMissing" type="checkbox" checked>
-        <span>Mostrar juegos actuales que faltan en el catálogo (desmarca para avisar solo desde hoy)</span>
+        <input name="includeMissing" type="checkbox">
+        <span>También listar juegos que aún faltan en el catálogo al agregar</span>
       </label>
       <button type="submit" class="button small primary" ${watchersState.checking ? "disabled" : ""}>Agregar proyecto</button>
     </form>` : "";
 
+  const trackedListHtml = watchersState.watchers.length ? `
+    <details class="watchers-sources-details">
+      <summary>Proyectos monitoreados (${watchersState.watchers.length})</summary>
+      <div class="watchers-sources-list">
+        ${watchersState.watchers.map((w) => `
+          <div class="watcher-source-row">
+            <div class="watcher-source-copy">
+              <strong>${esc(w.name)}</strong>
+              <small>${esc(w.repoSlug || w.sourceUrl)}${w.lastCheckedAt ? ` · ${esc(formatCommunityTimestamp(w.lastCheckedAt))}` : ""}</small>
+              ${w.lastError ? `<small class="watchers-error">${esc(w.lastError)}</small>` : ""}
+            </div>
+            <div class="watcher-source-actions">
+              <button type="button" class="button small secondary" data-check-single-watcher="${esc(w.id)}" ${watchersState.checking ? "disabled" : ""} title="Revisar novedades de ${esc(w.name)}">Revisar</button>
+              <button type="button" class="button small quiet" data-scan-missing-watcher="${esc(w.id)}" ${watchersState.checking ? "disabled" : ""} title="Detectar juegos faltantes en el catálogo">Faltantes</button>
+              <button type="button" class="watcher-delete-btn" data-remove-watcher="${esc(w.id)}" title="Dejar de monitorear ${esc(w.name)}" aria-label="Eliminar proyecto ${esc(w.name)}">×</button>
+            </div>
+          </div>`).join("")}
+      </div>
+    </details>` : "";
+
   const detectedSectionHtml = filteredRows.length ? `
     <div class="watchers-section-head">
-      <span>Pendientes / nuevos (${filteredRows.length})</span>
+      <span>Pendientes (${filteredRows.length})</span>
       ${visibleRows.length > 1 ? `<button type="button" class="link-button danger-link" data-clear-all-detected>Eliminar todos</button>` : ""}
     </div>
     <div class="watchers-list">
@@ -2619,29 +2847,9 @@ function renderWatchersSidebarView(q, visibleRows) {
           </div>`;
       }).join("")}
     </div>`
-    : `<p class="muted">${watchersState.loading ? "Cargando proyectos monitoreados…" : (query ? "Sin coincidencias en novedades." : "No hay juegos pendientes. Usa ↻ para buscar títulos recién agregados o «Faltantes» dentro de Proyectos monitoreados para listar todos los que falten en tu catálogo.")}</p>`;
+    : `<p class="muted">${watchersState.loading ? "Cargando proyectos monitoreados…" : (query ? "Sin coincidencias en novedades." : "No hay novedades pendientes por ahora.")}</p>`;
 
-  const trackedListHtml = watchersState.watchers.length ? `
-    <details class="watchers-sources-details" ${watchersState.watchers.some((w) => w.lastError) ? "open" : ""}>
-      <summary>Proyectos monitoreados (${watchersState.watchers.length})</summary>
-      <div class="watchers-sources-list">
-        ${watchersState.watchers.map((w) => `
-          <div class="watcher-source-row">
-            <div class="watcher-source-copy">
-              <strong>${esc(w.name)}</strong>
-              <small>${esc(w.repoSlug || w.sourceUrl)} · ${w.seenKeys.length} conocidos${w.lastCheckedAt ? ` · ${esc(formatCommunityTimestamp(w.lastCheckedAt))}` : ""}</small>
-              ${w.lastError ? `<small class="watchers-error">${esc(w.lastError)}</small>` : ""}
-            </div>
-            <div class="watcher-source-actions">
-              <button type="button" class="button small secondary" data-scan-missing-watcher="${esc(w.id)}" ${watchersState.checking ? "disabled" : ""} title="Mostrar todos los juegos de este proyecto que aún faltan en el catálogo">Faltantes</button>
-              <button type="button" class="button small secondary" data-check-single-watcher="${esc(w.id)}" ${watchersState.checking ? "disabled" : ""} title="Buscar solo juegos nuevos desde la última revisión">↻</button>
-              <button type="button" class="watcher-delete-btn" data-remove-watcher="${esc(w.id)}" title="Dejar de monitorear ${esc(w.name)}" aria-label="Eliminar proyecto ${esc(w.name)}">×</button>
-            </div>
-          </div>`).join("")}
-      </div>
-    </details>` : "";
-
-  listEl.innerHTML = `<div class="watchers-sidebar-panel">${headerHtml}${addFormHtml}${detectedSectionHtml}${trackedListHtml}</div>`;
+  listEl.innerHTML = `<div class="watchers-sidebar-panel">${headerHtml}${addFormHtml}${trackedListHtml}${detectedSectionHtml}</div>`;
 }
 
 function renderGameList() {
@@ -2819,11 +3027,13 @@ function renderEditor() {
     renderGamePlatformsEditor(null);
     renderEditorAlerts();
     renderMultiAppBanner();
+    renderMultiAppCompatEditor();
     return;
   }
   $("editor-title").textContent = game.name || "Nuevo juego";
   renderEditorAlerts();
   renderMultiAppBanner();
+  renderMultiAppCompatEditor();
   const form = $("game-form");
   for (const key of ["name","slug","platform","year","genre","coverUrl","description"]) {
     const field = form.elements.namedItem(key);
@@ -4764,8 +4974,115 @@ $("game-form").addEventListener("input", (event) => {
     (event.target?.name === "name" || event.target?.dataset?.portField === "project")
   ) {
     renderMultiAppBanner();
+    renderMultiAppCompatEditor();
   }
   updatePublishUi();
+});
+
+$("multi-app-compat-editor")?.addEventListener("input", (event) => {
+  const game = currentGame();
+  if (event.target?.matches?.("[data-compat-url-input]")) {
+    if (!game || !isMultiGameAppsPlatform(game.platform)) return;
+    game.compatibleGamesUrl = String(event.target.value || "").trim();
+    updatePublishUi();
+    return;
+  }
+  if (!event.target?.matches?.("[data-compat-filter-input]")) return;
+  multiAppCompatFilterQuery = event.target.value || "";
+  const cursorPos = event.target.selectionStart ?? multiAppCompatFilterQuery.length;
+  renderMultiAppCompatEditor();
+  const nextInput = $("multi-app-compat-editor")?.querySelector("[data-compat-filter-input]");
+  if (nextInput) {
+    nextInput.focus();
+    try { nextInput.setSelectionRange(cursorPos, cursorPos); } catch {}
+  }
+});
+
+$("multi-app-compat-editor")?.addEventListener("keydown", (event) => {
+  if (event.key !== "Enter") return;
+  const game = currentGame();
+  if (!game || !isMultiGameAppsPlatform(game.platform)) return;
+  if (event.target?.matches?.("[data-compat-url-input]")) {
+    event.preventDefault();
+    void fetchCompatibleGamesFromUrl(game, event.target.value);
+    return;
+  }
+  if (event.target?.matches?.("[data-compat-add-name], [data-compat-add-meta]")) {
+    event.preventDefault();
+    $("multi-app-compat-editor")?.querySelector("[data-compat-add-btn]")?.click();
+  }
+});
+
+$("multi-app-compat-editor")?.addEventListener("click", (event) => {
+  const game = currentGame();
+  if (!game || !isMultiGameAppsPlatform(game.platform)) return;
+
+  const fetchUrlBtn = event.target.closest("[data-fetch-compat-url-btn]");
+  if (fetchUrlBtn) {
+    const urlInput = $("multi-app-compat-editor")?.querySelector("[data-compat-url-input]");
+    void fetchCompatibleGamesFromUrl(game, urlInput?.value ?? game.compatibleGamesUrl ?? "");
+    return;
+  }
+
+  const useSuggestedBtn = event.target.closest("[data-use-suggested-compat-url]");
+  if (useSuggestedBtn) {
+    const suggestedUrl = String(useSuggestedBtn.dataset.useSuggestedCompatUrl || "").trim();
+    if (!suggestedUrl) return;
+    game.compatibleGamesUrl = suggestedUrl;
+    setMultiAppCompatFeedback(game, "", "");
+    renderMultiAppCompatEditor();
+    updatePublishUi();
+    const urlInput = $("multi-app-compat-editor")?.querySelector("[data-compat-url-input]");
+    if (urlInput) urlInput.focus();
+    return;
+  }
+
+  const addBtn = event.target.closest("[data-compat-add-btn]");
+  if (addBtn) {
+    const host = $("multi-app-compat-editor");
+    const nameInput = host?.querySelector("[data-compat-add-name]");
+    const metaInput = host?.querySelector("[data-compat-add-meta]");
+    const name = String(nameInput?.value || "").trim();
+    const subtitle = String(metaInput?.value || "").trim();
+    if (!name) return;
+    game.compatibleGames = normalizeCompatibleGamesList([
+      ...(Array.isArray(game.compatibleGames) ? game.compatibleGames : []),
+      { name, subtitle, version: "", platform: "" },
+    ]);
+    renderMultiAppCompatEditor();
+    updatePublishUi();
+    return;
+  }
+
+  const removeBtn = event.target.closest("[data-remove-app-compat]");
+  if (removeBtn) {
+    const targetKey = removeBtn.dataset.removeAppCompat;
+    game.compatibleGames = normalizeCompatibleGamesList(
+      (game.compatibleGames || []).filter(
+        (item) => normalizeWatcherNameKey(typeof item === "string" ? item : item?.name, false) !== targetKey
+      )
+    );
+    renderMultiAppCompatEditor();
+    updatePublishUi();
+    return;
+  }
+
+  const clearBtn = event.target.closest("[data-clear-app-compat]");
+  if (clearBtn) {
+    const count = normalizeCompatibleGamesList(game.compatibleGames).length;
+    if (
+      count > 0 &&
+      !confirm(`¿Quitar la lista personalizada de «${game.name}» (${count} juegos) y volver a usar solo los juegos vinculados por proyecto?`)
+    ) {
+      return;
+    }
+    game.compatibleGamesUrl = "";
+    game.compatibleGames = [];
+    multiAppCompatFilterQuery = "";
+    setMultiAppCompatFeedback(game, "success", "Listo: esta app vuelve a usar los juegos vinculados por proyecto en el catálogo.");
+    renderMultiAppCompatEditor();
+    updatePublishUi();
+  }
 });
 window.addEventListener("beforeunload", (event) => {
   if (!state?.catalog) return;

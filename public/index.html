@@ -157,10 +157,10 @@
         })();
     </script>
 
-    <link rel="modulepreload" href="js/home.js?v=96">
+    <link rel="modulepreload" href="js/home.js?v=98">
     <link rel="modulepreload" href="js/lib/config.js?v=2">
     <link rel="modulepreload" href="js/lib/helpers.js">
-    <link rel="modulepreload" href="js/lib/catalog-schema.js">
+    <link rel="modulepreload" href="js/lib/catalog-schema.js?v=2">
     <link rel="modulepreload" href="js/lib/data.js">
     <link rel="modulepreload" href="js/lib/community-summary.js">
     <link rel="modulepreload" href="js/lib/cover-fallback.js">
@@ -169,18 +169,18 @@
     <link rel="modulepreload" href="js/lib/popularity.js">
     <link rel="modulepreload" href="js/lib/auth.js?v=6">
     <link rel="modulepreload" href="js/lib/ratings.js?v=5">
-    <link rel="modulepreload" href="js/lib/compatibility-api.js?v=13">
-    <link rel="modulepreload" href="js/lib/account-sync.js?v=12">
-    <link rel="modulepreload" href="js/ui/account.js?v=12">
-    <link rel="modulepreload" href="js/ui/categories.js?v=36">
+    <link rel="modulepreload" href="js/lib/compatibility-api.js?v=14">
+    <link rel="modulepreload" href="js/lib/account-sync.js?v=13">
+    <link rel="modulepreload" href="js/ui/account.js?v=13">
+    <link rel="modulepreload" href="js/ui/categories.js?v=38">
     <link rel="modulepreload" href="js/ui/game-card.js?v=21">
 
     <link rel="stylesheet" href="assets/css/main.css?v=30">
-    <link rel="stylesheet" href="assets/css/components.css?v=73">
+    <link rel="stylesheet" href="assets/css/components.css?v=74">
     <link rel="stylesheet" href="assets/css/loading.css?v=7">
     <link rel="stylesheet" href="assets/css/home.css?v=54">
     <link rel="stylesheet" href="assets/css/skeleton.css?v=31">
-    <link id="css-game" rel="stylesheet" href="assets/css/game.css?v=74" media="print" onload="this.media='all'">
+    <link id="css-game" rel="stylesheet" href="assets/css/game.css?v=75" media="print" onload="this.media='all'">
     <link id="css-compat" rel="stylesheet" href="assets/css/compatibility.css?v=28" media="print" onload="this.media='all'">
     <link id="css-account" rel="stylesheet" href="assets/css/account.css?v=3" media="print" onload="this.media='all'">
     <script>
@@ -196,7 +196,7 @@
         })();
     </script>
     <noscript>
-        <link rel="stylesheet" href="assets/css/game.css?v=74">
+        <link rel="stylesheet" href="assets/css/game.css?v=75">
         <link rel="stylesheet" href="assets/css/compatibility.css?v=28">
         <link rel="stylesheet" href="assets/css/account.css?v=3">
     </noscript>
@@ -1100,6 +1100,35 @@
                 </button>
             </div>
         </div>
+
+        <div id="multi-apps-filter-row" class="popular-period-row" hidden>
+            <div class="popular-tabs" role="group" aria-label="Multi-Game Apps filter">
+                <button
+                    type="button"
+                    class="popular-tab active"
+                    data-apps-filter="all"
+                    aria-pressed="true"
+                >
+                    All
+                </button>
+                <button
+                    type="button"
+                    class="popular-tab"
+                    data-apps-filter="apps"
+                    aria-pressed="false"
+                >
+                    Apps
+                </button>
+                <button
+                    type="button"
+                    class="popular-tab"
+                    data-apps-filter="collections"
+                    aria-pressed="false"
+                >
+                    Collections
+                </button>
+            </div>
+        </div>
     </div>
     <div id="game-list" class="game-list">
         <div class="skeleton-card" aria-hidden="true">
@@ -1446,7 +1475,7 @@
     </svg>
 </button>
 
-<script type="module" src="js/home.js?v=96"></script>
+<script type="module" src="js/home.js?v=98"></script>
 
 
 </body>
