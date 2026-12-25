@@ -448,6 +448,7 @@ function createPortRating(port, ratings, ratingActions, onRatingUpdated = null) 
                 onRatingUpdated?.(port.portId, result.rating);
             }
 
+            container.dispatchEvent(new CustomEvent("napl:personal-activity", { bubbles: true, detail: { type: "rating", active: true } }));
             setFeedback("Your rating has been saved!", "success");
             rateButton.textContent = "Rated";
             submit.textContent = "Saved";
@@ -502,6 +503,7 @@ function createPortRating(port, ratings, ratingActions, onRatingUpdated = null) 
                 onRatingUpdated?.(port.portId, result.rating);
             }
 
+            container.dispatchEvent(new CustomEvent("napl:personal-activity", { bubbles: true, detail: { type: "rating", active: false } }));
             setFeedback("Your rating has been removed.", "success");
             setTimeout(() => {
                 closePopoverGroup(container);
@@ -1527,6 +1529,7 @@ function createPortCompatibility(
                 onCompatibilityUpdated?.(port.portId, result.summary);
             }
 
+            trigger.dispatchEvent(new CustomEvent("napl:personal-activity", { bubbles: true, detail: { type: "report", active: true } }));
             setCompatFeedback("Report saved!", "success");
             setTimeout(() => {
                 closePopoverGroup(trigger);
@@ -1576,6 +1579,7 @@ function createPortCompatibility(
                 onCompatibilityUpdated?.(port.portId, result.summary);
             }
 
+            trigger.dispatchEvent(new CustomEvent("napl:personal-activity", { bubbles: true, detail: { type: "report", active: false } }));
             setCompatFeedback("Report removed.", "success");
             setTimeout(() => {
                 closePopoverGroup(trigger);
@@ -2735,12 +2739,65 @@ function displayPortCard(
     title.textContent = port.project || `Port ${index + 1}`;
     topRow.appendChild(title);
 
+    const activityIndicators = document.createElement("div");
+    activityIndicators.className = "port-personal-activity";
+    activityIndicators.setAttribute("aria-label", "Your activity on this port");
+
+    const ratedIndicator = document.createElement("span");
+    ratedIndicator.className = "port-personal-activity-badge is-rated";
+    ratedIndicator.textContent = "Rated";
+    ratedIndicator.hidden = true;
+
+    const reportedIndicator = document.createElement("span");
+    reportedIndicator.className = "port-personal-activity-badge is-reported";
+    reportedIndicator.textContent = "Reported";
+    reportedIndicator.hidden = true;
+
+    activityIndicators.append(ratedIndicator, reportedIndicator);
+
+    function setPersonalActivity(type, active) {
+        const indicator = type === "rating" ? ratedIndicator : reportedIndicator;
+        indicator.hidden = !active;
+        activityIndicators.hidden = ratedIndicator.hidden && reportedIndicator.hidden;
+    }
+
+    card.addEventListener("napl:personal-activity", (event) => {
+        const detail = event.detail || {};
+        if (detail.type === "rating" || detail.type === "report") {
+            setPersonalActivity(detail.type, Boolean(detail.active));
+        }
+    });
+
     const rating = createPortRating(
         port,
         ratings,
         ratingActions,
         onRatingUpdated
     );
+    if (rating) {
+        topRow.appendChild(rating);
+        rating.addEventListener("napl:personal-activity", (event) => {
+            card.dispatchEvent(new CustomEvent("napl:personal-activity", { detail: event.detail }));
+        });
+    }
+    topRow.appendChild(activityIndicators);
+    card.appendChild(top);
+
+    const refreshPersonalActivity = async () => {
+        if (ratingActions?.getMyVote) {
+            try {
+                const vote = await ratingActions.getMyVote(port.portId);
+                setPersonalActivity("rating", Number(vote) >= 1 && Number(vote) <= 5);
+            } catch {}
+        }
+        if (compatibilityActions?.getMyReport) {
+            try {
+                const report = await compatibilityActions.getMyReport(port.portId);
+                setPersonalActivity("report", Boolean(report));
+            } catch {}
+        }
+    };
+    refreshPersonalActivity();
     if (rating) topRow.appendChild(rating);
     top.appendChild(topRow);
     card.appendChild(top);
