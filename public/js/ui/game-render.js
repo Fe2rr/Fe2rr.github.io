@@ -55,6 +55,8 @@ import {
 import {
     getSavedDeviceProfiles,
     subscribeDeviceProfiles,
+    getAccountActivity,
+    subscribeAccountActivity,
 } from "../lib/account-sync.js?v=10";
 
 
@@ -2795,21 +2797,24 @@ function displayPortCard(
         if (ratingActions?.getMyVote) {
             try {
                 const vote = await ratingActions.getMyVote(port.portId);
+                const accountVote = getAccountActivity().ratings.find((item) => item.port_id === port.portId);
                 card.dispatchEvent(new CustomEvent("napl:personal-activity", {
-                    detail: { type: "rating", active: Number(vote) >= 1 && Number(vote) <= 5 },
+                    detail: { type: "rating", active: (Number(vote) >= 1 && Number(vote) <= 5) || Number(accountVote?.stars) >= 1 },
                 }));
             } catch {}
         }
         if (compatibilityActions?.getMyReport) {
             try {
                 const report = await compatibilityActions.getMyReport(port.portId);
+                const accountReport = getAccountActivity().reports.some((item) => item.port_id === port.portId);
                 card.dispatchEvent(new CustomEvent("napl:personal-activity", {
-                    detail: { type: "report", active: Boolean(report) },
+                    detail: { type: "report", active: Boolean(report) || accountReport },
                 }));
             } catch {}
         }
     };
     refreshPersonalActivity();
+    subscribeAccountActivity(() => refreshPersonalActivity());
     const details = document.createElement("div");
     details.className = "port-details";
 
