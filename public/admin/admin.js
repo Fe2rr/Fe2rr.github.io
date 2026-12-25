@@ -1375,7 +1375,11 @@ function renderMultiAppCompatEditor() {
   const linkedNameSet = new Set(
     associated.entries.map(({ game: g }) => normalizeWatcherNameKey(g?.name, false)).filter(Boolean)
   );
-  const suggested = !compatUrl ? findSuggestedCompatUrlForMultiApp(game) : null;
+  const rawSuggested = findSuggestedCompatUrlForMultiApp(game);
+  const suggested =
+    rawSuggested && compatUrl.toLowerCase() !== rawSuggested.url.toLowerCase()
+      ? rawSuggested
+      : null;
   const feedback = getMultiAppCompatFeedback(game);
   const hasCustomList = Boolean(compatUrl) || normalizedCompat.length > 0;
   const isBusy = multiAppCompatFetching || watchersState.checking;
