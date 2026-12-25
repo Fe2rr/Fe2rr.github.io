@@ -3073,12 +3073,35 @@ html[data-theme="light"] .port-platform-chip {
 }
 
 .app-compat-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  width: 100%;
+  min-width: 0;
+  overflow: visible;
+}
+
+.app-compat-platform-group {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.app-compat-platform-title {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 0.88rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+.app-compat-platform-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12px;
   width: 100%;
   min-width: 0;
-  overflow: visible;
 }
 
 .app-compat-game-card {
