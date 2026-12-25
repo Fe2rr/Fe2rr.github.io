@@ -10,7 +10,7 @@ import {
     REPORT_LINK_API_URL,
     USER_DEVICE_STORAGE_KEY,
 } from "./config.js?v=2";
-import { getRatingToken, getStoredRatingToken } from "./ratings.js?v=4";
+import { getRatingToken, getStoredRatingToken } from "./ratings.js?v=5";
 import { loadCommunitySummary } from "./community-summary.js";
 import { getAccessToken } from "./auth.js?v=6";
 
@@ -1424,6 +1424,46 @@ export async function loadAllCompatibilitySummaries(forceRefresh = false) {
     allCompatPromise = request;
     const base = await request;
     return { ...(base || {}), ...readCompatOverrides(allCompatSnapshotTime) };
+}
+
+export function applyExternalCompatibilityUpdate(
+    portId,
+    summary = null,
+    { deviceId = "", removed = false, report = null } = {}
+) {
+    if (!portId) return;
+    const token = getStoredRatingToken();
+    if (token) {
+        const reports = getSessionCompatReports();
+        if (removed) {
+            if (!deviceId || !reports[portId] || reports[portId].deviceId === deviceId) {
+                delete reports[portId];
+                writeSessionCompatReports(token, reports);
+            }
+        } else if (report && typeof report === "object") {
+            const normalized = normalizeMyCompatReportEntry({
+                ...reports[portId],
+                ...report,
+                portId,
+                deviceId: report.device_id || report.deviceId || deviceId || reports[portId]?.deviceId || "",
+            });
+            if (normalized) {
+                reports[portId] = normalized;
+                writeSessionCompatReports(token, reports);
+            }
+        }
+    }
+
+    compatibilitySearchCache.clear();
+    compatibilitySearchPromises.clear();
+    clearHardwareSearchStorageCache();
+
+    if (summary && typeof summary === "object") {
+        const normalizedSummary = normalizeCompatSummary(summary);
+        writeCachedCompatibility({ [portId]: normalizedSummary });
+        saveCompatOverride(portId, normalizedSummary);
+        notifyCompatibilityUpdated(portId, normalizedSummary);
+    }
 }
 
 export function createCompatibilityActions() {

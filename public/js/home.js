@@ -18,7 +18,7 @@ import { initThemeToggle, syncThemeFromStorage } from "./ui/theme.js?v=6";
 import { renderErrorBox, renderListSkeletons } from "./ui/loading.js";
 import { createCategoryController } from "./ui/categories.js?v=36";
 import { createSpotlightController } from "./ui/spotlight.js?v=14";
-import { initAccount } from "./ui/account.js?v=10";
+import { initAccount } from "./ui/account.js?v=11";
 
 initThemeToggle();
 initAccount();
@@ -479,7 +479,7 @@ let gameViewControllerPromise = null;
 function getGameViewController() {
     if (gameViewController) return Promise.resolve(gameViewController);
     if (!gameViewControllerPromise) {
-        gameViewControllerPromise = import("./ui/game-view.js?v=37")
+        gameViewControllerPromise = import("./ui/game-view.js?v=38")
             .then(({ createGameViewController }) => {
                 gameViewController = createGameViewController();
                 return gameViewController;
@@ -497,7 +497,7 @@ let compatViewControllerPromise = null;
 function getCompatViewController() {
     if (compatViewController) return Promise.resolve(compatViewController);
     if (!compatViewControllerPromise) {
-        compatViewControllerPromise = import("./ui/compat-view.js?v=25")
+        compatViewControllerPromise = import("./ui/compat-view.js?v=26")
             .then(({ createCompatViewController }) => {
                 compatViewController = createCompatViewController();
                 if (state.catalog) {

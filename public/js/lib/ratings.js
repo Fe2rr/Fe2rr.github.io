@@ -143,6 +143,28 @@ function notifyRatingUpdated(portId, rating) {
     }
 }
 
+export function applyExternalRatingUpdate(portId, rating = null, myVote = undefined) {
+    if (!portId) return;
+    if (myVote !== undefined) {
+        if (!myVotesCache) myVotesCache = {};
+        const numericVote = Number(myVote);
+        if (Number.isInteger(numericVote) && numericVote >= 1 && numericVote <= 5) {
+            myVotesCache[portId] = numericVote;
+        } else {
+            delete myVotesCache[portId];
+        }
+        const token = readStoredRatingToken();
+        if (token) writeStoredMyVotes(token, myVotesCache);
+    }
+    if (rating && typeof rating === "object") {
+        const normalizedRating = normalizeRatingEntry(rating);
+        if (!ratingsCache) ratingsCache = {};
+        ratingsCache[portId] = normalizedRating;
+        saveRatingOverride(portId, normalizedRating);
+        notifyRatingUpdated(portId, normalizedRating);
+    }
+}
+
 function parseSnapshotTimestamp(snapshot) {
     const raw = snapshot?.generatedAt;
     if (!raw) return 0;

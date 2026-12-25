@@ -4,13 +4,13 @@
 
 import { createSlug } from "../lib/helpers.js";
 import { registerGameVisit } from "../lib/popularity.js";
-import { loadPortRatings, createRatingActions } from "../lib/ratings.js?v=4";
+import { loadPortRatings, createRatingActions } from "../lib/ratings.js?v=5";
 import {
     loadGameCompatibility,
     createCompatibilityActions,
-} from "../lib/compatibility-api.js?v=10";
+} from "../lib/compatibility-api.js?v=11";
 import { renderGameDetailSkeletons } from "./loading.js";
-import { displayGame } from "./game-render.js?v=38";
+import { displayGame } from "./game-render.js?v=39";
 
 export function createGameViewController() {
     const gameHeader = document.getElementById("game-header");

@@ -26,11 +26,11 @@ import {
     getPopularVisits,
     ensureAllTimePopular,
 } from "../lib/popularity.js";
-import { loadPortRatings, subscribeRatingUpdates } from "../lib/ratings.js?v=4";
+import { loadPortRatings, subscribeRatingUpdates } from "../lib/ratings.js?v=5";
 import {
     loadAllCompatibilitySummaries,
     subscribeCompatibilityUpdates,
-} from "../lib/compatibility-api.js?v=10";
+} from "../lib/compatibility-api.js?v=11";
 import {
     createHomeGameCard,
     getRepresentativePort,

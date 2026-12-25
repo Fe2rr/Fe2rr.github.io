@@ -51,11 +51,11 @@ import {
     setStoredUserDevice,
     parseDeviceDisplayParts,
     groupIdenticalCompatReports,
-} from "../lib/compatibility-api.js?v=10";
+} from "../lib/compatibility-api.js?v=11";
 import {
     getSavedDeviceProfiles,
     subscribeDeviceProfiles,
-} from "../lib/account-sync.js?v=9";
+} from "../lib/account-sync.js?v=10";
 
 
 let ratingPopoverEventsInitialized = false;
@@ -287,11 +287,23 @@ function createPortRating(port, ratings, ratingActions, onRatingUpdated = null) 
     let submitting = false;
 
     const optionButtons = [];
+    const actionsRow = document.createElement("div");
+    actionsRow.className = "port-popover-actions";
+
     const submit = document.createElement("button");
     submit.type = "button";
     submit.className = "port-rating-submit";
     submit.textContent = "Submit vote";
     submit.disabled = true;
+
+    const removeBtn = document.createElement("button");
+    removeBtn.type = "button";
+    removeBtn.className = "port-popover-delete-btn";
+    removeBtn.textContent = "Delete";
+    removeBtn.hidden = true;
+    removeBtn.title = "Remove your rating";
+
+    actionsRow.append(submit, removeBtn);
 
     const feedback = document.createElement("p");
     feedback.className = "port-rating-feedback";
@@ -307,6 +319,8 @@ function createPortRating(port, ratings, ratingActions, onRatingUpdated = null) 
         submit.disabled = !selectedRating || loadingVote || submitting;
         submit.textContent =
             previousRating > 0 ? "Update vote" : "Submit vote";
+        removeBtn.hidden = previousRating <= 0 || loadingVote;
+        removeBtn.disabled = submitting || loadingVote || !ratingActions?.removeVote;
     }
 
     function selectRating(score, animate = true) {
@@ -457,7 +471,57 @@ function createPortRating(port, ratings, ratingActions, onRatingUpdated = null) 
         }
     });
 
-    popover.append(submit, feedback);
+    removeBtn.addEventListener("click", async () => {
+        if (
+            previousRating <= 0 ||
+            submitting ||
+            loadingVote ||
+            !ratingActions?.removeVote
+        ) {
+            return;
+        }
+
+        const starsToRemove = previousRating;
+        submitting = true;
+        optionButtons.forEach((btn) => {
+            btn.disabled = true;
+        });
+        updateSubmitButton();
+        setFeedback("Removing your rating...");
+
+        try {
+            const result = await ratingActions.removeVote(port.portId, starsToRemove);
+            previousRating = 0;
+            selectedRating = 0;
+            optionButtons.forEach((btn) => {
+                btn.classList.remove("selected", "is-animating");
+            });
+
+            if (result?.rating) {
+                updateRatingDisplay(result.rating, false);
+                onRatingUpdated?.(port.portId, result.rating);
+            }
+
+            setFeedback("Your rating has been removed.", "success");
+            setTimeout(() => {
+                closePopoverGroup(container);
+            }, 800);
+        } catch (error) {
+            console.error("Vote removal failed:", error);
+            setFeedback(
+                error.message || "Could not remove your rating.",
+                "error"
+            );
+        } finally {
+            submitting = false;
+            optionButtons.forEach((btn) => {
+                btn.disabled = false;
+            });
+            updateSubmitButton();
+        }
+    });
+
+    popover.append(actionsRow, feedback);
 
     const trigger = document.createElement("div");
     trigger.className = "port-rating-trigger";
@@ -933,11 +997,23 @@ function createPortCompatibility(
 
     inputsField.append(inputsLabel, inputsGroup);
 
+    const compatActionsRow = document.createElement("div");
+    compatActionsRow.className = "port-popover-actions";
+
     const submitBtn = document.createElement("button");
     submitBtn.type = "button";
     submitBtn.className = "port-rating-submit";
     submitBtn.textContent = "Submit report";
     submitBtn.disabled = true;
+
+    const deleteReportBtn = document.createElement("button");
+    deleteReportBtn.type = "button";
+    deleteReportBtn.className = "port-popover-delete-btn";
+    deleteReportBtn.textContent = "Delete";
+    deleteReportBtn.hidden = true;
+    deleteReportBtn.title = "Remove your compatibility report";
+
+    compatActionsRow.append(submitBtn, deleteReportBtn);
 
     const feedback = document.createElement("p");
     feedback.className = "port-rating-feedback";
@@ -968,9 +1044,12 @@ function createPortCompatibility(
         versionField,
         specsRow,
         inputsField,
-        submitBtn,
+        compatActionsRow,
         feedback
     );
+
+    let hasExistingReport = false;
+    let existingReportDeviceId = "";
 
     let selectedDevice = getStoredUserDevice();
     let devicesList = null;
@@ -1286,6 +1365,9 @@ function createPortCompatibility(
             !selectedStatus ||
             !selectedDevice ||
             !selectedDevice.id;
+        submitBtn.textContent = hasExistingReport ? "Update report" : "Submit report";
+        deleteReportBtn.hidden = !hasExistingReport;
+        deleteReportBtn.disabled = submitting || !compatibilityActions?.deleteReport;
     }
 
     updateSelectedDeviceUI();
@@ -1437,6 +1519,9 @@ function createPortCompatibility(
                 ),
             });
 
+            hasExistingReport = true;
+            existingReportDeviceId = selectedDevice.id;
+
             if (result?.summary) {
                 renderCompatibilitySummary(result.summary);
                 onCompatibilityUpdated?.(port.portId, result.summary);
@@ -1449,6 +1534,55 @@ function createPortCompatibility(
         } catch (error) {
             setCompatFeedback(
                 error.message || "Could not save your report.",
+                "error"
+            );
+        } finally {
+            submitting = false;
+            updateCompatSubmitState();
+        }
+    });
+
+    deleteReportBtn.addEventListener("click", async () => {
+        if (
+            submitting ||
+            !hasExistingReport ||
+            !compatibilityActions?.deleteReport
+        ) {
+            return;
+        }
+
+        submitting = true;
+        updateCompatSubmitState();
+        setCompatFeedback("Removing your report...");
+
+        try {
+            const result = await compatibilityActions.deleteReport({
+                portId: port.portId,
+                deviceId: existingReportDeviceId || selectedDevice?.id || "",
+            });
+
+            hasExistingReport = false;
+            existingReportDeviceId = "";
+            selectedStatus = "";
+            for (const btn of statusButtons.values()) {
+                btn.classList.remove("selected");
+            }
+            resolutionInput.value = "";
+            selectedInputs.clear();
+            syncInputMethodButtonsUI();
+
+            if (result?.summary) {
+                renderCompatibilitySummary(result.summary);
+                onCompatibilityUpdated?.(port.portId, result.summary);
+            }
+
+            setCompatFeedback("Report removed.", "success");
+            setTimeout(() => {
+                closePopoverGroup(trigger);
+            }, 800);
+        } catch (error) {
+            setCompatFeedback(
+                error.message || "Could not remove your report.",
                 "error"
             );
         } finally {
@@ -1475,6 +1609,18 @@ function createPortCompatibility(
             try {
                 const myReport = await compatibilityActions.getMyReport(port.portId);
                 if (myReport) {
+                    hasExistingReport = true;
+                    existingReportDeviceId = myReport.deviceId || "";
+                    if (myReport.deviceId) {
+                        selectedDevice = {
+                            id: myReport.deviceId,
+                            name: myReport.deviceName || myReport.model || "",
+                            model: myReport.model || myReport.deviceName || "",
+                            soc: myReport.soc || "",
+                            ...(myReport.ram ? { ram: myReport.ram } : {}),
+                        };
+                        updateSelectedDeviceUI();
+                    }
                     if (myReport.status && statusButtons.has(myReport.status)) {
                         selectedStatus = myReport.status;
                         for (const [id, btn] of statusButtons.entries()) {
@@ -1496,13 +1642,19 @@ function createPortCompatibility(
                     syncInputMethodButtonsUI();
                     updateCompatSubmitState();
                 } else {
+                    hasExistingReport = false;
+                    existingReportDeviceId = "";
                     if (!versionInput.value.trim()) {
                         versionInput.value = defaultPortVersion;
                     }
                     prefillRamFromSelectedDevice({ overwrite: false });
+                    updateCompatSubmitState();
                 }
             } catch {
+                hasExistingReport = false;
+                existingReportDeviceId = "";
                 prefillRamFromSelectedDevice({ overwrite: false });
+                updateCompatSubmitState();
             }
         } else {
             if (!versionInput.value.trim()) {

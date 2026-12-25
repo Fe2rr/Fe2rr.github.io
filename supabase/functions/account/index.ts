@@ -232,6 +232,93 @@ function sanitizeRam(value: unknown): string {
   return `${gb} GB`;
 }
 
+const VALID_COMPAT_STATUSES = new Set(["crash", "low_fps", "playable_30", "playable_60"]);
+const VALID_INPUT_METHODS = new Set(["touch", "controller"]);
+
+function isValidPortId(value: string): boolean {
+  return /^[a-z0-9][a-z0-9|._-]{0,119}$/i.test(value);
+}
+
+function sanitizePortVersion(value: unknown): string {
+  const cleaned = cleanText(value, 40);
+  if (!cleaned || cleaned === "-" || cleaned === "—" || /^n\/?a$/i.test(cleaned)) {
+    return "";
+  }
+  return cleaned;
+}
+
+function parseCompatRam(value: unknown): { valid: boolean; value: string } {
+  if (typeof value !== "string") return { valid: true, value: "" };
+  const cleaned = cleanText(value, 24);
+  if (!cleaned || cleaned === "-" || cleaned === "—" || /^n\/?a$/i.test(cleaned)) {
+    return { valid: true, value: "" };
+  }
+  const match = cleaned.match(/^(\d{1,3})\s*(?:gb)?$/i);
+  if (!match) return { valid: false, value: "" };
+  const gb = Number.parseInt(match[1], 10);
+  if (!Number.isInteger(gb) || gb < 1 || gb > 128) {
+    return { valid: false, value: "" };
+  }
+  return { valid: true, value: `${gb} GB` };
+}
+
+function parseCompatResolution(value: unknown): { valid: boolean; value: string } {
+  if (typeof value !== "string") return { valid: true, value: "" };
+  const cleaned = value
+    .replace(/[\u0000-\u001f\u007f]/g, "")
+    .replace(/[×✕]/g, "x")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!cleaned || cleaned === "-" || cleaned === "—" || /^n\/?a$/i.test(cleaned)) {
+    return { valid: true, value: "" };
+  }
+  const scaleMatch =
+    cleaned.match(/^x\s*(\d+(?:[.,]\d{1,2})?)$/i) ||
+    cleaned.match(/^(\d+(?:[.,]\d{1,2})?)\s*x$/i);
+  if (scaleMatch) {
+    const factor = Number.parseFloat(scaleMatch[1].replace(",", "."));
+    if (Number.isFinite(factor) && factor > 0 && factor <= 8) {
+      return { valid: true, value: `x${Number(factor.toFixed(2))}` };
+    }
+    return { valid: false, value: "" };
+  }
+  const dimsMatch = cleaned.match(/^(\d{2,5})\s*x\s*(\d{2,5})$/i);
+  if (dimsMatch) {
+    const width = Number.parseInt(dimsMatch[1], 10);
+    const height = Number.parseInt(dimsMatch[2], 10);
+    if (
+      Number.isInteger(width) &&
+      Number.isInteger(height) &&
+      width >= 100 &&
+      width <= 16384 &&
+      height >= 100 &&
+      height <= 16384
+    ) {
+      return { valid: true, value: `${width}x${height}` };
+    }
+    return { valid: false, value: "" };
+  }
+  const pctMatch = cleaned.match(/^(\d+(?:[.,]\d{1,2})?)\s*%$/);
+  if (pctMatch) {
+    const pct = Number.parseFloat(pctMatch[1].replace(",", "."));
+    if (Number.isFinite(pct) && pct > 0 && pct <= 400) {
+      return { valid: true, value: `${Number(pct.toFixed(2))}%` };
+    }
+    return { valid: false, value: "" };
+  }
+  return { valid: false, value: "" };
+}
+
+function sanitizeInputMethods(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  const selected = new Set<string>();
+  for (const item of value) {
+    const clean = String(item || "").trim().toLowerCase();
+    if (VALID_INPUT_METHODS.has(clean)) selected.add(clean);
+  }
+  return ["touch", "controller"].filter((id) => selected.has(id));
+}
+
 function sanitizeDeviceProfileInput(body: Record<string, unknown>) {
   const label = cleanText(body.label, 60);
   if (!label) return null;
@@ -564,6 +651,83 @@ Deno.serve(async (request: Request) => {
         p_user_id: userId,
       });
       return json(result || { ratings: [], reports: [] });
+    }
+
+    if (request.method === "PATCH" && path === "activity/rating") {
+      const body = await readJsonBody(request, 2048);
+      if (!body) return json({ error: "invalid_json" }, 400);
+      const portId = cleanText(body.port_id, 120);
+      const stars = body.stars;
+      if (!isValidPortId(portId)) return json({ error: "invalid_port_id" }, 400);
+      if (!Number.isInteger(stars) || Number(stars) < 1 || Number(stars) > 5) {
+        return json({ error: "invalid_stars" }, 400);
+      }
+      const result = await rpc("napl_update_user_vote", {
+        p_user_id: userId,
+        p_port_id: portId,
+        p_stars: Number(stars),
+      }) as { ok?: boolean; error?: string } | null;
+      if (result && result.ok === false && result.error === "not_found") {
+        return json({ error: "not_found" }, 404);
+      }
+      return json(result || { ok: true, port_id: portId, stars: Number(stars) });
+    }
+
+    if (request.method === "DELETE" && path === "activity/rating") {
+      const portId = cleanText(url.searchParams.get("port_id") || "", 120);
+      if (!isValidPortId(portId)) return json({ error: "invalid_port_id" }, 400);
+      const result = await rpc("napl_delete_user_vote", {
+        p_user_id: userId,
+        p_port_id: portId,
+      });
+      return json(result || { ok: true, port_id: portId });
+    }
+
+    if (request.method === "PATCH" && path === "activity/report") {
+      const body = await readJsonBody(request, 4096);
+      if (!body) return json({ error: "invalid_json" }, 400);
+      const portId = cleanText(body.port_id, 120);
+      const deviceId = cleanText(body.device_id, 200);
+      const status = cleanText(body.status, 32);
+      if (!isValidPortId(portId) || !deviceId || !VALID_COMPAT_STATUSES.has(status)) {
+        return json({ error: "invalid_report" }, 400);
+      }
+      const parsedRam = parseCompatRam(body.ram);
+      if (!parsedRam.valid) {
+        return json({ error: "RAM must be a whole number in GB (e.g. 2, 4, 12 GB)." }, 400);
+      }
+      const parsedResolution = parseCompatResolution(body.resolution);
+      if (!parsedResolution.valid) {
+        return json({ error: "Resolution must be x1, x1.5, 1650x720, or 80%." }, 400);
+      }
+      const result = await rpc("napl_update_user_compatibility_report", {
+        p_user_id: userId,
+        p_port_id: portId,
+        p_device_id: deviceId,
+        p_status: status,
+        p_port_version: sanitizePortVersion(body.port_version),
+        p_ram: parsedRam.value,
+        p_resolution: parsedResolution.value,
+        p_input_methods: sanitizeInputMethods(body.input_methods),
+      }) as { ok?: boolean; error?: string } | null;
+      if (result && result.ok === false && result.error === "not_found") {
+        return json({ error: "not_found" }, 404);
+      }
+      return json(result || { ok: true });
+    }
+
+    if (request.method === "DELETE" && path === "activity/report") {
+      const portId = cleanText(url.searchParams.get("port_id") || "", 120);
+      const deviceId = cleanText(url.searchParams.get("device_id") || "", 200);
+      if (!isValidPortId(portId) || !deviceId) {
+        return json({ error: "invalid_report" }, 400);
+      }
+      const result = await rpc("napl_delete_user_compatibility_report", {
+        p_user_id: userId,
+        p_port_id: portId,
+        p_device_id: deviceId,
+      });
+      return json(result || { ok: true });
     }
 
     if (request.method === "POST" && path === "delete-account") {

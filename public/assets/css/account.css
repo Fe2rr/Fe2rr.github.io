@@ -554,16 +554,68 @@ html[data-theme="light"] .account-link-btn.is-danger {
   gap: 6px;
 }
 
+.account-activity-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 9px 11px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background: var(--surface-2);
+}
+
 .account-activity-item {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  padding: 9px 11px;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--border-subtle);
-  background: var(--surface-2);
   font-size: 12.5px;
+}
+
+.account-activity-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding-top: 5px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.account-activity-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 10px;
+  margin-top: 2px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-medium);
+  background: var(--surface-1);
+}
+
+.account-activity-input-row,
+.account-activity-stars-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.account-activity-input-btn,
+.account-activity-star-btn {
+  padding: 5px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-medium);
+  background: var(--surface-2);
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.account-activity-input-btn.is-selected,
+.account-activity-star-btn.is-selected {
+  border-color: var(--accent);
+  background: var(--accent-surface);
+  color: var(--text-strong);
 }
 
 .account-activity-main {

@@ -12,6 +12,8 @@ import {
 } from "../lib/auth.js?v=6";
 import {
     createDeviceProfile,
+    deleteActivityRating,
+    deleteActivityReport,
     deleteDeviceProfile,
     flushAccountSync,
     getSavedDeviceProfiles,
@@ -21,17 +23,24 @@ import {
     refreshAccountData,
     subscribeDeviceProfiles,
     subscribeSyncStatus,
+    updateActivityRating,
+    updateActivityReport,
     updateDeviceProfile,
-} from "../lib/account-sync.js?v=9";
+} from "../lib/account-sync.js?v=10";
 import { loadCatalog } from "../lib/data.js";
 import {
+    COMPAT_INPUT_METHODS,
+    COMPAT_STATUSES,
     formatCompatRamDigits,
     getStoredUserDevice,
     loadDevices,
+    normalizeCompatInputMethods,
     parseCompatRamInput,
+    parseCompatResolutionInput,
+    sanitizeCompatResolutionTyping,
     searchDevices,
     setStoredUserDevice,
-} from "../lib/compatibility-api.js?v=10";
+} from "../lib/compatibility-api.js?v=11";
 import { getFavoriteCount } from "../lib/favorites.js?v=2";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
@@ -43,6 +52,8 @@ let confirmDeleteOpen = false;
 let activityCache = null;
 let activityLoading = false;
 let activityError = "";
+let editingActivityKey = ""; // "report:<portId>::<deviceId>" | "rating:<portId>"
+let confirmDeleteActivityKey = "";
 let portInfoMapPromise = null;
 let portInfoMap = null;
 let authBusy = false;
@@ -803,10 +814,17 @@ export function initAccount() {
         const list = document.createElement("div");
         list.className = "account-activity-list";
 
-        for (const rep of reports.slice(0, 12)) {
+        for (const rep of reports.slice(0, 20)) {
             const portInfo = resolvePortInfo(rep.port_id);
-            const item = document.createElement("div");
-            item.className = "account-activity-item";
+            const reportKey = `report:${rep.port_id}::${rep.device_id || ""}`;
+            const isEditing = editingActivityKey === reportKey;
+            const isConfirmingDelete = confirmDeleteActivityKey === reportKey;
+
+            const card = document.createElement("div");
+            card.className = "account-activity-card";
+
+            const row = document.createElement("div");
+            row.className = "account-activity-item";
             const main = document.createElement("div");
             main.className = "account-activity-main";
             const title = document.createElement("span");
@@ -827,14 +845,255 @@ export function initAccount() {
             val.className = "account-activity-value";
             val.textContent = String(rep.status || (rep.works ? "playable" : "issue"))
                 .replace(/_/g, " ");
-            item.append(main, val);
-            list.appendChild(item);
+            row.append(main, val);
+
+            const actions = document.createElement("div");
+            actions.className = "account-activity-actions";
+
+            if (isConfirmingDelete) {
+                const confirmBtn = document.createElement("button");
+                confirmBtn.type = "button";
+                confirmBtn.className = "account-link-btn is-danger";
+                confirmBtn.textContent = "Confirm delete";
+                confirmBtn.addEventListener("click", async () => {
+                    confirmBtn.disabled = true;
+                    try {
+                        await deleteActivityReport({
+                            portId: rep.port_id,
+                            deviceId: rep.device_id,
+                        });
+                        if (activityCache) {
+                            activityCache = {
+                                ...activityCache,
+                                reports: (activityCache.reports || []).filter(
+                                    (entry) =>
+                                        !(
+                                            entry.port_id === rep.port_id &&
+                                            entry.device_id === rep.device_id
+                                        )
+                                ),
+                            };
+                        }
+                        confirmDeleteActivityKey = "";
+                        editingActivityKey = "";
+                        setFeedback("Compatibility report deleted.", "success");
+                    } catch (error) {
+                        setFeedback(error?.message || "Could not delete report.", "error");
+                    }
+                });
+
+                const cancelBtn = document.createElement("button");
+                cancelBtn.type = "button";
+                cancelBtn.className = "account-link-btn";
+                cancelBtn.textContent = "Cancel";
+                cancelBtn.addEventListener("click", () => {
+                    confirmDeleteActivityKey = "";
+                    renderModal();
+                });
+                actions.append(confirmBtn, cancelBtn);
+            } else {
+                const editBtn = document.createElement("button");
+                editBtn.type = "button";
+                editBtn.className = "account-link-btn";
+                editBtn.textContent = isEditing ? "Close" : "Edit";
+                editBtn.addEventListener("click", () => {
+                    editingActivityKey = isEditing ? "" : reportKey;
+                    confirmDeleteActivityKey = "";
+                    modalFeedback = { message: "", type: "" };
+                    renderModal();
+                });
+
+                const delBtn = document.createElement("button");
+                delBtn.type = "button";
+                delBtn.className = "account-link-btn is-danger";
+                delBtn.textContent = "Delete";
+                delBtn.addEventListener("click", () => {
+                    confirmDeleteActivityKey = reportKey;
+                    editingActivityKey = "";
+                    renderModal();
+                });
+                actions.append(editBtn, delBtn);
+            }
+
+            card.append(row, actions);
+
+            if (isEditing) {
+                const editor = document.createElement("form");
+                editor.className = "account-activity-editor";
+
+                const grid = document.createElement("div");
+                grid.className = "account-form-grid";
+
+                const statusWrap = document.createElement("div");
+                statusWrap.className = "account-field is-full";
+                const statusLabel = document.createElement("label");
+                statusLabel.textContent = "Status";
+                const statusSelect = document.createElement("select");
+                statusSelect.className = "port-compat-saved-device-select";
+                for (const tier of COMPAT_STATUSES) {
+                    const opt = document.createElement("option");
+                    opt.value = tier.id;
+                    opt.textContent = tier.label;
+                    statusSelect.appendChild(opt);
+                }
+                statusSelect.value =
+                    COMPAT_STATUSES.some((t) => t.id === rep.status)
+                        ? rep.status
+                        : rep.works
+                        ? "playable_30"
+                        : "crash";
+                statusWrap.append(statusLabel, statusSelect);
+
+                const versionWrap = document.createElement("div");
+                versionWrap.className = "account-field is-full";
+                const versionLabel = document.createElement("label");
+                versionLabel.textContent = "Port version (optional)";
+                const versionInput = document.createElement("input");
+                versionInput.type = "text";
+                versionInput.maxLength = 40;
+                versionInput.value = rep.port_version || "";
+                versionInput.placeholder = "e.g. 1.0.0";
+                versionWrap.append(versionLabel, versionInput);
+
+                const ramWrap = document.createElement("div");
+                ramWrap.className = "account-field";
+                const ramLabel = document.createElement("label");
+                ramLabel.textContent = "RAM (GB, optional)";
+                const ramInput = document.createElement("input");
+                ramInput.type = "text";
+                ramInput.maxLength = 3;
+                ramInput.inputMode = "numeric";
+                ramInput.pattern = "[0-9]*";
+                ramInput.placeholder = "e.g. 4, 8, 12";
+                ramInput.value = formatCompatRamDigits(rep.ram || "");
+                ramInput.addEventListener("input", () => {
+                    const digitsOnly = ramInput.value.replace(/\D+/g, "").slice(0, 3);
+                    if (ramInput.value !== digitsOnly) ramInput.value = digitsOnly;
+                });
+                ramWrap.append(ramLabel, ramInput);
+
+                const resWrap = document.createElement("div");
+                resWrap.className = "account-field";
+                const resLabel = document.createElement("label");
+                resLabel.textContent = "Resolution (optional)";
+                const resInput = document.createElement("input");
+                resInput.type = "text";
+                resInput.maxLength = 32;
+                resInput.placeholder = "x1.5, 1650x720, 80%";
+                resInput.value = rep.resolution || "";
+                resInput.addEventListener("input", () => {
+                    const clean = sanitizeCompatResolutionTyping(resInput.value);
+                    if (resInput.value !== clean) resInput.value = clean;
+                });
+                resWrap.append(resLabel, resInput);
+
+                grid.append(statusWrap, versionWrap, ramWrap, resWrap);
+
+                const selectedInputs = new Set(normalizeCompatInputMethods(rep.input_methods));
+                const inputsRow = document.createElement("div");
+                inputsRow.className = "account-activity-input-row";
+                for (const method of COMPAT_INPUT_METHODS) {
+                    const btn = document.createElement("button");
+                    btn.type = "button";
+                    btn.className = `account-activity-input-btn${selectedInputs.has(method.id) ? " is-selected" : ""}`;
+                    btn.textContent = method.label;
+                    btn.addEventListener("click", () => {
+                        if (selectedInputs.has(method.id)) selectedInputs.delete(method.id);
+                        else selectedInputs.add(method.id);
+                        btn.classList.toggle("is-selected", selectedInputs.has(method.id));
+                    });
+                    inputsRow.appendChild(btn);
+                }
+
+                const formActions = document.createElement("div");
+                formActions.className = "account-form-actions";
+                const cancelBtn = document.createElement("button");
+                cancelBtn.type = "button";
+                cancelBtn.className = "account-signout-btn";
+                cancelBtn.textContent = "Cancel";
+                cancelBtn.addEventListener("click", () => {
+                    editingActivityKey = "";
+                    renderModal();
+                });
+                const saveBtn = document.createElement("button");
+                saveBtn.type = "submit";
+                saveBtn.className = "account-primary-btn";
+                saveBtn.textContent = "Save";
+                formActions.append(cancelBtn, saveBtn);
+
+                editor.append(grid, inputsRow, formActions);
+                editor.addEventListener("submit", async (event) => {
+                    event.preventDefault();
+                    const ramParsed = parseCompatRamInput(ramInput.value);
+                    if (!ramParsed.valid) {
+                        setFeedback("RAM must be a whole number in GB (e.g. 2, 4, 12).", "error");
+                        return;
+                    }
+                    const resParsed = parseCompatResolutionInput(resInput.value);
+                    if (!resParsed.valid) {
+                        setFeedback("Resolution must be x1, x1.5, 1650x720, or 80%.", "error");
+                        return;
+                    }
+                    saveBtn.disabled = true;
+                    saveBtn.textContent = "Saving…";
+                    try {
+                        const inputMethods = normalizeCompatInputMethods(Array.from(selectedInputs));
+                        const updated = await updateActivityReport({
+                            portId: rep.port_id,
+                            deviceId: rep.device_id,
+                            status: statusSelect.value,
+                            portVersion: versionInput.value.trim(),
+                            ram: ramParsed.value,
+                            resolution: resParsed.value,
+                            inputMethods,
+                        });
+                        const nextReport = {
+                            ...rep,
+                            status: statusSelect.value,
+                            works: statusSelect.value === "playable_30" || statusSelect.value === "playable_60",
+                            port_version: versionInput.value.trim(),
+                            ram: ramParsed.value,
+                            resolution: resParsed.value,
+                            input_methods: inputMethods,
+                            updated_at: updated?.report?.updated_at || new Date().toISOString(),
+                        };
+                        if (activityCache) {
+                            activityCache = {
+                                ...activityCache,
+                                reports: (activityCache.reports || []).map((entry) =>
+                                    entry.port_id === rep.port_id &&
+                                    entry.device_id === rep.device_id
+                                        ? nextReport
+                                        : entry
+                                ),
+                            };
+                        }
+                        editingActivityKey = "";
+                        setFeedback("Compatibility report updated.", "success");
+                    } catch (error) {
+                        saveBtn.disabled = false;
+                        saveBtn.textContent = "Save";
+                        setFeedback(error?.message || "Could not update report.", "error");
+                    }
+                });
+
+                card.appendChild(editor);
+            }
+
+            list.appendChild(card);
         }
 
-        for (const rat of ratings.slice(0, 12)) {
+        for (const rat of ratings.slice(0, 20)) {
             const portInfo = resolvePortInfo(rat.port_id);
-            const item = document.createElement("div");
-            item.className = "account-activity-item";
+            const ratingKey = `rating:${rat.port_id}`;
+            const isEditing = editingActivityKey === ratingKey;
+            const isConfirmingDelete = confirmDeleteActivityKey === ratingKey;
+
+            const card = document.createElement("div");
+            card.className = "account-activity-card";
+
+            const row = document.createElement("div");
+            row.className = "account-activity-item";
             const main = document.createElement("div");
             main.className = "account-activity-main";
             const title = document.createElement("span");
@@ -852,8 +1111,141 @@ export function initAccount() {
             const val = document.createElement("span");
             val.className = "account-activity-value";
             val.textContent = `${rat.stars}/5 ★`;
-            item.append(main, val);
-            list.appendChild(item);
+            row.append(main, val);
+
+            const actions = document.createElement("div");
+            actions.className = "account-activity-actions";
+
+            if (isConfirmingDelete) {
+                const confirmBtn = document.createElement("button");
+                confirmBtn.type = "button";
+                confirmBtn.className = "account-link-btn is-danger";
+                confirmBtn.textContent = "Confirm delete";
+                confirmBtn.addEventListener("click", async () => {
+                    confirmBtn.disabled = true;
+                    try {
+                        await deleteActivityRating(rat.port_id);
+                        if (activityCache) {
+                            activityCache = {
+                                ...activityCache,
+                                ratings: (activityCache.ratings || []).filter(
+                                    (entry) => entry.port_id !== rat.port_id
+                                ),
+                            };
+                        }
+                        confirmDeleteActivityKey = "";
+                        editingActivityKey = "";
+                        setFeedback("Rating deleted.", "success");
+                    } catch (error) {
+                        setFeedback(error?.message || "Could not delete rating.", "error");
+                    }
+                });
+
+                const cancelBtn = document.createElement("button");
+                cancelBtn.type = "button";
+                cancelBtn.className = "account-link-btn";
+                cancelBtn.textContent = "Cancel";
+                cancelBtn.addEventListener("click", () => {
+                    confirmDeleteActivityKey = "";
+                    renderModal();
+                });
+                actions.append(confirmBtn, cancelBtn);
+            } else {
+                const editBtn = document.createElement("button");
+                editBtn.type = "button";
+                editBtn.className = "account-link-btn";
+                editBtn.textContent = isEditing ? "Close" : "Edit";
+                editBtn.addEventListener("click", () => {
+                    editingActivityKey = isEditing ? "" : ratingKey;
+                    confirmDeleteActivityKey = "";
+                    modalFeedback = { message: "", type: "" };
+                    renderModal();
+                });
+
+                const delBtn = document.createElement("button");
+                delBtn.type = "button";
+                delBtn.className = "account-link-btn is-danger";
+                delBtn.textContent = "Delete";
+                delBtn.addEventListener("click", () => {
+                    confirmDeleteActivityKey = ratingKey;
+                    editingActivityKey = "";
+                    renderModal();
+                });
+                actions.append(editBtn, delBtn);
+            }
+
+            card.append(row, actions);
+
+            if (isEditing) {
+                const editor = document.createElement("div");
+                editor.className = "account-activity-editor";
+                let selectedStars = Number(rat.stars) || 5;
+
+                const starsRow = document.createElement("div");
+                starsRow.className = "account-activity-stars-row";
+                const starBtns = [];
+                for (let s = 1; s <= 5; s++) {
+                    const btn = document.createElement("button");
+                    btn.type = "button";
+                    btn.className = `account-activity-star-btn${s === selectedStars ? " is-selected" : ""}`;
+                    btn.textContent = `${s} ★`;
+                    btn.addEventListener("click", () => {
+                        selectedStars = s;
+                        starBtns.forEach((b, idx) =>
+                            b.classList.toggle("is-selected", idx + 1 === selectedStars)
+                        );
+                    });
+                    starBtns.push(btn);
+                    starsRow.appendChild(btn);
+                }
+
+                const formActions = document.createElement("div");
+                formActions.className = "account-form-actions";
+                const cancelBtn = document.createElement("button");
+                cancelBtn.type = "button";
+                cancelBtn.className = "account-signout-btn";
+                cancelBtn.textContent = "Cancel";
+                cancelBtn.addEventListener("click", () => {
+                    editingActivityKey = "";
+                    renderModal();
+                });
+                const saveBtn = document.createElement("button");
+                saveBtn.type = "button";
+                saveBtn.className = "account-primary-btn";
+                saveBtn.textContent = "Save";
+                saveBtn.addEventListener("click", async () => {
+                    saveBtn.disabled = true;
+                    saveBtn.textContent = "Saving…";
+                    try {
+                        await updateActivityRating(rat.port_id, selectedStars);
+                        if (activityCache) {
+                            activityCache = {
+                                ...activityCache,
+                                ratings: (activityCache.ratings || []).map((entry) =>
+                                    entry.port_id === rat.port_id
+                                        ? {
+                                              ...entry,
+                                              stars: selectedStars,
+                                              updated_at: new Date().toISOString(),
+                                          }
+                                        : entry
+                                ),
+                            };
+                        }
+                        editingActivityKey = "";
+                        setFeedback("Rating updated.", "success");
+                    } catch (error) {
+                        saveBtn.disabled = false;
+                        saveBtn.textContent = "Save";
+                        setFeedback(error?.message || "Could not update rating.", "error");
+                    }
+                });
+                formActions.append(cancelBtn, saveBtn);
+                editor.append(starsRow, formActions);
+                card.appendChild(editor);
+            }
+
+            list.appendChild(card);
         }
 
         panel.appendChild(list);
@@ -977,6 +1369,8 @@ export function initAccount() {
             activityCache = null;
             formOpen = false;
             editingDeviceId = "";
+            editingActivityKey = "";
+            confirmDeleteActivityKey = "";
             confirmDeleteOpen = false;
             modalFeedback = { message: "Signed out. Guest mode is active.", type: "success" };
             renderModal();
@@ -1001,6 +1395,8 @@ export function initAccount() {
             btn.addEventListener("click", () => {
                 activeTab = id;
                 confirmDeleteOpen = false;
+                editingActivityKey = "";
+                confirmDeleteActivityKey = "";
                 if (id === "activity" && !activityCache && !activityLoading) {
                     ensureActivityLoaded();
                 }

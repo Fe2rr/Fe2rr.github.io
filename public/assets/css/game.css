@@ -1833,6 +1833,41 @@ html[data-theme="light"] .port-report-link-trigger.is-open .port-report-link-but
   }
 }
 
+.port-popover-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 11px;
+}
+
+.port-popover-actions .port-rating-submit {
+  flex: 1 1 auto;
+  margin-top: 0;
+}
+
+.port-popover-delete-btn {
+  flex: 0 0 auto;
+  min-height: 40px;
+  padding: 9px 13px;
+  border: 1px solid var(--error-border, rgba(239, 68, 68, 0.35));
+  border-radius: 7px;
+  background: var(--error-bg, rgba(239, 68, 68, 0.1));
+  color: var(--error-text, #f87171);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background-color var(--duration-fast) var(--ease-out);
+}
+
+.port-popover-delete-btn:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--error-text, #ef4444) 22%, transparent);
+}
+
+.port-popover-delete-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
 .port-rating-submit {
   display: block;
   width: 100%;

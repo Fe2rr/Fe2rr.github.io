@@ -33,8 +33,14 @@ import {
     setFavoriteNotificationsScope,
     subscribeFavoriteNotifications,
 } from "./favorite-notifications.js?v=2";
-import { getStoredUserDevice } from "./compatibility-api.js?v=10";
-import { getStoredRatingToken } from "./ratings.js?v=4";
+import {
+    applyExternalCompatibilityUpdate,
+    getStoredUserDevice,
+} from "./compatibility-api.js?v=11";
+import {
+    applyExternalRatingUpdate,
+    getStoredRatingToken,
+} from "./ratings.js?v=5";
 
 const LINKED_TOKEN_PREFIX = "napl_legacy_linked_v2:";
 const ACCOUNT_SEEDED_PREFIX = "napl_account_seeded_v1:";
@@ -532,6 +538,94 @@ export async function loadMyActivity() {
         ratings: Array.isArray(data?.ratings) ? data.ratings : [],
         reports: Array.isArray(data?.reports) ? data.reports : [],
     };
+}
+
+export async function updateActivityRating(portId, stars) {
+    const response = await authorizedFetch("/activity/rating", {
+        method: "PATCH",
+        body: JSON.stringify({ port_id: portId, stars }),
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok || data?.ok === false) {
+        throw new Error(
+            data?.error === "not_found"
+                ? "That rating is no longer linked to your account."
+                : "Could not update rating. Deploy the updated account Edge Function and SQL migration if needed."
+        );
+    }
+    applyExternalRatingUpdate(portId, data?.rating || null, stars);
+    return data;
+}
+
+export async function deleteActivityRating(portId) {
+    const response = await authorizedFetch(
+        `/activity/rating?port_id=${encodeURIComponent(portId)}`,
+        { method: "DELETE" }
+    );
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+        throw new Error(
+            "Could not delete rating. Deploy the updated account Edge Function and SQL migration if needed."
+        );
+    }
+    applyExternalRatingUpdate(portId, data?.rating || null, 0);
+    return data;
+}
+
+export async function updateActivityReport({
+    portId,
+    deviceId,
+    status,
+    portVersion = "",
+    ram = "",
+    resolution = "",
+    inputMethods = [],
+}) {
+    const response = await authorizedFetch("/activity/report", {
+        method: "PATCH",
+        body: JSON.stringify({
+            port_id: portId,
+            device_id: deviceId,
+            status,
+            port_version: portVersion,
+            ram,
+            resolution,
+            input_methods: inputMethods,
+        }),
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok || data?.ok === false) {
+        throw new Error(
+            data?.error && data.error !== "not_found" && data.error !== "invalid_report"
+                ? data.error
+                : data?.error === "not_found"
+                ? "That report is no longer linked to your account."
+                : "Could not update report. Deploy the updated account Edge Function and SQL migration if needed."
+        );
+    }
+    applyExternalCompatibilityUpdate(portId, data?.summary || null, {
+        deviceId,
+        report: data?.report || null,
+    });
+    return data;
+}
+
+export async function deleteActivityReport({ portId, deviceId }) {
+    const response = await authorizedFetch(
+        `/activity/report?port_id=${encodeURIComponent(portId)}&device_id=${encodeURIComponent(deviceId)}`,
+        { method: "DELETE" }
+    );
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+        throw new Error(
+            "Could not delete report. Deploy the updated account Edge Function and SQL migration if needed."
+        );
+    }
+    applyExternalCompatibilityUpdate(portId, data?.summary || null, {
+        deviceId,
+        removed: true,
+    });
+    return data;
 }
 
 function sortProfiles() {
