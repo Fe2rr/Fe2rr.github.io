@@ -2794,6 +2794,21 @@ function displayPortCard(
     card.appendChild(top);
 
     const refreshPersonalActivity = async () => {
+        // Let the whole card finish mounting before applying the initial state.
+        await Promise.resolve();
+        const accountActivity = getAccountActivity();
+        card.dispatchEvent(new CustomEvent("napl:personal-activity", {
+            detail: {
+                type: "rating",
+                active: accountActivity.ratings.some((item) => item.port_id === port.portId && Number(item.stars) >= 1),
+            },
+        }));
+        card.dispatchEvent(new CustomEvent("napl:personal-activity", {
+            detail: {
+                type: "report",
+                active: accountActivity.reports.some((item) => item.port_id === port.portId),
+            },
+        }));
         if (ratingActions?.getMyVote) {
             try {
                 const vote = await ratingActions.getMyVote(port.portId);
