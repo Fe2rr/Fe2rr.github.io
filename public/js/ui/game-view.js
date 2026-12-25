@@ -8,9 +8,9 @@ import { loadPortRatings, createRatingActions } from "../lib/ratings.js?v=5";
 import {
     loadGameCompatibility,
     createCompatibilityActions,
-} from "../lib/compatibility-api.js?v=12";
+} from "../lib/compatibility-api.js?v=13";
 import { renderGameDetailSkeletons } from "./loading.js";
-import { displayGame } from "./game-render.js?v=41";
+import { displayGame } from "./game-render.js?v=42";
 
 export function createGameViewController() {
     const gameHeader = document.getElementById("game-header");
