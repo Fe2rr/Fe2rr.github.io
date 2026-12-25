@@ -143,7 +143,15 @@ function parseResolution(value: unknown): { valid: boolean; value: string } {
     }
     return { valid: false, value: "" };
   }
-  const dimsMatch = cleaned.match(/^(\d{2,5})\s*x\s*(\d{2,5})$/i);
+  const verticalMatch = cleaned.match(/^(\d{3,5})\s*p$/i);
+  if (verticalMatch) {
+    const height = Number.parseInt(verticalMatch[1], 10);
+    if (Number.isInteger(height) && height >= 144 && height <= 4320) {
+      return { valid: true, value: `${height}p` };
+    }
+    return { valid: false, value: "" };
+  }
+    const dimsMatch = cleaned.match(/^(\d{2,5})\s*x\s*(\d{2,5})$/i);
   if (dimsMatch) {
     const width = Number.parseInt(dimsMatch[1], 10);
     const height = Number.parseInt(dimsMatch[2], 10);
@@ -334,7 +342,7 @@ Deno.serve(async (request: Request) => {
       if (!parsedResolution.valid) {
         return json({
           success: false,
-          error: "Resolution must be x1, x1.5, 1650x720, or 80%.",
+          error: "Resolution must be x1, x1.5, 1650x720, 540p, or 80%.",
         }, 400);
       }
       const ram = parsedRam.value;
