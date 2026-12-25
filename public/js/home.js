@@ -18,7 +18,7 @@ import { initThemeToggle, syncThemeFromStorage } from "./ui/theme.js?v=6";
 import { renderErrorBox, renderListSkeletons } from "./ui/loading.js";
 import { createCategoryController } from "./ui/categories.js?v=36";
 import { createSpotlightController } from "./ui/spotlight.js?v=14";
-import { initAccount } from "./ui/account.js?v=11";
+import { initAccount } from "./ui/account.js?v=12";
 
 initThemeToggle();
 initAccount();
@@ -479,7 +479,7 @@ let gameViewControllerPromise = null;
 function getGameViewController() {
     if (gameViewController) return Promise.resolve(gameViewController);
     if (!gameViewControllerPromise) {
-        gameViewControllerPromise = import("./ui/game-view.js?v=39")
+        gameViewControllerPromise = import("./ui/game-view.js?v=40")
             .then(({ createGameViewController }) => {
                 gameViewController = createGameViewController();
                 return gameViewController;
