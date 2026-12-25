@@ -148,11 +148,17 @@ export function findGamesUsingApp(
                   )
                 : [];
             const matchingRow = entryPlatformKey
-                ? matchingRows.find(
-                      (row) =>
-                          normalizeText(normalizePlatformLabel(row?.platform)) ===
-                          entryPlatformKey
-                  ) || null
+                ? matchingRows.find((row) => {
+                      const rowPlatforms = [
+                          row?.platform,
+                          ...(Array.isArray(row?.platforms) ? row.platforms : []),
+                      ];
+                      return rowPlatforms.some(
+                          (platform) =>
+                              normalizeText(normalizePlatformLabel(platform)) ===
+                              entryPlatformKey
+                      );
+                  }) || null
                 : (() => {
                       const appProjectMatches = matchingRows.filter(
                           (row) =>
