@@ -149,7 +149,7 @@ export function sanitizeCompatResolutionTyping(rawValue) {
 
     // Vertical resolution shorthand: 540p, 720p, 1080p.
     if (/^\\d{1,5}p$/i.test(clean)) {
-        return clean.toLowerCase().slice(0, 5) + "p";
+        return clean.toLowerCase().slice(0, -1).slice(0, 5) + "p";
     }
 
     // Percentage mode containing "%": 80%, 75.5%
