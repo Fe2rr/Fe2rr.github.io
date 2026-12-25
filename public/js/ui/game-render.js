@@ -2781,9 +2781,6 @@ function displayPortCard(
     );
     if (rating) {
         topRow.appendChild(rating);
-        rating.addEventListener("napl:personal-activity", (event) => {
-            card.dispatchEvent(new CustomEvent("napl:personal-activity", { detail: event.detail }));
-        });
     }
     topRow.appendChild(activityIndicators);
     top.appendChild(topRow);
@@ -2804,10 +2801,6 @@ function displayPortCard(
         }
     };
     refreshPersonalActivity();
-    if (rating) topRow.appendChild(rating);
-    top.appendChild(topRow);
-    card.appendChild(top);
-
     const details = document.createElement("div");
     details.className = "port-details";
 
