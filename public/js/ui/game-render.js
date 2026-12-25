@@ -1203,7 +1203,7 @@ function createPortCompatibility(
             resolutionInput.value = parsed.value;
             clearSpecErrorFeedback("Resolution ");
         } else {
-            setCompatFeedback("Resolution must be x1, x1.5, 1650x720, or 80%.", "error");
+            setCompatFeedback("Resolution must be x1, 1650x720, 540p, or 80%.", "error");
         }
     });
 
@@ -1492,7 +1492,7 @@ function createPortCompatibility(
         }
         if (!resResult.valid) {
             resolutionInput.focus();
-            setCompatFeedback("Resolution must be x1, x1.5, 1650x720, or 80%.", "error");
+            setCompatFeedback("Resolution must be x1, 1650x720, 540p, or 80%.", "error");
             return;
         }
 
@@ -2741,16 +2741,20 @@ function displayPortCard(
 
     const activityIndicators = document.createElement("div");
     activityIndicators.className = "port-personal-activity";
+    activityIndicators.hidden = true;
     activityIndicators.setAttribute("aria-label", "Your activity on this port");
+    Object.assign(activityIndicators.style, { display: "inline-flex", alignItems: "center", gap: "5px", marginLeft: "6px", flexWrap: "wrap" });
 
     const ratedIndicator = document.createElement("span");
     ratedIndicator.className = "port-personal-activity-badge is-rated";
     ratedIndicator.textContent = "Rated";
+    Object.assign(ratedIndicator.style, { fontSize: "10px", fontWeight: "700", padding: "3px 7px", borderRadius: "999px", background: "rgba(234, 179, 8, .14)", color: "var(--accent, #d6a900)", border: "1px solid rgba(234, 179, 8, .3)" });
     ratedIndicator.hidden = true;
 
     const reportedIndicator = document.createElement("span");
     reportedIndicator.className = "port-personal-activity-badge is-reported";
     reportedIndicator.textContent = "Reported";
+    Object.assign(reportedIndicator.style, { fontSize: "10px", fontWeight: "700", padding: "3px 7px", borderRadius: "999px", background: "rgba(34, 197, 94, .12)", color: "var(--success, #22a06b)", border: "1px solid rgba(34, 197, 94, .28)" });
     reportedIndicator.hidden = true;
 
     activityIndicators.append(ratedIndicator, reportedIndicator);
