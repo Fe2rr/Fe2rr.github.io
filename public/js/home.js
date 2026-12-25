@@ -13,7 +13,7 @@ import { syncFavoritesFromStorage } from "./lib/favorites.js?v=2";
 import { clearHeroViewTransitions } from "./lib/helpers.js";
 import { initNavigation } from "./ui/navigation.js?v=9";
 import { initNotifications, syncGameCardUpdateBadges } from "./ui/notifications.js?v=2";
-import { initSearch } from "./ui/search.js?v=5";
+import { initSearch } from "./ui/search.js?v=6";
 import { initThemeToggle, syncThemeFromStorage } from "./ui/theme.js?v=6";
 import { renderErrorBox, renderListSkeletons } from "./ui/loading.js";
 import { createCategoryController } from "./ui/categories.js?v=38";
