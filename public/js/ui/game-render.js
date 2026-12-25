@@ -51,13 +51,13 @@ import {
     setStoredUserDevice,
     parseDeviceDisplayParts,
     groupIdenticalCompatReports,
-} from "../lib/compatibility-api.js?v=12";
+} from "../lib/compatibility-api.js?v=13";
 import {
     getSavedDeviceProfiles,
     subscribeDeviceProfiles,
     getAccountActivity,
     subscribeAccountActivity,
-} from "../lib/account-sync.js?v=11";
+} from "../lib/account-sync.js?v=12";
 
 
 let ratingPopoverEventsInitialized = false;
