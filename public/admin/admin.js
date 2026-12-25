@@ -28,7 +28,7 @@ import {
   unlockGithubVaultWithPassword,
   updateCommunityLinkReportStatus,
   waitForDispatchedWorkflow,
-} from "../js/lib/github-admin.js?v=2";
+} from "../js/lib/github-admin.js?v=3";
 import {
   normalizeGithubSlug,
   parseGithubRepo,
@@ -1326,8 +1326,15 @@ function findSuggestedCompatUrlForMultiApp(appGame) {
   for (const port of appGame.ports || []) {
     const rawUrl = String(port?.url || "").trim();
     if (!rawUrl || !/^https?:\/\//i.test(rawUrl)) continue;
+    const ghSlug = normalizeGithubSlug(rawUrl);
+    if (ghSlug && ghSlug.toLowerCase() === "igawa6/peanuts-native") {
+      return {
+        url: "https://github.com/davdxpx/peanuts-kits#supported-games",
+        label: "peanuts-kits (288+ juegos)",
+      };
+    }
     if (
-      normalizeGithubSlug(rawUrl) ||
+      ghSlug ||
       parseGiteaRepo(rawUrl, { allowAnyHost: false }) ||
       parseGitlabProject(rawUrl) ||
       /\.(json|md|markdown|csv|tsv)(?:$|\?)/i.test(rawUrl)
@@ -1416,6 +1423,7 @@ function renderMultiAppCompatEditor() {
         <small>${esc(subtitleText)}</small>
       </div>
       <div class="multi-app-compat-head-actions">
+        ${normalizedCompat.length > 0 ? `<button type="button" class="button small secondary" data-republish-app-compat ${isBusy ? "disabled" : ""}>Republicar lista</button>` : ""}
         ${hasCustomList ? `<button type="button" class="button small quiet" data-clear-app-compat ${isBusy ? "disabled" : ""}>Usar solo vinculados</button>` : ""}
       </div>
     </div>
@@ -2187,10 +2195,13 @@ async function fetchWatcherRemoteEntries(watcher) {
   let urlHint = rawBlobUrl;
 
   if (isRepoRootUrl && repoSlug.toLowerCase() === "igawa6/peanuts-native") {
-    urlHint = "https://raw.githubusercontent.com/igawa6/peanuts-native/main/peanuts/games.json";
-    const res = await fetch(urlHint, { cache: "no-store" });
-    if (!res.ok) throw new Error(`HTTP ${res.status} al leer Peanuts Native`);
-    text = await res.text();
+    try {
+      text = await readGithubRepoReadme("davdxpx/peanuts-kits", { pat: token });
+      urlHint = "README.md";
+    } catch {
+      urlHint = "peanuts-docs/players/supported-games.md";
+      text = await readGithubRepoFile(repoSlug, urlHint, { pat: token });
+    }
   } else if (isRepoRootUrl && repoSlug.toLowerCase() === "hidayat077/polar") {
     text = await readGithubRepoFile(repoSlug, ".github/README.md", { pat: token });
     urlHint = ".github/README.md";
@@ -3749,7 +3760,7 @@ async function prepareStaticExternalCoverFiles(dirtySlugs) {
   return { files, copiedCount, fallbackOptimizeUrls };
 }
 
-async function publishCatalog() {
+async function publishCatalog({ forcePublic = false } = {}) {
   if (busy) return;
   const activeGame = currentGame() ? readDraft() : null;
   if (activeGame && isMultiGameAppsPlatform(activeGame.platform)) {
@@ -3759,7 +3770,7 @@ async function publishCatalog() {
   validateCatalogBeforePersist(activeGame);
   const pending = computePendingChanges();
   const stagedCovers = getReferencedPendingCoverEntries();
-  if (pending.totalChanges === 0 && stagedCovers.length === 0) {
+  if (!forcePublic && pending.totalChanges === 0 && stagedCovers.length === 0) {
     notice("No hay cambios pendientes para publicar.", "");
     updatePublishUi();
     return;
@@ -3786,6 +3797,7 @@ async function publishCatalog() {
   }
 
   const onlyLastSyncChanged =
+    !forcePublic &&
     pending.lastSyncChanged &&
     pending.addedCount === 0 &&
     pending.modifiedCount === 0 &&
@@ -3796,9 +3808,11 @@ async function publishCatalog() {
   const commitSummary =
     onlyLastSyncChanged
       ? "NAPL Admin: clear dismissed sync error(s)"
-      : pending.totalChanges === 1 && activeGame?.name && pending.dirtySlugs.has(activeGame.slug)
-        ? `NAPL Admin: ${activeGame.name}`
-        : `NAPL Admin: publish ${Math.max(1, pending.totalChanges)} catalog change(s)`;
+      : forcePublic && pending.totalChanges === 0 && activeGame?.name
+        ? `NAPL Admin: republish ${activeGame.name}`
+        : pending.totalChanges === 1 && activeGame?.name && pending.dirtySlugs.has(activeGame.slug)
+          ? `NAPL Admin: ${activeGame.name}`
+          : `NAPL Admin: publish ${Math.max(1, pending.totalChanges)} catalog change(s)`;
 
   activeDeployGeneration += 1;
   setBusy(true, onlyLastSyncChanged ? "Guardando estado de alertas en GitHub…" : "Preparando portadas y publicando catálogo…");
@@ -3856,11 +3870,16 @@ async function publishCatalog() {
     } else {
       try {
         deployRun = await dispatchWorkflow("deploy-pages.yml", {});
+        const activeCompatCount =
+          activeGame && isMultiGameAppsPlatform(activeGame.platform)
+            ? normalizeCompatibleGamesList(activeGame.compatibleGames).length
+            : 0;
+        const compatSuffix = activeCompatCount > 0 ? ` (${activeCompatCount} juegos compatibles incluidos)` : "";
         $("save-hint").textContent = "Publicado en GitHub · Publicando en Pages en segundo plano…";
         notice(
           totalUploadedCovers > 0
-            ? `Publicado en GitHub con ${totalUploadedCovers} portada(s) guardada(s). Publicación en Pages iniciada…`
-            : "Publicado en GitHub. Publicación en GitHub Pages iniciada…",
+            ? `Publicado en GitHub con ${totalUploadedCovers} portada(s) guardada(s)${compatSuffix}. Publicación en Pages iniciada…`
+            : `Publicado en GitHub${compatSuffix}. Publicación en GitHub Pages iniciada…`,
           "success"
         );
       } catch (deployError) {
@@ -5064,6 +5083,14 @@ $("multi-app-compat-editor")?.addEventListener("click", (event) => {
     );
     renderMultiAppCompatEditor();
     updatePublishUi();
+    return;
+  }
+
+  const republishBtn = event.target.closest("[data-republish-app-compat]");
+  if (republishBtn) {
+    void publishCatalog({ forcePublic: true }).catch((error) => {
+      notice(error?.message || "Error republicando el catálogo en GitHub.", "error");
+    });
     return;
   }
 
