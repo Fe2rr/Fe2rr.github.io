@@ -3653,6 +3653,23 @@ function createAppGamesCompatSection(
 
     const grid = document.createElement("div");
     grid.className = "app-compat-grid";
+    const platformGroups = new Map();
+    const getPlatformGroup = (platform) => {
+        const label = String(platform || "").trim() || "Other";
+        if (!platformGroups.has(label)) {
+            const group = document.createElement("section");
+            group.className = "app-compat-platform-group";
+            const groupTitle = document.createElement("h3");
+            groupTitle.className = "app-compat-platform-title";
+            groupTitle.textContent = label;
+            const groupGrid = document.createElement("div");
+            groupGrid.className = "app-compat-platform-grid";
+            group.append(groupTitle, groupGrid);
+            platformGroups.set(label, { element: group, grid: groupGrid });
+            grid.appendChild(group);
+        }
+        return platformGroups.get(label);
+    };
 
     const emptyMsg = document.createElement("p");
     emptyMsg.className = "app-compat-empty";
@@ -3684,6 +3701,10 @@ function createAppGamesCompatSection(
                 filterMode === "all" || rec.totalReports > 0;
             const show = matchesQuery && matchesMode;
             rec.card.hidden = !show;
+            if (rec.group) {
+                rec.group.hidden = !Array.from(rec.group.querySelectorAll(".app-compat-game-card"))
+                    .some((card) => !card.hidden);
+            }
             if (show) visibleCount++;
         }
 
@@ -3815,7 +3836,9 @@ function createAppGamesCompatSection(
             });
         }
 
-        grid.appendChild(card);
+        const platformGroup = getPlatformGroup(item.platform);
+        platformGroup.grid.appendChild(card);
+        rec.group = platformGroup.element;
         records.push(rec);
     }
 
