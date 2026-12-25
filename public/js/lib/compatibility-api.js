@@ -130,7 +130,7 @@ export function sanitizeCompatResolutionTyping(rawValue) {
     let clean = String(rawValue ?? "")
         .replace(/[×✕]/g, "x")
         .replace(/,/g, ".")
-        .replace(/[^0-9xX.%]/g, "");
+        .replace(/[^0-9xXpP.%]/g, "");
     if (!clean) return "";
 
     // Scale mode starting with "x": x1, x1.5, x2
@@ -145,6 +145,11 @@ export function sanitizeCompatResolutionTyping(rawValue) {
                       .replace(/\./g, "")
                       .slice(0, 2)}`;
         return `x${body}`;
+    }
+
+    // Vertical resolution shorthand: 540p, 720p, 1080p.
+    if (/^\\d{1,5}p$/i.test(clean)) {
+        return clean.toLowerCase().slice(0, 5) + "p";
     }
 
     // Percentage mode containing "%": 80%, 75.5%
@@ -229,6 +234,16 @@ export function parseCompatResolutionInput(rawValue) {
             height <= 16384
         ) {
             return { valid: true, value: `${width}x${height}` };
+        }
+        return { valid: false, value: "" };
+    }
+
+    // Vertical resolution shorthand: 540p, 720p, 1080p.
+    const verticalMatch = clean.match(/^(\\d{3,5})\\s*p$/i);
+    if (verticalMatch) {
+        const height = Number.parseInt(verticalMatch[1], 10);
+        if (Number.isInteger(height) && height >= 144 && height <= 4320) {
+            return { valid: true, value: `${height}p` };
         }
         return { valid: false, value: "" };
     }
