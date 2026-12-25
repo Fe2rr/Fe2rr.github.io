@@ -2743,7 +2743,7 @@ function displayPortCard(
     activityIndicators.className = "port-personal-activity";
     activityIndicators.hidden = true;
     activityIndicators.setAttribute("aria-label", "Your activity on this port");
-    Object.assign(activityIndicators.style, { alignItems: "center", gap: "5px", marginLeft: "6px", flexWrap: "wrap" });
+    Object.assign(activityIndicators.style, { display: "none", alignItems: "center", gap: "5px", marginLeft: "6px", flexWrap: "wrap" });
 
     const ratedIndicator = document.createElement("span");
     ratedIndicator.className = "port-personal-activity-badge is-rated";
@@ -2763,6 +2763,7 @@ function displayPortCard(
         const indicator = type === "rating" ? ratedIndicator : reportedIndicator;
         indicator.hidden = !active;
         activityIndicators.hidden = ratedIndicator.hidden && reportedIndicator.hidden;
+        activityIndicators.style.display = activityIndicators.hidden ? "none" : "inline-flex";
     }
 
     card.addEventListener("napl:personal-activity", (event) => {
