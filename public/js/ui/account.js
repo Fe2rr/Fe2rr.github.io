@@ -40,7 +40,7 @@ import {
     sanitizeCompatResolutionTyping,
     searchDevices,
     setStoredUserDevice,
-} from "../lib/compatibility-api.js?v=11";
+} from "../lib/compatibility-api.js?v=12";
 import { getFavoriteCount } from "../lib/favorites.js?v=2";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
