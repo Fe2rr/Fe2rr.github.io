@@ -28,7 +28,7 @@ import {
   unlockGithubVaultWithPassword,
   updateCommunityLinkReportStatus,
   waitForDispatchedWorkflow,
-} from "../js/lib/github-admin.js";
+} from "../js/lib/github-admin.js?v=2";
 import {
   normalizeGithubSlug,
   parseGithubRepo,

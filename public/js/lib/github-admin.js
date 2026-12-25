@@ -532,6 +532,31 @@ function collectUniquePlatforms(primary, ...lists) {
     return out;
 }
 
+function projectCompatibleGames(rawList) {
+    if (!Array.isArray(rawList) || rawList.length === 0) return [];
+    const out = [];
+    const seen = new Set();
+    for (const entry of rawList) {
+        const isObj = entry && typeof entry === "object";
+        const name = String(isObj ? entry.name : entry ?? "").trim();
+        if (!name) continue;
+        const key = name.toLowerCase().replace(/\s+/g, " ");
+        if (seen.has(key)) continue;
+        seen.add(key);
+        const item = { name };
+        if (isObj) {
+            const subtitle = String(entry.subtitle ?? "").trim();
+            const version = String(entry.version ?? "").trim();
+            const platform = String(entry.platform ?? "").trim();
+            if (subtitle) item.subtitle = subtitle;
+            if (version) item.version = version;
+            if (platform) item.platform = platform;
+        }
+        out.push(item);
+    }
+    return out;
+}
+
 export function buildPublicCatalogProjection(catalog) {
     return {
         version: Number(catalog?.version) || 1,
@@ -543,6 +568,7 @@ export function buildPublicCatalogProjection(catalog) {
                 game.platforms,
                 ...(game.ports || []).map((port) => port?.platforms)
             );
+            const compatibleGames = projectCompatibleGames(game.compatibleGames);
             return {
                 name: game.name,
                 slug: game.slug,
@@ -554,6 +580,7 @@ export function buildPublicCatalogProjection(catalog) {
                 ...(gamePlatforms.length > 1 ? { platforms: gamePlatforms } : {}),
                 ...(game.launchboxUrl ? { launchboxUrl: game.launchboxUrl } : {}),
                 ...(game.steamUrl ? { steamUrl: game.steamUrl } : {}),
+                ...(compatibleGames.length > 0 ? { compatibleGames } : {}),
                 ports: (game.ports || []).map((port) => {
                     const publicPort = {
                         portId: port.portId,
