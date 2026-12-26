@@ -232,6 +232,7 @@ export function hydrateCatalog(doc) {
                         subtitle: String(entry.subtitle || "").trim(),
                         version: String(entry.version || "").trim(),
                         platform: String(entry.platform || "").trim(),
+                        gameSlug: String(entry.gameSlug || "").trim(),
                     });
                 } else {
                     compatibleGames.push({
@@ -239,6 +240,7 @@ export function hydrateCatalog(doc) {
                         subtitle: "",
                         version: "",
                         platform: "",
+                        gameSlug: "",
                     });
                 }
             }
