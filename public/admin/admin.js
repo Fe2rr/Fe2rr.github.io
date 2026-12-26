@@ -1348,6 +1348,7 @@ function isMultiGameAppsPlatform(platform) {
 
 function isMultiGameAppEntry(game) {
   if (!game) return false;
+  if (game.adminType === "multi-game-app") return true;
   if (isMultiGameAppsPlatform(game.platform)) return true;
   if (Array.isArray(game.platforms) && game.platforms.some(isMultiGameAppsPlatform)) {
     return true;
