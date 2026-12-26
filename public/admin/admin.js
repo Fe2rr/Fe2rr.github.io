@@ -2019,7 +2019,7 @@ function renderMultiAppCompatEditor() {
                   <strong>${esc(item.name)}</strong>
                   ${statusBadges}
                   ${meta ? `<small>${esc(meta)}</small>` : ""}
-                  ${isLinked ? `<span class="multi-app-compat-linked-tag">· Vinculado</span>` : ""}
+                  ${isLinked ? `<span class="multi-app-compat-linked-tag">· Vinculado${linkedGame?.name ? " a " + esc(linkedGame.name) : ""}</span>` : ""}
                 </div>
                 <div class="multi-app-compat-row-actions">
                   ${!isLinked ? `<button type="button" class="button small watcher-add-btn" data-compat-add-to-catalog data-entry-name="${esc(item.name)}" data-entry-subtitle="${esc(item.subtitle || "")}" data-entry-platform="${esc(item.platform || "")}" data-watcher-id="${esc(detectedMatch?.watcher?.id || "")}" data-item-key="${esc(detectedMatch?.item?.key || "")}" ${isBusy ? "disabled" : ""}>${existingGame ? "+ Port" : "+ Juego"}</button>${renderExistingGameLinkPickerHtml(item.name, item.gameSlug || "", detectedMatch?.watcher?.id || "", detectedMatch?.item?.key || "")}` : ""}
