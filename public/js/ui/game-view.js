@@ -16,8 +16,8 @@ import {
     getMultiGameApps,
     buildVirtualMultiGameAppGame,
     getLinkedPortIdsForApp,
-} from "./multi-game-apps.js?v=13";
-import { displayGame } from "./game-render.js?v=51";
+} from "./multi-game-apps.js?v=15";
+import { displayGame } from "./game-render.js?v=53";
 
 export function createGameViewController() {
     const gameHeader = document.getElementById("game-header");

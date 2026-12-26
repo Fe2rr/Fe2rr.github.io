@@ -39,7 +39,7 @@ import {
     getMultiGameApps,
     buildVirtualMultiGameAppGame,
     getMultiGameAppVisits,
-} from "./multi-game-apps.js?v=13";
+} from "./multi-game-apps.js?v=15";
 
 const SPOTLIGHT_INTERVAL_MS = 8000;
 const MAX_SPOTLIGHT_POOL = 28;

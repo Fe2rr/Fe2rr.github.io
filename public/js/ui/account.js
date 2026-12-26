@@ -46,7 +46,7 @@ import {
     isMultiGameApp,
     buildCompatGamePortId,
     getMultiGameApps,
-} from "./multi-game-apps.js?v=13";
+} from "./multi-game-apps.js?v=15";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 

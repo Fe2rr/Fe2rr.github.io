@@ -49,7 +49,7 @@ import {
     aggregateRatingsForPortIds,
     buildProjectToMultiAppMap,
     resolveMultiGameAppForPort,
-} from "./multi-game-apps.js?v=13";
+} from "./multi-game-apps.js?v=15";
 import {
     isFavoriteGame,
     subscribeFavorites,

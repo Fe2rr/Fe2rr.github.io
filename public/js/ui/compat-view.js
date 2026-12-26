@@ -26,7 +26,7 @@ import { createPlatformIcon } from "./platform-icons.js";
 import {
     isMultiGameApp,
     buildCompatGamePortId,
-} from "./multi-game-apps.js?v=6";
+} from "./multi-game-apps.js?v=15";
 
 const FALLBACK_POPULAR_SOCS = [
     { type: "soc", value: "MediaTek Helio G99" },

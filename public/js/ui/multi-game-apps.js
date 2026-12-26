@@ -63,6 +63,7 @@ const NON_UNIQUE_PROJECT_NAMES = new Set([
     "unofficial ports",
     "android port",
     "android ports",
+    "arm64 mod (opera-fan)",
 ]);
 
 const EXCLUDED_ALSO_PLAY_PROJECTS = new Set([
@@ -265,6 +266,7 @@ export function findGamesUsingApp(
                 slug: String(matchingRow?.slug ?? createSlug(gameName)),
                 portId: String(matchingRow?.portId ?? "").trim() ||
                     (appSlug ? buildCompatGamePortId(appSlug, gameName) : ""),
+                coverUrl: String(matchingRow?.coverUrl ?? "").trim(),
                 linked: Boolean(matchingRow),
             });
         }
@@ -295,13 +297,19 @@ export function findGamesUsingApp(
                     portId: String(row.portId ?? "").trim(),
                     version: String(row.version ?? "").trim(),
                     platform: String(row.platform ?? "").trim(),
+                    coverUrl: String(row.coverUrl ?? "").trim(),
                     linked: true,
                 });
-            } else if (!gamesUsingApp.get(normalizedGameName).portId && row.portId) {
+            } else {
                 const existing = gamesUsingApp.get(normalizedGameName);
-                existing.portId = String(row.portId).trim();
-                if (!existing.version && row.version) {
-                    existing.version = String(row.version).trim();
+                if (!existing.portId && row.portId) {
+                    existing.portId = String(row.portId).trim();
+                    if (!existing.version && row.version) {
+                        existing.version = String(row.version).trim();
+                    }
+                }
+                if (!existing.coverUrl && row.coverUrl) {
+                    existing.coverUrl = String(row.coverUrl).trim();
                 }
             }
         }

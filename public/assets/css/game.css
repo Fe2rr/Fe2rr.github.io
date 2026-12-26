@@ -3150,6 +3150,37 @@ html[data-theme="light"] .port-platform-chip {
   display: none;
 }
 
+.app-compat-game-top {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  min-width: 0;
+}
+
+.app-compat-game-cover-link {
+  flex: 0 0 auto;
+  display: block;
+  width: 48px;
+  aspect-ratio: 2 / 3;
+  border-radius: 7px;
+  overflow: hidden;
+  border: 1px solid var(--border-subtle);
+  background: var(--surface-2);
+  transition: border-color var(--duration-fast) var(--ease-out), transform var(--duration-fast) var(--ease-out);
+}
+
+.app-compat-game-cover-link:hover {
+  border-color: var(--accent);
+  transform: translateY(-1px);
+}
+
+.app-compat-game-cover {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
 .app-compat-game-head {
   display: flex;
   align-items: baseline;
@@ -3157,6 +3188,15 @@ html[data-theme="light"] .port-platform-chip {
   gap: 8px 12px;
   flex-wrap: wrap;
   min-width: 0;
+}
+
+.app-compat-game-card.has-cover .app-compat-game-head {
+  flex: 1 1 auto;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: flex-start;
+  gap: 4px;
+  padding-top: 2px;
 }
 
 .app-compat-game-name {

@@ -35,7 +35,7 @@ import {
     getMultiGameApps,
     buildProjectToMultiAppMap,
     resolveMultiGameAppForPort,
-} from "./multi-game-apps.js?v=13";
+} from "./multi-game-apps.js?v=15";
 import {
     COMPAT_STATUSES,
     COMPAT_INPUT_METHODS,
@@ -4023,11 +4023,7 @@ function createAppGamesCompatSection(
         head.className = "app-compat-game-head";
 
         const isLinked = item.linked !== false;
-        const nameEl = document.createElement(isLinked ? "a" : "span");
-        nameEl.className = isLinked
-            ? "app-compat-game-name is-linked"
-            : "app-compat-game-name";
-        nameEl.textContent = item.name;
+        let linkedHref = "";
         if (isLinked) {
             const linkedSlug = item.slug || createSlug(item.name);
             const linkedPortId = String(item.portId || "").trim();
@@ -4035,7 +4031,21 @@ function createAppGamesCompatSection(
             if (linkedPortId && !linkedPortId.startsWith("app:")) {
                 linkParams.set("port", linkedPortId);
             }
-            nameEl.href = `./?${linkParams.toString()}`;
+            linkedHref = `./?${linkParams.toString()}`;
+        }
+
+        const coverUrl =
+            isLinked && isRenderableCoverUrl(item.coverUrl)
+                ? String(item.coverUrl).trim()
+                : "";
+
+        const nameEl = document.createElement(isLinked ? "a" : "span");
+        nameEl.className = isLinked
+            ? "app-compat-game-name is-linked"
+            : "app-compat-game-name";
+        nameEl.textContent = item.name;
+        if (isLinked) {
+            nameEl.href = linkedHref;
             const arrow = document.createElement("span");
             arrow.className = "app-compat-game-arrow";
             arrow.setAttribute("aria-hidden", "true");
@@ -4054,7 +4064,38 @@ function createAppGamesCompatSection(
             head.appendChild(metaEl);
         }
 
-        card.appendChild(head);
+        if (coverUrl) {
+            card.classList.add("has-cover");
+            const topRow = document.createElement("div");
+            topRow.className = "app-compat-game-top";
+
+            const coverLink = document.createElement("a");
+            coverLink.className = "app-compat-game-cover-link";
+            coverLink.href = linkedHref;
+            coverLink.setAttribute("aria-label", item.name);
+
+            const coverImg = document.createElement("img");
+            coverImg.className = "app-compat-game-cover";
+            coverImg.alt = "";
+            coverImg.loading = "lazy";
+            coverImg.decoding = "async";
+            coverLink.appendChild(coverImg);
+
+            topRow.append(coverLink, head);
+            card.appendChild(topRow);
+
+            loadOptimizedCoverImage(
+                coverImg,
+                coverUrl,
+                () => {
+                    coverLink.remove();
+                    card.classList.remove("has-cover");
+                },
+                160
+            );
+        } else {
+            card.appendChild(head);
+        }
 
         const rec = {
             card,

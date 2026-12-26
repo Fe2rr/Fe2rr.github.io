@@ -107,10 +107,19 @@ function ensureUniqueCatalogPortIds() {
 
 function notice(message, type = "", options = null) {
   const el = $("notice");
-  el.textContent = message || "";
+  if (!el) return;
+  el.replaceChildren();
   el.className = "notice " + type;
-  el.hidden = !message;
-  if (message && options?.actionLabel && typeof options.onAction === "function") {
+  if (!message) {
+    el.hidden = true;
+    return;
+  }
+  const textSpan = document.createElement("span");
+  textSpan.className = "notice-text";
+  textSpan.textContent = message;
+  el.appendChild(textSpan);
+
+  if (options?.actionLabel && typeof options.onAction === "function") {
     const btn = document.createElement("button");
     btn.type = "button";
     btn.className = "notice-action-btn";
@@ -120,6 +129,20 @@ function notice(message, type = "", options = null) {
     });
     el.appendChild(btn);
   }
+
+  const closeBtn = document.createElement("button");
+  closeBtn.type = "button";
+  closeBtn.className = "notice-close-btn";
+  closeBtn.setAttribute("data-notice-close", "");
+  closeBtn.setAttribute("aria-label", "Cerrar aviso");
+  closeBtn.title = "Cerrar";
+  closeBtn.textContent = "×";
+  closeBtn.addEventListener("click", () => {
+    notice("");
+  });
+  el.appendChild(closeBtn);
+
+  el.hidden = false;
 }
 function setBusy(value, message = "") {
   busy = value;
@@ -132,7 +155,8 @@ function setBusy(value, message = "") {
     if (
       keepEnabledIds.has(button.id) ||
       button.hasAttribute("data-bottom-nav") ||
-      button.hasAttribute("data-community-tab")
+      button.hasAttribute("data-community-tab") ||
+      button.hasAttribute("data-notice-close")
     ) {
       return;
     }
@@ -1286,6 +1310,7 @@ const MULTI_APP_NON_UNIQUE_NAMES = new Set([
   "unofficial ports",
   "android port",
   "android ports",
+  "arm64 mod (opera-fan)",
 ]);
 
 const MULTI_APP_SHARED_FIELDS = [
@@ -1799,12 +1824,22 @@ function renderMultiAppCompatEditor() {
   const normalizedCompat = normalizeCompatibleGamesList(game.compatibleGames);
   const compatUrl = String(game.compatibleGamesUrl || "").trim();
   const associated = findAssociatedPortsForMultiApp(game, getBaselineKeysForApp(game));
-  const linkedNameSet = new Set(
-    associated.entries.map(({ game: g }) => normalizeWatcherNameKey(g?.name, false)).filter(Boolean)
-  );
-  const linkedStrippedSet = new Set(
-    associated.entries.map(({ game: g }) => normalizeWatcherNameKey(g?.name, true)).filter(Boolean)
-  );
+  const linkedNameSet = new Set();
+  const linkedStrippedSet = new Set();
+  const linkedGameByName = new Map();
+  const linkedGameByStripped = new Map();
+  for (const { game: g } of associated.entries) {
+    const nk = normalizeWatcherNameKey(g?.name, false);
+    const sk = normalizeWatcherNameKey(g?.name, true);
+    if (nk) {
+      linkedNameSet.add(nk);
+      if (!linkedGameByName.has(nk)) linkedGameByName.set(nk, g);
+    }
+    if (sk) {
+      linkedStrippedSet.add(sk);
+      if (!linkedGameByStripped.has(sk)) linkedGameByStripped.set(sk, g);
+    }
+  }
   const { exactGamesByName, strippedGamesByName } = buildCatalogGamesNameLookup();
 
   const pendingDetected = getPendingDetectedForMultiApp(game);
@@ -1895,6 +1930,13 @@ function renderMultiAppCompatEditor() {
             const key = normalizeWatcherNameKey(item.name, false);
             const strippedKey = normalizeWatcherNameKey(item.name, true);
             const isLinked = Boolean((key && linkedNameSet.has(key)) || (strippedKey && linkedStrippedSet.has(strippedKey)));
+            const linkedGame = isLinked
+              ? ((key && linkedGameByName.get(key)) || (strippedKey && linkedGameByStripped.get(strippedKey)) || null)
+              : null;
+            const coverSrc = linkedGame ? resolveCoverPreviewUrl(linkedGame.coverUrl) : "";
+            const coverThumbHtml = coverSrc
+              ? `<img class="multi-app-compat-cover" src="${esc(coverSrc)}" alt="" loading="lazy" decoding="async">`
+              : "";
             const existingGame = isLinked
               ? null
               : ((key && exactGamesByName.get(key)) || (strippedKey && strippedGamesByName.get(strippedKey)) || null);
@@ -1903,6 +1945,7 @@ function renderMultiAppCompatEditor() {
             const statusBadges = `${detectedMatch?.item?.since ? `<span class="watcher-since-badge">v${esc(detectedMatch.item.since)}</span>` : ""}${!isLinked && detectedMatch ? `<span class="watcher-badge ${existingGame ? "is-existing" : ""}">${existingGame ? "Falta port" : "Nuevo"}</span>` : ""}`;
             return `
               <div class="multi-app-compat-row ${isLinked ? "is-catalog" : (detectedMatch ? "is-new-detected" : "")}">
+                ${coverThumbHtml}
                 <div class="multi-app-compat-row-main">
                   <strong>${esc(item.name)}</strong>
                   ${statusBadges}
@@ -6349,6 +6392,12 @@ $("game-form").addEventListener("input", (event) => {
   }
   updatePublishUi();
 });
+
+$("multi-app-compat-editor")?.addEventListener("error", (event) => {
+  if (event.target?.matches?.("img.multi-app-compat-cover")) {
+    event.target.hidden = true;
+  }
+}, true);
 
 $("multi-app-compat-editor")?.addEventListener("input", (event) => {
   const game = currentGame();

@@ -276,17 +276,29 @@ button {
   right: 20px;
   bottom: 20px;
   z-index: 10000;
+  display: flex;
+  align-items: center;
+  gap: 10px;
   width: max-content;
   max-width: min(480px, calc(100vw - 32px));
   margin: 0;
-  padding: 13px 16px;
+  padding: 11px 12px 11px 15px;
   border: 1px solid var(--line);
   border-radius: 10px;
   background: #1f3b35;
   box-shadow: 0 12px 36px rgba(0, 0, 0, 0.42);
   font-size: 12px;
-  line-height: 1.5;
+  line-height: 1.45;
   color: var(--text);
+}
+
+.notice[hidden] {
+  display: none;
+}
+
+.notice-text {
+  flex: 1 1 auto;
+  min-width: 0;
 }
 
 .notice.error {
@@ -1906,7 +1918,20 @@ button {
   background: #142824;
   font-size: 12px;
 }
+.multi-app-compat-cover {
+  flex: 0 0 auto;
+  width: 28px;
+  aspect-ratio: 2 / 3;
+  border-radius: 4px;
+  object-fit: cover;
+  border: 1px solid var(--line);
+  background: #0f211d;
+}
+.multi-app-compat-cover[hidden] {
+  display: none;
+}
 .multi-app-compat-row-main {
+  flex: 1 1 auto;
   min-width: 0;
   display: flex;
   align-items: baseline;
@@ -2876,7 +2901,7 @@ button {
 
 .notice-action-btn {
   appearance: none;
-  margin-left: 10px;
+  flex: 0 0 auto;
   padding: 3px 9px;
   border: 1px solid rgba(116, 238, 166, 0.5);
   border-radius: 6px;
@@ -2890,6 +2915,31 @@ button {
 .notice-action-btn:hover {
   background: rgba(116, 238, 166, 0.28);
   color: #fff;
+}
+
+.notice-close-btn {
+  appearance: none;
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  opacity: 0.72;
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+  transition: opacity 0.14s ease, background 0.14s ease;
+}
+
+.notice-close-btn:hover {
+  opacity: 1;
+  background: rgba(255, 255, 255, 0.12);
 }
 
 /* Novedades: Multi-Game Apps summary list */
