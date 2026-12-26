@@ -1974,6 +1974,7 @@ function renderMultiAppCompatEditor() {
                 </div>
                 <div class="multi-app-compat-row-actions">
                   <button type="button" class="button small watcher-add-btn" data-compat-add-to-catalog data-entry-name="${esc(item.name)}" data-entry-subtitle="${esc(item.subtitle || "")}" data-entry-platform="${esc(item.platformHint || "")}" data-watcher-id="${esc(watcher.id)}" data-item-key="${esc(item.key)}" ${isBusy ? "disabled" : ""}>${existingGame ? "+ Port" : "+ Juego"}</button>
+                  ${renderExistingGameLinkPickerHtml(item.name, "", watcher.id, item.key)}
                   <button type="button" class="watcher-delete-btn" data-compat-dismiss-detected="${esc(watcher.id)}" data-item-key="${esc(item.key)}" title="Descartar aviso" aria-label="Descartar ${esc(item.name)}">×</button>
                 </div>
               </div>`;
@@ -1994,10 +1995,13 @@ function renderMultiAppCompatEditor() {
         ? visibleItems.map((item) => {
             const key = normalizeWatcherNameKey(item.name, false);
             const strippedKey = normalizeWatcherNameKey(item.name, true);
-            const isLinked = Boolean((key && linkedNameSet.has(key)) || (strippedKey && linkedStrippedSet.has(strippedKey)));
-            const linkedGame = isLinked
-              ? ((key && linkedGameByName.get(key)) || (strippedKey && linkedGameByStripped.get(strippedKey)) || null)
+            const explicitLinkedGame = item.gameSlug
+              ? (state.catalog.games || []).find((candidate) => candidate?.slug === item.gameSlug && !isMultiGameAppEntry(candidate)) || null
               : null;
+            const isLinked = Boolean(explicitLinkedGame || (key && linkedNameSet.has(key)) || (strippedKey && linkedStrippedSet.has(strippedKey)));
+            const linkedGame = explicitLinkedGame || (isLinked
+              ? ((key && linkedGameByName.get(key)) || (strippedKey && linkedGameByStripped.get(strippedKey)) || null)
+              : null);
             const coverSrc = linkedGame ? resolveCoverPreviewUrl(linkedGame.coverUrl) : "";
             const coverThumbHtml = coverSrc
               ? `<img class="multi-app-compat-cover" src="${esc(coverSrc)}" alt="" loading="lazy" decoding="async">`
@@ -2018,7 +2022,7 @@ function renderMultiAppCompatEditor() {
                   ${isLinked ? `<span class="multi-app-compat-linked-tag">· Vinculado</span>` : ""}
                 </div>
                 <div class="multi-app-compat-row-actions">
-                  ${!isLinked ? `<button type="button" class="button small watcher-add-btn" data-compat-add-to-catalog data-entry-name="${esc(item.name)}" data-entry-subtitle="${esc(item.subtitle || "")}" data-entry-platform="${esc(item.platform || "")}" data-watcher-id="${esc(detectedMatch?.watcher?.id || "")}" data-item-key="${esc(detectedMatch?.item?.key || "")}" ${isBusy ? "disabled" : ""}>${existingGame ? "+ Port" : "+ Juego"}</button>` : ""}
+                  ${!isLinked ? `<button type="button" class="button small watcher-add-btn" data-compat-add-to-catalog data-entry-name="${esc(item.name)}" data-entry-subtitle="${esc(item.subtitle || "")}" data-entry-platform="${esc(item.platform || "")}" data-watcher-id="${esc(detectedMatch?.watcher?.id || "")}" data-item-key="${esc(detectedMatch?.item?.key || "")}" ${isBusy ? "disabled" : ""}>${existingGame ? "+ Port" : "+ Juego"}</button>${renderExistingGameLinkPickerHtml(item.name, item.gameSlug || "", detectedMatch?.watcher?.id || "", detectedMatch?.item?.key || "")}` : ""}
                   <button type="button" class="watcher-delete-btn" data-remove-app-compat="${esc(key)}" title="Quitar ${esc(item.name)} de la lista" aria-label="Quitar ${esc(item.name)}">×</button>
                 </div>
               </div>`;
