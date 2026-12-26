@@ -6565,6 +6565,24 @@ $("multi-app-compat-editor")?.addEventListener("click", (event) => {
     return;
   }
 
+  const linkExistingBtn = event.target.closest("[data-compat-link-existing]");
+  if (linkExistingBtn) {
+    const picker = linkExistingBtn.closest(".multi-app-compat-link-existing");
+    const select = picker?.querySelector("[data-compat-existing-game]");
+    const gameSlug = String(select?.value || "").trim();
+    if (!gameSlug) {
+      notice("Seleccioná un juego existente para vincularlo.", "error");
+      return;
+    }
+    linkMultiAppCompatEntryToExistingGame(game, {
+      name: linkExistingBtn.dataset.entryName || "",
+      gameSlug,
+      watcherId: linkExistingBtn.dataset.watcherId || "",
+      itemKey: linkExistingBtn.dataset.itemKey || "",
+    });
+    return;
+  }
+
   const addToCatalogBtn = event.target.closest("[data-compat-add-to-catalog]");
   if (addToCatalogBtn) {
     addGameOrPortFromMultiApp(game, {
