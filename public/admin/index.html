@@ -9,8 +9,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Outfit:wght@600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="./admin.css?v=5">
-  <script type="module" src="./admin.js?v=10"></script>
+  <link rel="stylesheet" href="./admin.css?v=6">
+  <script type="module" src="./admin.js?v=11"></script>
 </head>
 <body>
   <section id="login-view" class="login-shell">
@@ -64,19 +64,91 @@
 
   <main id="admin-view" class="admin-shell" hidden>
     <header class="topbar">
-      <div class="brand">NAPL <span>ADMIN</span></div>
-      <div id="connection-state" class="topbar-state">Conectando…</div>
+      <div class="topbar-left">
+        <button id="nav-drawer-toggle" type="button" class="nav-menu-btn" aria-label="Abrir menú" aria-expanded="false" aria-controls="admin-nav-drawer">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+            <line x1="4" y1="7" x2="20" y2="7"></line>
+            <line x1="4" y1="12" x2="20" y2="12"></line>
+            <line x1="4" y1="17" x2="20" y2="17"></line>
+          </svg>
+        </button>
+        <div class="brand">NAPL <span>ADMIN</span></div>
+      </div>
+      <div class="topbar-center">
+        <div id="topbar-breadcrumb" class="topbar-breadcrumb">Catálogo</div>
+        <div id="connection-state" class="topbar-state">Conectando…</div>
+      </div>
       <div class="topbar-actions">
-        <button id="publish-button" type="button" class="button primary" disabled>Publicar</button>
         <button id="discard-draft-button" type="button" class="button quiet small" hidden>Descartar</button>
-        <button id="sync-button" class="button secondary">Sincronizar fuentes</button>
-        <button id="import-button" class="button secondary">Importar CSV</button>
-        <button id="community-button" class="button secondary">Comunidad y reportes</button>
-        <button id="logout-button" class="button quiet">Salir</button>
+        <button id="publish-button" type="button" class="button primary" disabled>Publicar</button>
       </div>
     </header>
+
+    <div id="admin-nav-backdrop" class="nav-backdrop" hidden></div>
+    <aside id="admin-nav-drawer" class="nav-drawer" aria-label="Menú principal" aria-hidden="true">
+      <div class="nav-drawer-header">
+        <div class="brand">NAPL <span>ADMIN</span></div>
+        <button id="close-nav-drawer" type="button" class="nav-close-btn" aria-label="Cerrar menú">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+            <line x1="6" y1="6" x2="18" y2="18"></line>
+            <line x1="18" y1="6" x2="6" y2="18"></line>
+          </svg>
+        </button>
+      </div>
+      <nav class="nav-drawer-body">
+        <div class="nav-group">
+          <div class="nav-group-label">Catálogo</div>
+          <button type="button" class="nav-item active" data-nav-view="catalog" data-nav-filter="all">
+            <span>Catálogo</span>
+            <span id="nav-catalog-count" class="nav-item-count">0</span>
+          </button>
+          <button type="button" class="nav-item" data-nav-view="catalog" data-nav-filter="updates">
+            <span>Novedades</span>
+            <span id="nav-updates-count" class="nav-item-count is-warn" hidden>0</span>
+          </button>
+          <button type="button" class="nav-item" data-nav-view="catalog" data-nav-filter="alerts">
+            <span>Alertas</span>
+            <span id="nav-alerts-count" class="nav-item-count is-danger" hidden>0</span>
+          </button>
+        </div>
+
+        <div class="nav-group">
+          <div class="nav-group-label">Comunidad</div>
+          <button type="button" class="nav-item" data-nav-view="community" data-community-tab="overview">
+            <span>Resumen</span>
+          </button>
+          <button type="button" class="nav-item" data-nav-view="community" data-community-tab="links">
+            <span>Reportes de enlaces</span>
+            <span id="nav-links-count" class="nav-item-count is-warn" hidden>0</span>
+          </button>
+          <button type="button" class="nav-item" data-nav-view="community" data-community-tab="compat">
+            <span>Compatibilidad</span>
+            <span id="nav-compat-count" class="nav-item-count" hidden>0</span>
+          </button>
+          <button type="button" class="nav-item" data-nav-view="community" data-community-tab="ratings">
+            <span>Ratings</span>
+            <span id="nav-ratings-count" class="nav-item-count" hidden>0</span>
+          </button>
+          <button type="button" class="nav-item" data-nav-view="community" data-community-tab="popularity">
+            <span>Popularidad</span>
+            <span id="nav-popularity-count" class="nav-item-count" hidden>0</span>
+          </button>
+        </div>
+
+        <div class="nav-group">
+          <div class="nav-group-label">Herramientas</div>
+          <button id="sync-button" type="button" class="nav-item"><span>Sincronizar fuentes</span></button>
+          <button id="import-button" type="button" class="nav-item"><span>Importar CSV</span></button>
+          <button id="community-button" type="button" class="nav-item"><span>Actualizar comunidad</span></button>
+        </div>
+      </nav>
+      <div class="nav-drawer-footer">
+        <button id="logout-button" type="button" class="nav-item nav-item-logout"><span>Salir</span></button>
+      </div>
+    </aside>
+
     <div id="notice" class="notice" role="status" aria-live="polite" hidden></div>
-    <section class="workspace">
+    <section id="workspace" class="workspace" data-mobile-pane="list">
       <aside class="sidebar">
         <div class="sidebar-heading">
           <div><h2>Catálogo</h2><small id="catalog-count">0 juegos</small></div>
@@ -146,6 +218,74 @@
         </form>
       </section>
     </section>
+
+    <section id="community-view" class="community-view" hidden>
+      <div class="community-view-head">
+        <div class="community-view-title">
+          <small class="editor-eyebrow">COMUNIDAD · GITHUB</small>
+          <h1>Comunidad</h1>
+          <p id="community-status" class="muted">Consultando archivos JSON en GitHub…</p>
+        </div>
+        <div class="community-view-actions">
+          <button id="refresh-community" type="button" class="button secondary">Actualizar desde GitHub Actions</button>
+        </div>
+      </div>
+
+      <div id="community-tabs" class="community-tabs" role="tablist" aria-label="Secciones de comunidad">
+        <button type="button" role="tab" class="community-tab active" data-community-tab="overview" aria-selected="true">Resumen</button>
+        <button type="button" role="tab" class="community-tab" data-community-tab="links" aria-selected="false">Enlaces <span id="tab-links-count" class="community-tab-count" hidden>0</span></button>
+        <button type="button" role="tab" class="community-tab" data-community-tab="compat" aria-selected="false">Compatibilidad <span id="tab-compat-count" class="community-tab-count" hidden>0</span></button>
+        <button type="button" role="tab" class="community-tab" data-community-tab="ratings" aria-selected="false">Ratings <span id="tab-ratings-count" class="community-tab-count" hidden>0</span></button>
+        <button type="button" role="tab" class="community-tab" data-community-tab="popularity" aria-selected="false">Popularidad <span id="tab-popularity-count" class="community-tab-count" hidden>0</span></button>
+      </div>
+
+      <div id="community-toolbar" class="community-toolbar" hidden>
+        <div class="search-box community-search-box">
+          <input id="community-search" class="search-input" type="search" placeholder="Buscar por juego, port, dispositivo o URL…">
+          <button id="clear-community-search" type="button" class="search-clear-btn" aria-label="Limpiar búsqueda" title="Limpiar búsqueda" hidden>×</button>
+        </div>
+        <div id="community-subfilters" class="community-subfilters" role="group" aria-label="Filtros y orden"></div>
+      </div>
+
+      <div id="community-data" class="community-data"></div>
+    </section>
+
+    <nav id="admin-bottom-nav" class="admin-bottom-nav" aria-label="Navegación principal">
+      <button type="button" class="bottom-nav-btn active" data-mobile-nav="list">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <rect x="3" y="4" width="7" height="7" rx="1.5"></rect>
+          <rect x="14" y="4" width="7" height="7" rx="1.5"></rect>
+          <rect x="3" y="13" width="7" height="7" rx="1.5"></rect>
+          <rect x="14" y="13" width="7" height="7" rx="1.5"></rect>
+        </svg>
+        <span>Catálogo</span>
+      </button>
+      <button type="button" class="bottom-nav-btn" data-mobile-nav="editor">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M12 20h9"></path>
+          <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"></path>
+        </svg>
+        <span>Editor</span>
+      </button>
+      <button type="button" class="bottom-nav-btn" data-mobile-nav="community">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"></path>
+          <circle cx="9" cy="7" r="4"></circle>
+          <path d="M22 21v-2a4 4 0 0 0-3-3.87"></path>
+          <path d="M16 3.13a4 4 0 0 1 0 7.75"></path>
+        </svg>
+        <span>Comunidad</span>
+        <span id="bottom-nav-links-dot" class="bottom-nav-dot" hidden></span>
+      </button>
+      <button type="button" class="bottom-nav-btn" data-mobile-nav="menu">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true">
+          <line x1="4" y1="7" x2="20" y2="7"></line>
+          <line x1="4" y1="12" x2="20" y2="12"></line>
+          <line x1="4" y1="17" x2="20" y2="17"></line>
+        </svg>
+        <span>Menú</span>
+      </button>
+    </nav>
   </main>
 
   <dialog id="sync-dialog" class="sync-modal">
@@ -158,17 +298,6 @@
     <div id="sync-stats" class="sync-stats-grid"></div>
     <section class="sync-history-section"><h3 id="sync-results-title">Ports incluidos en esta ejecución</h3><div id="sync-live-results" class="sync-live-results"></div></section>
     <p id="sync-workflow-link" class="muted"></p>
-  </dialog>
-  <dialog id="community-dialog" class="sync-modal">
-    <div class="sync-modal-header">
-      <div><small class="editor-eyebrow">DATOS DE LA COMUNIDAD · GITHUB</small><h2>Comunidad y reportes</h2></div>
-      <div class="community-modal-actions">
-        <button id="refresh-community" type="button" class="button secondary">Actualizar desde GitHub Actions</button>
-        <button id="close-community" type="button" class="button quiet">Cerrar</button>
-      </div>
-    </div>
-    <p id="community-status" class="muted">Consultando archivos JSON en GitHub…</p>
-    <div id="community-data"></div>
   </dialog>
 </body>
 </html>
