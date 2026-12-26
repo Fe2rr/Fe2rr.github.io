@@ -2085,12 +2085,18 @@ async function fetchCompatibleGamesFromUrl(game, rawUrl) {
       repoSlug,
     };
     const remoteEntries = await fetchWatcherRemoteEntries(tempWatcher);
+    const previousLinks = new Map(
+      normalizeCompatibleGamesList(game.compatibleGames)
+        .filter((entry) => entry.gameSlug)
+        .map((entry) => [normalizeWatcherNameKey(entry.name, false), entry.gameSlug])
+    );
     const nextList = normalizeCompatibleGamesList(
       remoteEntries.map((entry) => ({
         name: entry.name,
         subtitle: entry.subtitle || "",
         version: entry.since || "",
         platform: entry.platformHint || "",
+        gameSlug: previousLinks.get(normalizeWatcherNameKey(entry.name, false)) || "",
       }))
     );
 
