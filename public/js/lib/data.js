@@ -79,13 +79,26 @@ async function mergePeanutsNativeRestore(doc) {
     const games = Array.isArray(doc.games) ? doc.games : [];
     for (const entry of shards.flat()) {
         if (!entry?.slug) continue;
-        const current = games.find((game) => game.slug === entry.slug);
+
+        // These records are being restored to the catalog, not newly published.
+        // Keep their historical update metadata, but prevent the restoration date
+        // from making them appear in the public "new games" feed.
+        const publicEntry = {
+            ...entry,
+            ports: (entry.ports || []).map((port) =>
+                port.project === "peanuts-native"
+                    ? { ...port, dateAdded: "" }
+                    : port
+            ),
+        };
+
+        const current = games.find((game) => game.slug === publicEntry.slug);
         if (!current) {
-            games.push(entry);
+            games.push(publicEntry);
             continue;
         }
         const ids = new Set((current.ports || []).map((port) => port.portId));
-        const restored = (entry.ports || []).filter(
+        const restored = (publicEntry.ports || []).filter(
             (port) => port.project === "peanuts-native" && !ids.has(port.portId)
         );
         if (restored.length) current.ports = [...(current.ports || []), ...restored];
