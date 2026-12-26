@@ -2,7 +2,7 @@
  * NAPL — SINGLE-PAGE APPLICATION CONTROLLER (ALL GAMES + GAME DETAIL + COMPATIBILITY)
  */
 
-import { checkForCatalogUpdates, loadCatalog } from "./lib/data.js?v=2";
+import { checkForCatalogUpdates, loadCatalog } from "./lib/data.js?v=3";
 import { preloadCoverManifest } from "./lib/cover-fallback.js";
 import {
     markGameNotificationsRead,
@@ -479,7 +479,7 @@ let gameViewControllerPromise = null;
 function getGameViewController() {
     if (gameViewController) return Promise.resolve(gameViewController);
     if (!gameViewControllerPromise) {
-        gameViewControllerPromise = import("./ui/game-view.js?v=52")
+        gameViewControllerPromise = import("./ui/game-view.js?v=53")
             .then(({ createGameViewController }) => {
                 gameViewController = createGameViewController();
                 return gameViewController;
