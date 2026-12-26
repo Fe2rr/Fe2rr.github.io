@@ -35,7 +35,7 @@ import {
     getMultiGameApps,
     buildProjectToMultiAppMap,
     resolveMultiGameAppForPort,
-} from "./multi-game-apps.js?v=15";
+} from "./multi-game-apps.js?v=16";
 import {
     COMPAT_STATUSES,
     COMPAT_INPUT_METHODS,
