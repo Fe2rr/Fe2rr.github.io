@@ -2036,6 +2036,10 @@ html[data-theme="amoled"][data-home-layout="grid"] #game-list:not(.is-apps-mode)
   box-shadow: var(--shadow-card-hover);
 }
 
+.multi-game-app-card.is-clickable {
+  cursor: pointer;
+}
+
 .multi-game-app-backdrop-layer {
   position: absolute;
   inset: 0;
@@ -2361,6 +2365,7 @@ html[data-theme="light"] .multi-game-app-card:focus-within .home-game-platform-e
   transition: color var(--duration-fast) var(--ease-out);
 }
 
+.multi-game-app-card.is-clickable:hover .multi-game-app-title-link,
 .multi-game-app-title-link:hover,
 .multi-game-app-title-link:focus-visible {
   color: var(--accent);

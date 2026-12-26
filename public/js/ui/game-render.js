@@ -31,7 +31,11 @@ import {
     isNonUniqueProjectName,
     findGamesUsingApp,
     createGamesUsingAppSection,
-} from "./multi-game-apps.js?v=10";
+    aggregateRatingsForPortIds,
+    getMultiGameApps,
+    buildProjectToMultiAppMap,
+    resolveMultiGameAppForPort,
+} from "./multi-game-apps.js?v=13";
 import {
     COMPAT_STATUSES,
     COMPAT_INPUT_METHODS,
@@ -214,20 +218,57 @@ function createRatingStars(average, animate = false) {
     return stars;
 }
 
-function createPortRating(port, ratings, ratingActions, onRatingUpdated = null) {
-    if (!port.portId) return null;
+function createPortRating(
+    port,
+    ratings,
+    ratingActions,
+    onRatingUpdated = null,
+    ratingPortIds = null,
+    ratingTargetPortId = "",
+    ratingAppMeta = null
+) {
+    const sourcePortId = String(port?.portId || "").trim();
+    const targetPortId = String(ratingTargetPortId || sourcePortId).trim();
+    if (!targetPortId) return null;
+
+    const isMigratedToApp = Boolean(ratingAppMeta?.name) && targetPortId !== sourcePortId;
+    const sharedIds =
+        Array.isArray(ratingPortIds) && ratingPortIds.length > 0
+            ? Array.from(new Set([targetPortId, sourcePortId, ...ratingPortIds].filter(Boolean)))
+            : Array.from(new Set([targetPortId, sourcePortId].filter(Boolean)));
+    const resolveDisplayRating = (sourceRatings) =>
+        sharedIds.length > 1
+            ? aggregateRatingsForPortIds(sourceRatings, sharedIds)
+            : sourceRatings?.[targetPortId] || {};
+
+    const isSharedAppRating = Boolean(ratingAppMeta?.name) || sharedIds.length > 1;
+    const appLabel = String(ratingAppMeta?.name || "").trim();
 
     const container = document.createElement("div");
     container.className = "port-rating";
+    if (isMigratedToApp) {
+        container.dataset.ratingTargetPortId = targetPortId;
+    }
 
     const summaryElement = document.createElement("div");
-    summaryElement.className = "port-rating-summary";
+    summaryElement.className = `port-rating-summary${appLabel ? " is-app-rating" : ""}`;
     summaryElement.setAttribute("role", "button");
     summaryElement.tabIndex = 0;
-    summaryElement.title = "Rate this port";
-    summaryElement.setAttribute("aria-label", "Open port rating");
+    summaryElement.title = appLabel
+        ? `Rate ${appLabel} (shared across its games)`
+        : isSharedAppRating
+          ? "Rate this app"
+          : "Rate this port";
+    summaryElement.setAttribute(
+        "aria-label",
+        appLabel
+            ? `Open rating for ${appLabel}`
+            : isSharedAppRating
+              ? "Open app rating"
+              : "Open port rating"
+    );
 
-    let currentRating = ratings?.[port.portId] || {};
+    let currentRating = resolveDisplayRating(ratings);
     let starsElement = createRatingStars(Number(currentRating.avg) || 0);
     summaryElement.appendChild(starsElement);
 
@@ -267,13 +308,32 @@ function createPortRating(port, ratings, ratingActions, onRatingUpdated = null) 
 
     const heading = document.createElement("h4");
     heading.className = "port-rating-popover-title";
-    heading.textContent = "Rate this port";
+    heading.textContent = appLabel
+        ? `Rate ${appLabel}`
+        : isSharedAppRating
+          ? "Rate this app"
+          : "Rate this port";
 
     const description = document.createElement("p");
     description.className = "port-rating-popover-description";
-    description.textContent = "Choose your rating";
+    description.textContent = appLabel
+        ? `Shared rating across ${appLabel} and its compatible games`
+        : isSharedAppRating
+          ? "Combined with ratings from linked ports"
+          : "Choose your rating";
 
     popover.append(heading, description);
+
+    if (appLabel && ratingAppMeta?.slug) {
+        const appLink = document.createElement("a");
+        appLink.className = "port-rating-app-link";
+        appLink.href = `./?game=${encodeURIComponent(ratingAppMeta.slug)}`;
+        appLink.textContent = `Open ${appLabel} →`;
+        appLink.addEventListener("click", (event) => {
+            event.stopPropagation();
+        });
+        popover.appendChild(appLink);
+    }
 
     const options = [
         "AI Slop",
@@ -285,6 +345,8 @@ function createPortRating(port, ratings, ratingActions, onRatingUpdated = null) 
 
     let selectedRating = 0;
     let previousRating = 0;
+    let legacyPortVote = 0;
+    let voteSourcePortId = targetPortId;
     let loadingVote = false;
     let submitting = false;
 
@@ -386,19 +448,38 @@ function createPortRating(port, ratings, ratingActions, onRatingUpdated = null) 
         setFeedback("Loading your previous vote...");
 
         try {
-            const vote = await ratingActions.getMyVote(port.portId);
-            previousRating = Number(vote) || 0;
+            const vote = await ratingActions.getMyVote(targetPortId);
+            const appVote = Number(vote) || 0;
+            legacyPortVote = 0;
+            voteSourcePortId = targetPortId;
 
             if (
-                Number.isInteger(previousRating) &&
-                previousRating >= 1 &&
-                previousRating <= 5
+                Number.isInteger(appVote) &&
+                appVote >= 1 &&
+                appVote <= 5
             ) {
-                selectedRating = previousRating;
-                optionButtons[previousRating - 1].classList.add("selected");
+                previousRating = appVote;
+                selectedRating = appVote;
+                optionButtons[appVote - 1].classList.add("selected");
                 setFeedback(
-                    `Your current rating: ${options[previousRating - 1]}`
+                    `Your current rating: ${options[appVote - 1]}`
                 );
+            } else if (isMigratedToApp && sourcePortId) {
+                const oldVote = Number(await ratingActions.getMyVote(sourcePortId)) || 0;
+                if (Number.isInteger(oldVote) && oldVote >= 1 && oldVote <= 5) {
+                    legacyPortVote = oldVote;
+                    previousRating = oldVote;
+                    selectedRating = oldVote;
+                    voteSourcePortId = sourcePortId;
+                    optionButtons[oldVote - 1].classList.add("selected");
+                    setFeedback(
+                        `Your previous vote (${options[oldVote - 1]}) will move to ${appLabel} when saved.`
+                    );
+                } else {
+                    previousRating = 0;
+                    selectedRating = 0;
+                    setFeedback("Select one of the five options.");
+                }
             } else {
                 previousRating = 0;
                 selectedRating = 0;
@@ -408,6 +489,8 @@ function createPortRating(port, ratings, ratingActions, onRatingUpdated = null) 
             console.error("Could not load previous vote:", error);
             previousRating = 0;
             selectedRating = 0;
+            legacyPortVote = 0;
+            voteSourcePortId = targetPortId;
             setFeedback(
                 error.message || "Could not load your previous vote.",
                 "error"
@@ -440,18 +523,49 @@ function createPortRating(port, ratings, ratingActions, onRatingUpdated = null) 
 
         try {
             const result = await ratingActions.submitVote(
-                port.portId,
+                targetPortId,
                 selectedRating
             );
             previousRating = selectedRating;
 
             if (result?.rating) {
-                updateRatingDisplay(result.rating, true);
-                onRatingUpdated?.(port.portId, result.rating);
+                if (ratings && typeof ratings === "object") {
+                    ratings[targetPortId] = result.rating;
+                }
+                onRatingUpdated?.(targetPortId, result.rating);
+            }
+
+            if (
+                legacyPortVote > 0 &&
+                sourcePortId &&
+                sourcePortId !== targetPortId &&
+                ratingActions?.removeVote
+            ) {
+                const oldStars = legacyPortVote;
+                legacyPortVote = 0;
+                try {
+                    const removedOld = await ratingActions.removeVote(sourcePortId, oldStars);
+                    if (removedOld?.rating) {
+                        if (ratings && typeof ratings === "object") {
+                            ratings[sourcePortId] = removedOld.rating;
+                        }
+                        onRatingUpdated?.(sourcePortId, removedOld.rating);
+                    }
+                } catch (migrationErr) {
+                    console.warn("Could not remove legacy port vote after migration:", migrationErr);
+                }
+            }
+            voteSourcePortId = targetPortId;
+
+            if (result?.rating) {
+                updateRatingDisplay(resolveDisplayRating(ratings), true);
             }
 
             container.dispatchEvent(new CustomEvent("napl:personal-activity", { bubbles: true, detail: { type: "rating", active: true } }));
-            setFeedback("Your rating has been saved!", "success");
+            setFeedback(
+                appLabel ? `Your ${appLabel} rating has been saved!` : "Your rating has been saved!",
+                "success"
+            );
             rateButton.textContent = "Rated";
             submit.textContent = "Saved";
 
@@ -484,6 +598,7 @@ function createPortRating(port, ratings, ratingActions, onRatingUpdated = null) 
         }
 
         const starsToRemove = previousRating;
+        const removeTargetId = voteSourcePortId || targetPortId;
         submitting = true;
         optionButtons.forEach((btn) => {
             btn.disabled = true;
@@ -492,16 +607,21 @@ function createPortRating(port, ratings, ratingActions, onRatingUpdated = null) 
         setFeedback("Removing your rating...");
 
         try {
-            const result = await ratingActions.removeVote(port.portId, starsToRemove);
+            const result = await ratingActions.removeVote(removeTargetId, starsToRemove);
             previousRating = 0;
             selectedRating = 0;
+            legacyPortVote = 0;
+            voteSourcePortId = targetPortId;
             optionButtons.forEach((btn) => {
                 btn.classList.remove("selected", "is-animating");
             });
 
             if (result?.rating) {
-                updateRatingDisplay(result.rating, false);
-                onRatingUpdated?.(port.portId, result.rating);
+                if (ratings && typeof ratings === "object") {
+                    ratings[removeTargetId] = result.rating;
+                }
+                updateRatingDisplay(resolveDisplayRating(ratings), false);
+                onRatingUpdated?.(removeTargetId, result.rating);
             }
 
             container.dispatchEvent(new CustomEvent("napl:personal-activity", { bubbles: true, detail: { type: "rating", active: false } }));
@@ -2672,6 +2792,9 @@ function displayPortCard(
         currentGameName = "",
         ratingOnly = false,
         appCompatibleGamesMap = null,
+        ratingPortIds = null,
+        ratingTargetPortId = "",
+        ratingAppMeta = null,
     } = options;
 
     const card = document.createElement("article");
@@ -2783,11 +2906,25 @@ function displayPortCard(
         }
     });
 
+    const effectiveRatingPortId = String(ratingTargetPortId || port?.portId || "").trim();
+    const sharedRatingIdSet = new Set(
+        [
+            effectiveRatingPortId,
+            port?.portId,
+            ...(Array.isArray(ratingPortIds) ? ratingPortIds : []),
+        ]
+            .map((id) => String(id || "").trim())
+            .filter(Boolean)
+    );
+
     const rating = createPortRating(
         port,
         ratings,
         ratingActions,
-        onRatingUpdated
+        onRatingUpdated,
+        ratingPortIds,
+        effectiveRatingPortId,
+        ratingAppMeta
     );
     if (rating) {
         topRow.appendChild(rating);
@@ -2799,10 +2936,13 @@ function displayPortCard(
         // Let the whole card finish mounting before applying the initial state.
         await Promise.resolve();
         const accountActivity = getAccountActivity();
+        const hasAccountRating = accountActivity.ratings.some(
+            (item) => sharedRatingIdSet.has(String(item.port_id || "").trim()) && Number(item.stars) >= 1
+        );
         card.dispatchEvent(new CustomEvent("napl:personal-activity", {
             detail: {
                 type: "rating",
-                active: accountActivity.ratings.some((item) => item.port_id === port.portId && Number(item.stars) >= 1),
+                active: hasAccountRating,
             },
         }));
         card.dispatchEvent(new CustomEvent("napl:personal-activity", {
@@ -2813,10 +2953,19 @@ function displayPortCard(
         }));
         if (ratingActions?.getMyVote) {
             try {
-                const vote = await ratingActions.getMyVote(port.portId);
-                const accountVote = getAccountActivity().ratings.find((item) => item.port_id === port.portId);
+                let hasLocalVote = false;
+                for (const rid of sharedRatingIdSet) {
+                    const vote = await ratingActions.getMyVote(rid);
+                    if (Number(vote) >= 1 && Number(vote) <= 5) {
+                        hasLocalVote = true;
+                        break;
+                    }
+                }
+                const accountVote = getAccountActivity().ratings.some(
+                    (item) => sharedRatingIdSet.has(String(item.port_id || "").trim()) && Number(item.stars) >= 1
+                );
                 card.dispatchEvent(new CustomEvent("napl:personal-activity", {
-                    detail: { type: "rating", active: (Number(vote) >= 1 && Number(vote) <= 5) || Number(accountVote?.stars) >= 1 },
+                    detail: { type: "rating", active: hasLocalVote || accountVote },
                 }));
             } catch {}
         }
@@ -3439,6 +3588,44 @@ export function displayGame(
     portList.replaceChildren();
     portList.classList.remove("has-spotlight-full");
 
+    const projectToAppMap =
+        !isAppEntry && Array.isArray(options?.games)
+            ? buildProjectToMultiAppMap(getMultiGameApps(options.games))
+            : null;
+    const resolvePortRatingContext = (port) => {
+        if (isAppEntry) {
+            const ids =
+                Array.isArray(options?.appRatingPortIds) && options.appRatingPortIds.length > 0
+                    ? options.appRatingPortIds
+                    : null;
+            return {
+                targetPortId: String(port?.portId || "").trim(),
+                ratingPortIds: ids,
+                ratingAppMeta: null,
+                rating: ids ? aggregateRatingsForPortIds(ratingsState, ids) : ratingsState?.[port.portId] || {},
+            };
+        }
+        const matchedApp = projectToAppMap ? resolveMultiGameAppForPort(port, projectToAppMap) : null;
+        if (matchedApp && matchedApp.portId) {
+            const ids =
+                Array.isArray(matchedApp.ratingPortIds) && matchedApp.ratingPortIds.length > 0
+                    ? matchedApp.ratingPortIds
+                    : [matchedApp.portId, port?.portId].filter(Boolean);
+            return {
+                targetPortId: String(matchedApp.portId).trim(),
+                ratingPortIds: ids,
+                ratingAppMeta: { name: matchedApp.name, slug: matchedApp.slug },
+                rating: aggregateRatingsForPortIds(ratingsState, ids),
+            };
+        }
+        return {
+            targetPortId: String(port?.portId || "").trim(),
+            ratingPortIds: null,
+            ratingAppMeta: null,
+            rating: ratingsState?.[port.portId] || {},
+        };
+    };
+
     if (portCount === 0) {
         const emptyMessage = document.createElement("p");
         emptyMessage.className = "port-empty";
@@ -3447,11 +3634,15 @@ export function displayGame(
         portList.appendChild(emptyMessage);
     } else {
         const sortedPorts = game.ports
-            .map((port, originalIndex) => ({
-                port,
-                originalIndex,
-                rating: ratingsState?.[port.portId] || {},
-            }))
+            .map((port, originalIndex) => {
+                const ratingCtx = resolvePortRatingContext(port);
+                return {
+                    port,
+                    originalIndex,
+                    ratingCtx,
+                    rating: ratingCtx.rating || {},
+                };
+            })
             .sort((a, b) => {
                 const aVotes = Number(a.rating.votes) || 0;
                 const bVotes = Number(b.rating.votes) || 0;
@@ -3491,7 +3682,7 @@ export function displayGame(
             : rawFocusId;
         let focusedCardEl = null;
 
-        sortedPorts.forEach(({ port, rating }, index) => {
+        sortedPorts.forEach(({ port, rating, ratingCtx }, index) => {
             const isTopPort = index === 0 && sortedPorts.length > 1;
             const hasRating = (Number(rating?.votes) || 0) > 0;
             const isRecentlyUpdated = isPortRecentlyUpdated(port, nowMs);
@@ -3517,10 +3708,23 @@ export function displayGame(
                     spotlightLabel,
                     isRecentlyUpdated,
                     recentUpdateAge,
+                    onRatingUpdated: (updatedPortId, updatedRating) => {
+                        if (updatedPortId && updatedRating) {
+                            ratingsState[updatedPortId] = updatedRating;
+                        }
+                    },
+                    onCompatibilityUpdated: (updatedPortId, updatedSummary) => {
+                        if (updatedPortId && updatedSummary) {
+                            compatibilityState[updatedPortId] = updatedSummary;
+                        }
+                    },
                     developerCounts,
                     currentGameName: game.name,
                     ratingOnly: isAppEntry,
                     appCompatibleGamesMap,
+                    ratingPortIds: ratingCtx.ratingPortIds,
+                    ratingTargetPortId: ratingCtx.targetPortId,
+                    ratingAppMeta: ratingCtx.ratingAppMeta,
                 }
             );
 
@@ -3566,11 +3770,15 @@ export function displayGame(
     }
 
     if (isAppEntry) {
+        const appProjectAliases = (game.ports || [])
+            .map((port) => String(port?.project || "").trim())
+            .filter(Boolean);
         const gamesList = findGamesUsingApp(
             game.name,
             allRows,
             game.compatibleGames,
-            game.slug
+            game.slug,
+            appProjectAliases
         );
         if (gamesList.length > 0) {
             const primaryVersion = String(game.ports?.[0]?.version || "").trim();
@@ -3766,19 +3974,44 @@ function createAppGamesCompatSection(
     }
 
     const reportedIdSet = new Set();
+    const localReportedIdSet = new Set();
+    const applyReportedStates = () => {
+        for (const rec of records) {
+            if (rec.portId) {
+                setPersonalReportButtonState(
+                    rec.card,
+                    reportedIdSet.has(rec.portId) || localReportedIdSet.has(rec.portId)
+                );
+            }
+        }
+    };
     const syncReportedFromActivity = (activity) => {
         reportedIdSet.clear();
         for (const rep of activity?.reports || []) {
             const pid = String(rep?.port_id || "").trim();
             if (pid) reportedIdSet.add(pid);
         }
+        applyReportedStates();
+    };
+    const syncReportedFromSession = async () => {
+        if (!compatibilityActions?.getMyReport) return;
+        await Promise.resolve();
+        let changed = false;
         for (const rec of records) {
-            if (rec.portId) {
-                setPersonalReportButtonState(
-                    rec.card,
-                    reportedIdSet.has(rec.portId)
-                );
-            }
+            if (!rec.portId) continue;
+            try {
+                const rep = await compatibilityActions.getMyReport(rec.portId);
+                if (rep && !localReportedIdSet.has(rec.portId)) {
+                    localReportedIdSet.add(rec.portId);
+                    changed = true;
+                } else if (!rep && localReportedIdSet.has(rec.portId)) {
+                    localReportedIdSet.delete(rec.portId);
+                    changed = true;
+                }
+            } catch {}
+        }
+        if (changed) {
+            applyReportedStates();
         }
     };
 
@@ -3796,9 +4029,13 @@ function createAppGamesCompatSection(
             : "app-compat-game-name";
         nameEl.textContent = item.name;
         if (isLinked) {
-            nameEl.href = `./?game=${encodeURIComponent(
-                item.slug || createSlug(item.name)
-            )}`;
+            const linkedSlug = item.slug || createSlug(item.name);
+            const linkedPortId = String(item.portId || "").trim();
+            const linkParams = new URLSearchParams({ game: linkedSlug });
+            if (linkedPortId && !linkedPortId.startsWith("app:")) {
+                linkParams.set("port", linkedPortId);
+            }
+            nameEl.href = `./?${linkParams.toString()}`;
             const arrow = document.createElement("span");
             arrow.className = "app-compat-game-arrow";
             arrow.setAttribute("aria-hidden", "true");
@@ -3897,12 +4134,14 @@ function createAppGamesCompatSection(
     if (initialActivity) {
         syncReportedFromActivity(initialActivity);
     }
+    syncReportedFromSession();
     const unsubActivity = subscribeAccountActivity((nextActivity) => {
         if (!section.isConnected) {
             unsubActivity?.();
             return;
         }
         syncReportedFromActivity(nextActivity);
+        syncReportedFromSession();
     });
 
     updateMetaAndVisibility();

@@ -13,7 +13,7 @@ import {
     normalizePlatformLabel,
     normalizeDeveloperName,
 } from "../lib/helpers.js";
-import { getAllTimeVisits } from "../lib/popularity.js";
+import { getAllTimeVisits, getPopularVisits } from "../lib/popularity.js";
 
 export function isDualScreen(game) {
     if (!game || !Array.isArray(game.ports)) {
@@ -100,20 +100,93 @@ export function buildCompatGamePortId(appSlug, gameName) {
         : `app:${cleanApp}:${cleanGame}`;
 }
 
+export function buildAppRatingPortId(appSlug) {
+    const rawApp = createSlug(String(appSlug || "app")) || "app";
+    const cleanApp = rawApp.slice(0, 80);
+    const needsHash = rawApp.length > 80;
+    return needsHash
+        ? `app:${cleanApp}-${hashShortHex(rawApp)}`
+        : `app:${cleanApp}`;
+}
+
+export function aggregateRatingsForPortIds(ratingsMap, portIds) {
+    if (!ratingsMap || typeof ratingsMap !== "object" || !Array.isArray(portIds)) {
+        return { avg: 0, votes: 0, score: 0 };
+    }
+    const seen = new Set();
+    let totalVotes = 0;
+    let weightedAvgSum = 0;
+    let weightedScoreSum = 0;
+
+    for (const rawId of portIds) {
+        const portId = String(rawId || "").trim();
+        if (!portId || seen.has(portId)) continue;
+        seen.add(portId);
+        const entry = ratingsMap[portId];
+        if (!entry || typeof entry !== "object") continue;
+        const votes = Number(entry.votes) || 0;
+        const avg = Number(entry.avg) || 0;
+        const score = Number(entry.score) || 0;
+        if (votes <= 0 || avg <= 0) continue;
+        totalVotes += votes;
+        weightedAvgSum += avg * votes;
+        weightedScoreSum += (score > 0 ? score : avg) * votes;
+    }
+
+    if (totalVotes <= 0) {
+        return { avg: 0, votes: 0, score: 0 };
+    }
+
+    return {
+        avg: Math.round((weightedAvgSum / totalVotes) * 100) / 100,
+        votes: totalVotes,
+        score: Math.round((weightedScoreSum / totalVotes) * 100) / 100,
+    };
+}
+
+export function getLinkedPortIdsForApp(appName, allRows, extraProjectNames = []) {
+    const projectKeys = new Set();
+    for (const candidate of [appName, ...(Array.isArray(extraProjectNames) ? extraProjectNames : [])]) {
+        const key = normalizeProjectKey(candidate);
+        if (key && !isNonUniqueProjectName(key) && !EXCLUDED_ALSO_PLAY_PROJECTS.has(key)) {
+            projectKeys.add(key);
+        }
+    }
+    if (!projectKeys.size || !Array.isArray(allRows)) {
+        return [];
+    }
+    const ids = new Set();
+    for (const row of allRows) {
+        if (!row) continue;
+        const portId = String(row.portId || "").trim();
+        if (!portId) continue;
+        const rowProjectKey = normalizeProjectKey(row.project);
+        if (rowProjectKey && projectKeys.has(rowProjectKey)) {
+            ids.add(portId);
+        }
+    }
+    return Array.from(ids);
+}
+
 export function findGamesUsingApp(
     appName,
     allRows,
     extraCompatibleGames = [],
-    appSlug = ""
+    appSlug = "",
+    extraProjectNames = []
 ) {
     const appNameNormalized = normalizeProjectKey(appName);
+    const projectKeys = new Set();
+    for (const candidate of [appName, ...(Array.isArray(extraProjectNames) ? extraProjectNames : [])]) {
+        const key = normalizeProjectKey(candidate);
+        if (key && !isNonUniqueProjectName(key) && !EXCLUDED_ALSO_PLAY_PROJECTS.has(key)) {
+            projectKeys.add(key);
+        }
+    }
     const hasExtras =
         Array.isArray(extraCompatibleGames) && extraCompatibleGames.length > 0;
 
-    if (
-        (!appNameNormalized || isNonUniqueProjectName(appNameNormalized)) &&
-        !hasExtras
-    ) {
+    if (projectKeys.size === 0 && !hasExtras) {
         return [];
     }
 
@@ -147,8 +220,11 @@ export function findGamesUsingApp(
                           String(row?.portId ?? "").trim()
                   )
                 : [];
-            const matchingRow = entryPlatformKey
-                ? matchingRows.find((row) => {
+            const appProjectMatches = matchingRows.filter((row) =>
+                projectKeys.has(normalizeProjectKey(row?.project))
+            );
+            const platformMatches = entryPlatformKey
+                ? matchingRows.filter((row) => {
                       const rowPlatforms = [
                           row?.platform,
                           ...(Array.isArray(row?.platforms) ? row.platforms : []),
@@ -158,15 +234,21 @@ export function findGamesUsingApp(
                               normalizeText(normalizePlatformLabel(platform)) ===
                               entryPlatformKey
                       );
-                  }) || null
-                : (() => {
-                      const appProjectMatches = matchingRows.filter(
-                          (row) =>
-                              normalizeProjectKey(row?.project) === appNameNormalized
-                      );
-                      if (appProjectMatches.length === 1) return appProjectMatches[0];
-                      return matchingRows.length === 1 ? matchingRows[0] : null;
-                  })();
+                  })
+                : [];
+            const platformAndProjectMatches =
+                entryPlatformKey && appProjectMatches.length > 0
+                    ? platformMatches.filter((row) =>
+                          projectKeys.has(normalizeProjectKey(row?.project))
+                      )
+                    : [];
+            const matchingRow =
+                platformAndProjectMatches[0] ||
+                platformMatches[0] ||
+                appProjectMatches[0] ||
+                (!entryPlatformKey && matchingRows.length === 1
+                    ? matchingRows[0]
+                    : null);
 
             gamesUsingApp.set(entryKey, {
                 name: gameName,
@@ -191,11 +273,7 @@ export function findGamesUsingApp(
         );
     }
 
-    if (
-        appNameNormalized &&
-        !isNonUniqueProjectName(appNameNormalized) &&
-        Array.isArray(allRows)
-    ) {
+    if (projectKeys.size > 0 && Array.isArray(allRows)) {
         for (const row of allRows) {
             if (!row || !row.game || !row.project) {
                 continue;
@@ -207,7 +285,7 @@ export function findGamesUsingApp(
 
             if (!normalizedGameName || normalizedGameName === appNameNormalized) continue;
             if (EXCLUDED_ALSO_PLAY_PROJECTS.has(projectName)) continue;
-            if (projectName !== appNameNormalized) continue;
+            if (!projectKeys.has(projectName)) continue;
 
             if (!gamesUsingApp.has(normalizedGameName)) {
                 gamesUsingApp.set(normalizedGameName, {
@@ -296,6 +374,8 @@ export function getMultiGameApps(games) {
                     latestUpdate: null,
                     visits: 0,
                     explicitlyMarked: false,
+                    projectAliases: new Set(),
+                    linkedPortIds: new Set(),
                 });
             }
 
@@ -313,8 +393,17 @@ export function getMultiGameApps(games) {
 
             if (isMarkedAsApp) {
                 app.explicitlyMarked = true;
+                if (projectName && !isNonUniqueProjectName(projectName)) {
+                    app.projectAliases.add(projectName);
+                }
                 if (game.slug && !app.slug) {
                     app.slug = String(game.slug).trim();
+                }
+                if (!app.popularityKey && (game.popularityKey || game.slug || game.name)) {
+                    app.popularityKey = String(game.popularityKey || game.slug || game.name).trim();
+                }
+                if (!app.legacyPopularityKey && game.legacyPopularityKey) {
+                    app.legacyPopularityKey = String(game.legacyPopularityKey).trim();
                 }
                 const pid = String(port.portId || "").trim();
                 if (pid && !app.portId) {
@@ -380,18 +469,31 @@ export function getMultiGameApps(games) {
                     app.platforms.add(platformName);
                 }
 
-                const gameKey = normalizeText(game.name);
+                const gameKey = normalizeText(game.slug || game.name);
+                const linkedPid = String(port.portId || "").trim();
+                if (linkedPid) {
+                    app.linkedPortIds.add(linkedPid);
+                }
                 if (!app.games.has(gameKey)) {
                     app.games.set(gameKey, {
                         name: game.name,
                         slug: game.slug || createSlug(game.name),
+                        popularityKey: String(game.popularityKey || game.slug || game.name).trim(),
+                        legacyPopularityKey: String(game.legacyPopularityKey || "").trim(),
                         year: game.year || "",
                         platform: platformName || "",
                         coverUrl: gameCoverUrl,
+                        portId: linkedPid,
                         linked: true,
                     });
-                } else if (gameCoverUrl && !app.games.get(gameKey).coverUrl) {
-                    app.games.get(gameKey).coverUrl = gameCoverUrl;
+                } else {
+                    const existingEntry = app.games.get(gameKey);
+                    if (gameCoverUrl && !existingEntry.coverUrl) {
+                        existingEntry.coverUrl = gameCoverUrl;
+                    }
+                    if (linkedPid && !existingEntry.portId) {
+                        existingEntry.portId = linkedPid;
+                    }
                 }
             }
 
@@ -405,6 +507,42 @@ export function getMultiGameApps(games) {
                 }
             }
         }
+    }
+
+    const explicitAliasToApp = new Map();
+    for (const app of projects.values()) {
+        if (!app.explicitlyMarked) continue;
+        for (const alias of app.projectAliases) {
+            const aliasKey = normalizeProjectKey(alias);
+            if (aliasKey && !explicitAliasToApp.has(aliasKey)) {
+                explicitAliasToApp.set(aliasKey, app);
+            }
+        }
+    }
+
+    // Merge auto-grouped games whose project matches an explicit app's port.project alias.
+    for (const [key, app] of projects.entries()) {
+        if (app.explicitlyMarked) continue;
+        const targetApp = explicitAliasToApp.get(normalizeProjectKey(app.name));
+        if (!targetApp || targetApp === app) continue;
+        for (const [gKey, gVal] of app.games.entries()) {
+            if (!targetApp.games.has(gKey)) {
+                targetApp.games.set(gKey, gVal);
+            }
+        }
+        for (const pid of app.linkedPortIds) {
+            targetApp.linkedPortIds.add(pid);
+        }
+        for (const dev of app.developers) {
+            targetApp.developers.add(dev);
+        }
+        for (const plat of app.platforms) {
+            targetApp.platforms.add(plat);
+        }
+        if (app.latestUpdate && (!targetApp.latestUpdate || app.latestUpdate > targetApp.latestUpdate)) {
+            targetApp.latestUpdate = app.latestUpdate;
+        }
+        projects.delete(key);
     }
 
     const result = [];
@@ -426,12 +564,33 @@ export function getMultiGameApps(games) {
         );
 
         app.slug = app.slug || createSlug(app.name);
+        app.portId = app.portId || buildAppRatingPortId(app.slug);
         app.gameCount = app.games.length;
         app.developers = Array.from(app.developers);
         app.platforms = Array.from(app.platforms);
+        app.projectAliases = Array.from(app.projectAliases);
         app.explicitApp = Boolean(app.explicitlyMarked);
 
-        let totalVisits = 0;
+        // Also include linked port IDs matching explicit project aliases when game.name !== port.project.
+        if (app.explicitApp && app.projectAliases.length > 0) {
+            const aliasSet = new Set(app.projectAliases.map((a) => normalizeProjectKey(a)));
+            for (const g of games) {
+                if (!g || isMultiGameApp(g) || !Array.isArray(g.ports)) continue;
+                for (const p of g.ports) {
+                    if (!p?.portId) continue;
+                    if (aliasSet.has(normalizeProjectKey(p.project))) {
+                        app.linkedPortIds.add(String(p.portId).trim());
+                    }
+                }
+            }
+        }
+        app.linkedPortIds = Array.from(app.linkedPortIds);
+        app.ratingPortIds = Array.from(
+            new Set([app.portId, ...app.linkedPortIds].filter(Boolean))
+        );
+
+        app.linkedGames = linkedGames;
+        let totalVisits = getMultiGameAppVisits(app, "alltime");
         const coverRankedGames = [];
         for (const compatibleGame of linkedGames) {
             const gameSlug = compatibleGame.slug || createSlug(compatibleGame.name);
@@ -442,7 +601,6 @@ export function getMultiGameApps(games) {
                         compatibleGame.legacyPopularityKey
                     )
                 ) || 0;
-            totalVisits += visits;
             if (compatibleGame.coverUrl) {
                 coverRankedGames.push({
                     url: compatibleGame.coverUrl,
@@ -450,9 +608,6 @@ export function getMultiGameApps(games) {
                     visits,
                 });
             }
-        }
-        if (app.explicitApp && app.slug) {
-            totalVisits += Number(getAllTimeVisits(app.slug)) || 0;
         }
         app.visits = totalVisits;
 
@@ -479,6 +634,130 @@ export function getMultiGameApps(games) {
     }
 
     return result;
+}
+
+export function buildProjectToMultiAppMap(multiApps) {
+    const map = new Map();
+    if (!Array.isArray(multiApps)) return map;
+
+    for (const app of multiApps) {
+        if (!app || !app.name) continue;
+        const candidates = [
+            app.name,
+            ...(Array.isArray(app.projectAliases) ? app.projectAliases : []),
+        ];
+        for (const rawName of candidates) {
+            const key = normalizeProjectKey(rawName);
+            if (!key || isNonUniqueProjectName(key) || EXCLUDED_ALSO_PLAY_PROJECTS.has(key)) {
+                continue;
+            }
+            if (!map.has(key)) {
+                map.set(key, app);
+            }
+        }
+    }
+
+    return map;
+}
+
+export function resolveMultiGameAppForPort(port, projectToAppMapOrApps) {
+    if (!port || !projectToAppMapOrApps) return null;
+    const key = normalizeProjectKey(port.project);
+    if (!key || isNonUniqueProjectName(key) || EXCLUDED_ALSO_PLAY_PROJECTS.has(key)) {
+        return null;
+    }
+    const map =
+        projectToAppMapOrApps instanceof Map
+            ? projectToAppMapOrApps
+            : buildProjectToMultiAppMap(projectToAppMapOrApps);
+    return map.get(key) || null;
+}
+
+export function buildVirtualMultiGameAppGame(app, allRows = []) {
+    if (!app || !app.name) return null;
+    const appSlug = String(app.slug || createSlug(app.name)).trim();
+    const appKey = normalizeProjectKey(app.name);
+    const matchingRows = Array.isArray(allRows)
+        ? allRows.filter((row) => normalizeProjectKey(row?.project) === appKey)
+        : [];
+    let bestRow = null;
+    let bestTime = -1;
+    for (const row of matchingRows) {
+        const dt = row?.lastUpdate ? parseLastUpdate(row.lastUpdate) : null;
+        const ts = dt ? dt.getTime() : 0;
+        if (!bestRow || ts > bestTime) {
+            bestRow = row;
+            bestTime = ts;
+        }
+    }
+    const appPortId = String(app.portId || buildAppRatingPortId(appSlug)).trim();
+    const linkedPortIds = Array.from(
+        new Set([
+            ...(Array.isArray(app.linkedPortIds) ? app.linkedPortIds : []),
+            ...matchingRows.map((row) => String(row?.portId || "").trim()).filter(Boolean),
+        ])
+    );
+    const ratingPortIds = Array.from(new Set([appPortId, ...linkedPortIds].filter(Boolean)));
+    const platforms = Array.isArray(app.platforms) ? app.platforms.filter(Boolean) : [];
+
+    const latestFallback =
+        bestRow?.lastUpdate ||
+        (app.latestUpdate instanceof Date && !Number.isNaN(app.latestUpdate.getTime())
+            ? app.latestUpdate.toISOString().slice(0, 10)
+            : "");
+    return {
+        name: app.name,
+        slug: appSlug,
+        platform: "Multi-Game Apps",
+        platforms: ["Multi-Game Apps", ...platforms],
+        year: "",
+        genre: "Multi-Game App",
+        coverUrl: app.coverUrl || app.previewCovers?.[0] || "",
+        description:
+            app.description ||
+            `Multi-game app supporting ${app.gameCount || matchingRows.length} catalog games.`,
+        compatibleGames: [],
+        linkedPortIds,
+        ratingPortIds,
+        gameCount: Number(app.gameCount) || matchingRows.length || 0,
+        isAutoMultiGameApp: true,
+        ports: [
+            {
+                portId: appPortId,
+                project: app.name,
+                developer: (app.developers || []).join(", "),
+                version: String(bestRow?.version || "").trim(),
+                lastUpdate: String(latestFallback || "").trim(),
+                url: String(app.url || bestRow?.url || "").trim(),
+                link: String(bestRow?.link || "").trim(),
+                mirrorUrl: String(bestRow?.mirrorUrl || "").trim(),
+                controller: String(bestRow?.controller || "").trim(),
+                down: Boolean(bestRow?.down),
+                dualScreen: Boolean(bestRow?.dualScreen),
+                platform: "Multi-Game Apps",
+            },
+        ],
+    };
+}
+
+export function getMultiGameAppVisits(app, period = "alltime") {
+    if (!app) return 0;
+    const seenKeys = new Set();
+    let total = 0;
+    const addVisits = (key, legacyKey = "") => {
+        const cleanKey = createSlug(String(key || "").trim());
+        if (!cleanKey || seenKeys.has(cleanKey)) return;
+        seenKeys.add(cleanKey);
+        total += Number(getPopularVisits(cleanKey, period, legacyKey)) || 0;
+    };
+    const linked = Array.isArray(app.linkedGames) ? app.linkedGames : [];
+    for (const g of linked) {
+        addVisits(g?.popularityKey || g?.slug || g?.name, g?.legacyPopularityKey || "");
+    }
+    if (app.popularityKey || app.slug || app.name) {
+        addVisits(app.popularityKey || app.slug || app.name, app.legacyPopularityKey || "");
+    }
+    return total;
 }
 
 export function sortMultiGameApps(list, sortBy, descending, ratingsMap = null) {
@@ -518,8 +797,18 @@ export function sortMultiGameApps(list, sortBy, descending, ratingsMap = null) {
 
         case "rating":
             sorted.sort((a, b) => {
-                const ra = a.portId && ratingsMap ? ratingsMap[a.portId] : null;
-                const rb = b.portId && ratingsMap ? ratingsMap[b.portId] : null;
+                const aIds = Array.isArray(a.ratingPortIds) && a.ratingPortIds.length > 0
+                    ? a.ratingPortIds
+                    : a.portId
+                      ? [a.portId]
+                      : [];
+                const bIds = Array.isArray(b.ratingPortIds) && b.ratingPortIds.length > 0
+                    ? b.ratingPortIds
+                    : b.portId
+                      ? [b.portId]
+                      : [];
+                const ra = aIds.length && ratingsMap ? aggregateRatingsForPortIds(ratingsMap, aIds) : null;
+                const rb = bIds.length && ratingsMap ? aggregateRatingsForPortIds(ratingsMap, bIds) : null;
                 const aVotes = Number(ra?.votes) || 0;
                 const bVotes = Number(rb?.votes) || 0;
                 const aAvg = Number(ra?.avg) || 0;

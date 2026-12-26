@@ -5,7 +5,7 @@
  * on idle while offering manual Previous / Next navigation.
  */
 
-import { getRepresentativePort } from "./game-card.js?v=21";
+import { getRepresentativePort } from "./game-card.js?v=22";
 import { createPlatformIcon } from "./platform-icons.js";
 import {
     loadOptimizedCoverImage,
@@ -32,7 +32,14 @@ import {
     normalizePlatformLabel,
     normalizeYearValue,
     extractGameGenres,
+    isMultiGameAppsPlatform,
 } from "../lib/helpers.js";
+import {
+    isMultiGameApp,
+    getMultiGameApps,
+    buildVirtualMultiGameAppGame,
+    getMultiGameAppVisits,
+} from "./multi-game-apps.js?v=13";
 
 const SPOTLIGHT_INTERVAL_MS = 8000;
 const MAX_SPOTLIGHT_POOL = 28;
@@ -51,11 +58,35 @@ function shuffleInPlace(list) {
 }
 
 function buildEligibleEntries(games) {
-    return games.flatMap((game) => {
-        if (!hasValidCoverUrl(game) || !Array.isArray(game.ports) || game.ports.length === 0) return [];
+    const multiApps = getMultiGameApps(games);
+    const multiAppsBySlug = new Map();
+    for (const app of multiApps) {
+        if (app?.slug) multiAppsBySlug.set(app.slug, app);
+    }
+
+    const entries = [];
+    const includedSlugs = new Set();
+
+    for (const game of games) {
+        if (!hasValidCoverUrl(game) || !Array.isArray(game.ports) || game.ports.length === 0) continue;
         const port = getRepresentativePort(game);
-        return port ? [{ game, port }] : [];
-    });
+        if (!port) continue;
+        const multiApp = isMultiGameApp(game) ? (multiAppsBySlug.get(game.slug) || null) : null;
+        if (game.slug) includedSlugs.add(game.slug);
+        entries.push({ game, port, multiApp });
+    }
+
+    for (const app of multiApps) {
+        if (!app || app.explicitApp || !app.slug || includedSlugs.has(app.slug)) continue;
+        const virtualGame = buildVirtualMultiGameAppGame(app);
+        if (!virtualGame || !hasValidCoverUrl(virtualGame) || !virtualGame.ports?.length) continue;
+        const port = getRepresentativePort(virtualGame);
+        if (!port) continue;
+        includedSlugs.add(app.slug);
+        entries.push({ game: virtualGame, port, multiApp: app });
+    }
+
+    return entries;
 }
 
 function withCategory(items, category) {
@@ -78,11 +109,13 @@ function interleaveCategories(groups) {
 function buildSpotlightQueue(games) {
     const eligible = buildEligibleEntries(games);
     const visits = (item, period) =>
-        getPopularVisits(
-            item.game.popularityKey || item.game.name,
-            period,
-            item.game.legacyPopularityKey
-        );
+        item.multiApp
+            ? getMultiGameAppVisits(item.multiApp, period)
+            : getPopularVisits(
+                  item.game.popularityKey || item.game.name,
+                  period,
+                  item.game.legacyPopularityKey
+              );
     const score = (item) => visits(item, "week") * 4 + visits(item, "alltime");
 
     // Trending: los cinco mejores según visitas semanales (x4) + históricas.
@@ -481,11 +514,12 @@ export function createSpotlightController() {
             }
 
             for (const platformLabel of platforms) {
+                const isMultiAppsTag = isMultiGameAppsPlatform(platformLabel);
                 const platformLink = document.createElement("a");
                 platformLink.className = "spotlight-platform-link";
-                platformLink.href = `./?platform=${encodeURIComponent(
-                    platformLabel
-                )}`;
+                platformLink.href = isMultiAppsTag
+                    ? "./?category=multi-game-apps"
+                    : `./?platform=${encodeURIComponent(platformLabel)}`;
 
                 const emblem = document.createElement("span");
                 emblem.className = "spotlight-platform-emblem";
@@ -497,10 +531,14 @@ export function createSpotlightController() {
                 platformName.textContent = platformLabel;
 
                 platformLink.append(emblem, platformName);
-                platformLink.title = `View all ${platformLabel} games`;
+                platformLink.title = isMultiAppsTag
+                    ? "View all Multi-Game Apps"
+                    : `View all ${platformLabel} games`;
                 platformLink.setAttribute(
                     "aria-label",
-                    `Filter games by platform ${platformLabel}`
+                    isMultiAppsTag
+                        ? "Open Multi-Game Apps"
+                        : `Filter games by platform ${platformLabel}`
                 );
                 platformsEl.appendChild(platformLink);
             }
@@ -576,10 +614,18 @@ export function createSpotlightController() {
         }
 
         if (portLineEl) {
-            const portCount = Array.isArray(game.ports) ? game.ports.length : 0;
-            portLineEl.textContent = `${portCount} ${
-                portCount === 1 ? "port available" : "ports available"
-            }`;
+            if (entry.multiApp) {
+                const appGameCount = Number(entry.multiApp.gameCount) || 0;
+                portLineEl.textContent =
+                    appGameCount > 0
+                        ? `${appGameCount} ${appGameCount === 1 ? "compatible game" : "compatible games"}`
+                        : "Multi-game app";
+            } else {
+                const portCount = Array.isArray(game.ports) ? game.ports.length : 0;
+                portLineEl.textContent = `${portCount} ${
+                    portCount === 1 ? "port available" : "ports available"
+                }`;
+            }
         }
 
         if (coverImg) {

@@ -10,8 +10,14 @@ import {
     createCompatibilityActions,
 } from "../lib/compatibility-api.js?v=14";
 import { renderGameDetailSkeletons } from "./loading.js";
-import { isMultiGameApp, findGamesUsingApp } from "./multi-game-apps.js?v=10";
-import { displayGame } from "./game-render.js?v=48";
+import {
+    isMultiGameApp,
+    findGamesUsingApp,
+    getMultiGameApps,
+    buildVirtualMultiGameAppGame,
+    getLinkedPortIdsForApp,
+} from "./multi-game-apps.js?v=13";
+import { displayGame } from "./game-render.js?v=51";
 
 export function createGameViewController() {
     const gameHeader = document.getElementById("game-header");
@@ -49,7 +55,15 @@ export function createGameViewController() {
         }
 
         const targetSlug = createSlug(requestedSlug);
-        const game = catalog?.games?.find((item) => item.slug === targetSlug);
+        let game = catalog?.games?.find((item) => item.slug === targetSlug) || null;
+        if (!game && Array.isArray(catalog?.games)) {
+            const matchedApp = getMultiGameApps(catalog.games).find(
+                (app) => app && app.slug === targetSlug
+            );
+            if (matchedApp) {
+                game = buildVirtualMultiGameAppGame(matchedApp, catalog.allRows);
+            }
+        }
 
         if (!game) {
             if (portsHeader) portsHeader.hidden = true;
@@ -76,6 +90,26 @@ export function createGameViewController() {
                         .filter(Boolean)
                 )
             );
+            const appProjectAliases = isAppEntry
+                ? (game.ports || [])
+                      .map((port) => String(port?.project || "").trim())
+                      .filter(Boolean)
+                : [];
+            const linkedPortIds = isAppEntry
+                ? Array.from(
+                      new Set([
+                          ...(Array.isArray(game.linkedPortIds) ? game.linkedPortIds : []),
+                          ...getLinkedPortIdsForApp(
+                              game.name,
+                              catalog.allRows,
+                              appProjectAliases
+                          ),
+                      ])
+                  )
+                : [];
+            const appRatingPortIds = isAppEntry
+                ? Array.from(new Set([...portIds, ...linkedPortIds].filter(Boolean)))
+                : [];
             const compatTargetIds = isAppEntry
                 ? Array.from(
                       new Set(
@@ -83,7 +117,8 @@ export function createGameViewController() {
                               game.name,
                               catalog.allRows,
                               game.compatibleGames,
-                              game.slug
+                              game.slug,
+                              appProjectAliases
                           )
                               .map((item) => String(item?.portId || "").trim())
                               .filter(Boolean)
@@ -105,7 +140,7 @@ export function createGameViewController() {
                 createRatingActions(),
                 compatibility,
                 createCompatibilityActions(),
-                { focusPortId, games: catalog.games }
+                { focusPortId, games: catalog.games, appRatingPortIds }
             );
         } catch (error) {
             if (requestId !== activeRequestId) return;

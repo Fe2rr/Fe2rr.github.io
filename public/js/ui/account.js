@@ -45,7 +45,8 @@ import { getFavoriteCount } from "../lib/favorites.js?v=2";
 import {
     isMultiGameApp,
     buildCompatGamePortId,
-} from "./multi-game-apps.js?v=6";
+    getMultiGameApps,
+} from "./multi-game-apps.js?v=13";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 
@@ -124,6 +125,30 @@ async function ensurePortInfoMap() {
                             map.set(compatPortId, compatEntry);
                             map.set(compatPortId.toLowerCase(), compatEntry);
                         }
+                    }
+                }
+                for (const app of getMultiGameApps(games)) {
+                    const appName = String(app?.name || "").trim();
+                    const appSlug = String(app?.slug || "").trim();
+                    const appPortId = String(app?.portId || "").trim();
+                    if (!appName || !appPortId) continue;
+                    if (!map.has(appPortId)) {
+                        const appEntry = {
+                            gameName: appName,
+                            gameSlug: appSlug,
+                            portName: "Multi-Game App",
+                        };
+                        map.set(appPortId, appEntry);
+                        map.set(appPortId.toLowerCase(), appEntry);
+                    }
+                    if (appSlug && !map.has(appSlug)) {
+                        const slugEntry = {
+                            gameName: appName,
+                            gameSlug: appSlug,
+                            portName: "Multi-Game App",
+                        };
+                        map.set(appSlug, slugEntry);
+                        map.set(appSlug.toLowerCase(), slugEntry);
                     }
                 }
                 portInfoMap = map;

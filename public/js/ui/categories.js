@@ -19,6 +19,7 @@ import {
     getDateAdded,
     filterAndSortByQuery,
     isRenderableCoverUrl,
+    isMultiGameAppsPlatform,
 } from "../lib/helpers.js";
 import { loadOptimizedCoverImage } from "../lib/cover-fallback.js";
 import {
@@ -38,14 +39,17 @@ import {
     getGameCompatibilityAggregate,
     updateHomeCardRating,
     updateHomeCardCompat,
-} from "./game-card.js?v=21";
+} from "./game-card.js?v=22";
 import { createPlatformIcon } from "./platform-icons.js";
 import {
     isDualScreen,
+    isMultiGameApp,
     getMultiGameApps,
     sortMultiGameApps,
-    createGamesUsingAppSection,
-} from "./multi-game-apps.js?v=6";
+    aggregateRatingsForPortIds,
+    buildProjectToMultiAppMap,
+    resolveMultiGameAppForPort,
+} from "./multi-game-apps.js?v=13";
 import {
     isFavoriteGame,
     subscribeFavorites,
@@ -340,6 +344,15 @@ export function createCategoryController(state, options = {}) {
     }
 
     function gameMatchesCriteria(game, criteria) {
+        if (
+            criteria.category !== "multi-game-apps" &&
+            criteria.category !== "favorites" &&
+            !isMultiGameAppsPlatform(criteria.platformKey) &&
+            isMultiGameApp(game)
+        ) {
+            return false;
+        }
+
         if (criteria.category === "dual-screen" && !isDualScreen(game)) {
             return false;
         }
@@ -1177,7 +1190,7 @@ export function createCategoryController(state, options = {}) {
 
                 for (let i = 0; i < list.length; i++) {
                     const game = list[i];
-                    const best = getBestPortRating(game, portRatingsMap);
+                    const best = getBestPortRating(game, portRatingsMap, resolveHomePortRating);
                     const votes = best ? Number(best.votes) || 0 : 0;
                     const avg = best ? Number(best.avg) || 0 : 0;
                     if (votes > 0 && avg > 0) {
@@ -1281,17 +1294,53 @@ export function createCategoryController(state, options = {}) {
     let portCompatMap = null;
     let portCompatPromise = null;
 
+    let cachedProjectToAppRef = null;
+    let cachedProjectToAppMap = null;
+    function getProjectToAppMap() {
+        const sourceGames = Array.isArray(state.games) ? state.games : null;
+        if (sourceGames !== cachedProjectToAppRef) {
+            cachedProjectToAppRef = sourceGames;
+            cachedProjectToAppMap = sourceGames
+                ? buildProjectToMultiAppMap(getMultiGameApps(sourceGames))
+                : new Map();
+        }
+        return cachedProjectToAppMap || new Map();
+    }
+
+    function resolveHomePortRating(port, ratingsMap) {
+        if (!ratingsMap || typeof ratingsMap !== "object") return null;
+        const portId = String(port?.portId || "").trim();
+        const app = resolveMultiGameAppForPort(port, getProjectToAppMap());
+        if (app && Array.isArray(app.ratingPortIds) && app.ratingPortIds.length > 0) {
+            return aggregateRatingsForPortIds(ratingsMap, app.ratingPortIds);
+        }
+        return portId ? ratingsMap[portId] : null;
+    }
+
     function patchRenderedCardRatings() {
         if (!portRatingsMap || renderedCards.length === 0) {
             return;
         }
         if (currentMode === "apps") {
+            const appsBySlug = new Map();
+            for (const appItem of currentList) {
+                if (appItem?.slug) appsBySlug.set(appItem.slug, appItem);
+            }
             for (const card of renderedCards) {
+                const appSlug = card?.dataset?.appSlug || "";
                 const portId = card?.dataset?.appPortId || "";
                 const slot = card.querySelector("[data-app-rating-slot]");
                 const sep = card.querySelector("[data-app-rating-sep]");
-                if (!portId || !slot) continue;
-                renderMultiAppRatingSlot(slot, portRatingsMap[portId]);
+                if (!slot) continue;
+                const appEntry = appSlug ? appsBySlug.get(appSlug) : null;
+                const ratingIds =
+                    appEntry && Array.isArray(appEntry.ratingPortIds) && appEntry.ratingPortIds.length > 0
+                        ? appEntry.ratingPortIds
+                        : portId
+                          ? [portId]
+                          : [];
+                if (!ratingIds.length) continue;
+                renderMultiAppRatingSlot(slot, aggregateRatingsForPortIds(portRatingsMap, ratingIds));
                 if (sep) sep.hidden = slot.hidden;
             }
             return;
@@ -1308,7 +1357,7 @@ export function createCategoryController(state, options = {}) {
             if (!slug) continue;
             const game = bySlug.get(slug);
             if (game) {
-                updateHomeCardRating(card, game, portRatingsMap);
+                updateHomeCardRating(card, game, portRatingsMap, resolveHomePortRating);
             }
         }
     }
@@ -1417,6 +1466,7 @@ export function createCategoryController(state, options = {}) {
             hasScopedPortFilter,
             ratings: portRatingsMap,
             compatibility: portCompatMap,
+            resolvePortRating: resolveHomePortRating,
         });
     }
 
@@ -1479,7 +1529,10 @@ export function createCategoryController(state, options = {}) {
     function buildMultiGameAppElement(app) {
         const element = document.createElement("article");
         element.className = "game multi-game-app-card";
-        if (app.explicitApp && app.portId) {
+        if (app.slug) {
+            element.dataset.appSlug = String(app.slug).trim();
+        }
+        if (app.portId) {
             element.dataset.appPortId = String(app.portId).trim();
         }
         attachCardSpotlight(element);
@@ -1642,12 +1695,24 @@ export function createCategoryController(state, options = {}) {
 
         const name = document.createElement("h2");
         name.className = "game-name";
-        if (app.explicitApp && app.slug) {
-            const titleLink = document.createElement("a");
+        let titleLink = null;
+        if (app.slug) {
+            titleLink = document.createElement("a");
             titleLink.className = "multi-game-app-title-link";
             titleLink.href = `./?game=${encodeURIComponent(app.slug)}`;
             titleLink.textContent = app.name;
             name.appendChild(titleLink);
+
+            element.classList.add("is-clickable");
+            element.addEventListener("click", (event) => {
+                if (event.defaultPrevented) return;
+                if (event.target.closest("a, button, input, select, textarea")) {
+                    return;
+                }
+                const selectedText = window.getSelection?.()?.toString().trim();
+                if (selectedText) return;
+                titleLink.click();
+            });
         } else {
             name.textContent = app.name;
         }
@@ -1715,14 +1780,20 @@ export function createCategoryController(state, options = {}) {
             app.latestUpdate instanceof Date &&
             !Number.isNaN(app.latestUpdate.getTime());
         const externalUrl = String(app.url || "").trim();
+        const ratingPortIds =
+            Array.isArray(app.ratingPortIds) && app.ratingPortIds.length > 0
+                ? app.ratingPortIds
+                : app.portId
+                  ? [app.portId]
+                  : [];
         const appRating =
-            app.explicitApp && app.portId && portRatingsMap
-                ? portRatingsMap[app.portId]
+            ratingPortIds.length > 0 && portRatingsMap
+                ? aggregateRatingsForPortIds(portRatingsMap, ratingPortIds)
                 : null;
         const hasAppRating =
             Number(appRating?.votes) > 0 && Number(appRating?.avg) > 0;
 
-        if (hasValidDate || externalUrl || (app.explicitApp && app.portId)) {
+        if (hasValidDate || externalUrl || ratingPortIds.length > 0) {
             const subRow = document.createElement("div");
             subRow.className = "multi-game-app-subrow";
 
@@ -1736,7 +1807,7 @@ export function createCategoryController(state, options = {}) {
                 subRow.appendChild(meta);
             }
 
-            if (app.explicitApp && app.portId) {
+            if (ratingPortIds.length > 0) {
                 const ratingSlot = document.createElement("span");
                 ratingSlot.className = "multi-game-app-rating";
                 ratingSlot.dataset.appRatingSlot = "true";
@@ -1798,15 +1869,6 @@ export function createCategoryController(state, options = {}) {
             element.appendChild(preview);
         }
 
-        if (Array.isArray(app.games) && app.games.length > 0) {
-            element.appendChild(
-                createGamesUsingAppSection("With this app you can play", app.games, {
-                    icon: "gamepad",
-                    showCount: false,
-                    searchable: true,
-                })
-            );
-        }
         return element;
     }
 

@@ -96,7 +96,7 @@ function getActivityPortForSort(game, fallbackPort, sortMode) {
     return bestPort || fallbackPort || getRepresentativePort(game);
 }
 
-export function getBestPortRating(game, ratingsMap) {
+export function getBestPortRating(game, ratingsMap, resolvePortRating = null) {
     if (!game || !Array.isArray(game.ports) || !ratingsMap || typeof ratingsMap !== "object") {
         return null;
     }
@@ -104,8 +104,11 @@ export function getBestPortRating(game, ratingsMap) {
     let best = null;
     for (const port of game.ports) {
         const portId = String(port?.portId || "").trim();
-        if (!portId) continue;
-        const entry = ratingsMap[portId];
+        if (!portId && typeof resolvePortRating !== "function") continue;
+        const entry =
+            typeof resolvePortRating === "function"
+                ? resolvePortRating(port, ratingsMap)
+                : ratingsMap[portId];
         const votes = Number(entry?.votes) || 0;
         const avg = Number(entry?.avg) || 0;
         const score = Number(entry?.score) || 0;
@@ -170,9 +173,9 @@ function createCardRatingElement(bestRating) {
     return ratingEl;
 }
 
-export function updateHomeCardRating(cardElement, game, ratingsMap) {
+export function updateHomeCardRating(cardElement, game, ratingsMap, resolvePortRating = null) {
     if (!cardElement || !game) return;
-    const bestRating = getBestPortRating(game, ratingsMap);
+    const bestRating = getBestPortRating(game, ratingsMap, resolvePortRating);
     const existing = cardElement.querySelector(".home-game-rating");
     if (!existing) {
         if (!bestRating) return;
@@ -822,7 +825,7 @@ export function createHomeGameCard(game, port, options = {}) {
     }
 
     const bestRating = showPortsSummary
-        ? getBestPortRating(game, options.ratings)
+        ? getBestPortRating(game, options.ratings, options.resolvePortRating)
         : null;
 
     if ((showPortsSummary && totalPorts > 0) || portSources.length > 0) {
