@@ -1507,6 +1507,7 @@ function normalizeCompatibleGamesList(rawList) {
       subtitle: typeof entry === "object" && entry ? String(entry.subtitle || "").trim() : "",
       version: typeof entry === "object" && entry ? String(entry.version || "").trim() : "",
       platform: typeof entry === "object" && entry ? String(entry.platform || "").trim() : "",
+      gameSlug: typeof entry === "object" && entry ? String(entry.gameSlug || "").trim() : "",
     });
   }
   out.sort((a, b) => a.name.localeCompare(b.name, "en", { sensitivity: "base" }));
@@ -1810,6 +1811,69 @@ function addGameOrPortFromMultiApp(appGame, { name, subtitle = "", platformHint 
       },
     }
   );
+}
+
+
+function renderExistingGameLinkPickerHtml(entryName, linkedSlug = "", watcherId = "", itemKey = "") {
+  const choices = (state?.catalog?.games || [])
+    .filter((candidate) => candidate && !isMultiGameAppEntry(candidate))
+    .slice()
+    .sort((a, b) => String(a.name || "").localeCompare(String(b.name || ""), "es", { sensitivity: "base" }));
+  if (!choices.length) return "";
+  const options = choices.map((candidate) => {
+    const platform = String(candidate.platform || candidate.platforms?.[0] || "").trim();
+    const label = platform ? candidate.name + " · " + platform : candidate.name;
+    return '<option value="' + esc(candidate.slug) + '"' +
+      (candidate.slug === linkedSlug ? " selected" : "") + ">" + esc(label) + "</option>";
+  }).join("");
+  return '<details class="multi-app-compat-link-existing">' +
+    '<summary>Agregar a juego existente</summary>' +
+    '<div class="multi-app-compat-link-existing-controls">' +
+    '<select data-compat-existing-game><option value="">Seleccionar juego…</option>' + options + '</select>' +
+    '<button type="button" class="button small secondary" data-compat-link-existing ' +
+    'data-entry-name="' + esc(entryName) + '" data-watcher-id="' + esc(watcherId) +
+    '" data-item-key="' + esc(itemKey) + '">Vincular</button>' +
+    '</div></details>';
+}
+
+function linkMultiAppCompatEntryToExistingGame(appGame, { name, gameSlug, watcherId = "", itemKey = "", subtitle = "", platform = "" } = {}) {
+  const cleanName = String(name || "").trim();
+  const targetSlug = String(gameSlug || "").trim();
+  if (!appGame || !cleanName || !targetSlug || !state?.catalog?.games) return;
+  const targetGame = state.catalog.games.find((candidate) =>
+    candidate && !isMultiGameAppEntry(candidate) && String(candidate.slug || "") === targetSlug
+  );
+  if (!targetGame) {
+    notice("No se encontró el juego seleccionado en el catálogo.", "error");
+    return;
+  }
+  if (appGame._isAutoMultiApp) promoteVirtualMultiApp(appGame);
+  const targetKey = normalizeWatcherNameKey(cleanName, false);
+  const next = normalizeCompatibleGamesList([
+    ...(Array.isArray(appGame.compatibleGames) ? appGame.compatibleGames : []),
+    { name: cleanName, subtitle, version: "", platform, gameSlug: targetSlug },
+  ]).map((entry) => normalizeWatcherNameKey(entry.name, false) === targetKey
+    ? { ...entry, gameSlug: targetSlug }
+    : entry);
+  appGame.compatibleGames = next;
+  let watcherChanged = false;
+  const watcher = watcherId ? watchersState.watchers.find((item) => item.id === watcherId) : null;
+  const watchers = watcher ? [watcher] : findWatchersForMultiApp(appGame);
+  for (const item of watchers) {
+    const before = (item.detectedItems || []).length;
+    item.detectedItems = (item.detectedItems || []).filter((detected) => {
+      if (itemKey && item.id === watcherId && detected.key === itemKey) return false;
+      return !(targetKey && normalizeWatcherNameKey(detected.name, false) === targetKey);
+    });
+    if (item.detectedItems.length !== before) watcherChanged = true;
+  }
+  if (watcherChanged) void enqueueWatchersSave();
+  catalogListCache = null;
+  renderMultiAppCompatEditor();
+  renderMultiAppBanner();
+  renderGameList();
+  updatePublishUi();
+  notice("«" + cleanName + "» vinculado a «" + targetGame.name + "». No se creó un port nuevo.", "success");
 }
 
 function renderMultiAppCompatEditor() {
