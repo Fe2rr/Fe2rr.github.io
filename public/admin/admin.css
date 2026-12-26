@@ -3048,8 +3048,11 @@ button {
 .multi-app-compat-row-actions {
   display: inline-flex;
   align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
   gap: 5px;
-  flex: 0 0 auto;
+  flex: 0 1 auto;
+  max-width: 100%;
 }
 
 .multi-app-compat-row.is-new-detected {
@@ -3194,7 +3197,8 @@ button {
   display: none;
 }
 .multi-app-compat-link-existing[open] {
-  flex-basis: 100%;
+  flex: 1 0 100%;
+  text-align: right;
 }
 .multi-app-compat-link-existing-controls {
   display: flex;
