@@ -31,6 +31,7 @@ export function isDualScreen(game) {
 
 export function isMultiGameApp(game) {
     if (!game) return false;
+    if (game.isAutoMultiGameApp === true) return true;
 
     // Public catalog projections may store the category at game level and omit
     // the redundant per-port platform field. Check every canonical location.
@@ -706,7 +707,10 @@ export function buildVirtualMultiGameAppGame(app, allRows = []) {
         ])
     );
     const ratingPortIds = Array.from(new Set([appPortId, ...linkedPortIds].filter(Boolean)));
-    const platforms = Array.isArray(app.platforms) ? app.platforms.filter(Boolean) : [];
+    const platforms = Array.isArray(app.platforms)
+        ? app.platforms.filter((platform) => platform && !isMultiGameAppsPlatform(platform))
+        : [];
+    const displayPlatform = platforms[0] || String(bestRow?.platform || "").trim();
 
     const latestFallback =
         bestRow?.lastUpdate ||
@@ -716,10 +720,10 @@ export function buildVirtualMultiGameAppGame(app, allRows = []) {
     return {
         name: app.name,
         slug: appSlug,
-        platform: "Multi-Game Apps",
-        platforms: ["Multi-Game Apps", ...platforms],
+        platform: displayPlatform,
+        platforms,
         year: "",
-        genre: "Multi-Game App",
+        genre: "",
         coverUrl: app.coverUrl || app.previewCovers?.[0] || "",
         description:
             app.description ||
@@ -742,7 +746,7 @@ export function buildVirtualMultiGameAppGame(app, allRows = []) {
                 controller: String(bestRow?.controller || "").trim(),
                 down: Boolean(bestRow?.down),
                 dualScreen: Boolean(bestRow?.dualScreen),
-                platform: "Multi-Game Apps",
+                platform: displayPlatform,
             },
         ],
     };
