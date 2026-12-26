@@ -957,8 +957,36 @@ export async function readAdminCatalogState(configOverrides = {}) {
     const result = await readRepoJsonFile("private/catalog-state.json", {
         configOverrides,
     });
+    const state = result.data;
+    if (state?.catalog && Array.isArray(state.catalog.games)) {
+        const shards = await Promise.all(
+            [1, 2, 3, 4].map((index) =>
+                readRepoJsonFile(`private/peanuts-native-restore-${index}.json`, {
+                    configOverrides,
+                })
+            )
+        );
+        for (const shard of shards) {
+            const entries = Array.isArray(shard.data) ? shard.data : [];
+            for (const entry of entries) {
+                if (!entry?.slug) continue;
+                const current = state.catalog.games.find((game) => game.slug === entry.slug);
+                if (!current) {
+                    state.catalog.games.push(entry);
+                    continue;
+                }
+                const ids = new Set((current.ports || []).map((port) => port.portId));
+                const restored = (entry.ports || []).filter(
+                    (port) => port.project === "peanuts-native" && !ids.has(port.portId)
+                );
+                if (restored.length) current.ports = [...(current.ports || []), ...restored];
+            }
+        }
+        const peanutsApp = state.catalog.games.find((game) => game.slug === "peanuts-native");
+        if (peanutsApp) peanutsApp.adminType = "multi-game-app";
+    }
     return {
-        state: result.data,
+        state,
         sha: result.sha,
         config: result.config,
     };
