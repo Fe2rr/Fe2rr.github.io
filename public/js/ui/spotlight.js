@@ -57,6 +57,22 @@ function shuffleInPlace(list) {
     return list;
 }
 
+function getSpotlightMosaicCovers(multiApp) {
+    if (!multiApp || !Array.isArray(multiApp.previewCovers)) return [];
+    const seen = new Set();
+    const out = [];
+    for (const raw of multiApp.previewCovers) {
+        const url = String(raw || "").trim();
+        if (!url || seen.has(url) || !isRenderableCoverUrl(url) || isCoverUrlFailed(url)) {
+            continue;
+        }
+        seen.add(url);
+        out.push(url);
+        if (out.length >= 4) break;
+    }
+    return out;
+}
+
 function buildEligibleEntries(games) {
     const multiApps = getMultiGameApps(games);
     const multiAppsBySlug = new Map();
@@ -68,10 +84,12 @@ function buildEligibleEntries(games) {
     const includedSlugs = new Set();
 
     for (const game of games) {
-        if (!hasValidCoverUrl(game) || !Array.isArray(game.ports) || game.ports.length === 0) continue;
+        if (!Array.isArray(game.ports) || game.ports.length === 0) continue;
+        const multiApp = isMultiGameApp(game) ? (multiAppsBySlug.get(game.slug) || null) : null;
+        const hasMosaic = getSpotlightMosaicCovers(multiApp).length >= 2;
+        if (!hasValidCoverUrl(game) && !hasMosaic) continue;
         const port = getRepresentativePort(game);
         if (!port) continue;
-        const multiApp = isMultiGameApp(game) ? (multiAppsBySlug.get(game.slug) || null) : null;
         if (game.slug) includedSlugs.add(game.slug);
         entries.push({ game, port, multiApp });
     }
@@ -79,7 +97,9 @@ function buildEligibleEntries(games) {
     for (const app of multiApps) {
         if (!app || app.explicitApp || !app.slug || includedSlugs.has(app.slug)) continue;
         const virtualGame = buildVirtualMultiGameAppGame(app);
-        if (!virtualGame || !hasValidCoverUrl(virtualGame) || !virtualGame.ports?.length) continue;
+        if (!virtualGame || !virtualGame.ports?.length) continue;
+        const hasMosaic = getSpotlightMosaicCovers(app).length >= 2;
+        if (!hasValidCoverUrl(virtualGame) && !hasMosaic) continue;
         const port = getRepresentativePort(virtualGame);
         if (!port) continue;
         includedSlugs.add(app.slug);
@@ -201,14 +221,14 @@ function buildFallbackPool(games) {
     );
 }
 
-function preloadSpotlightCover(game) {
-    const rawUrl = String(game?.coverUrl || "").trim();
-    if (!rawUrl || isCoverUrlFailed(rawUrl)) return;
+function preloadCoverUrl(rawUrl, width = 560) {
+    const clean = String(rawUrl || "").trim();
+    if (!clean || isCoverUrlFailed(clean)) return;
 
     const effectiveUrl =
-        getOptimizedCoverUrl(rawUrl, 560) ||
-        getCachedResolvedCoverUrl(rawUrl) ||
-        rawUrl;
+        getOptimizedCoverUrl(clean, width) ||
+        getCachedResolvedCoverUrl(clean) ||
+        clean;
     if (getMemoryCachedImageSrc(effectiveUrl)) return;
 
     if (isCacheableImageUrl(effectiveUrl)) {
@@ -220,6 +240,16 @@ function preloadSpotlightCover(game) {
     preloader.referrerPolicy = "no-referrer";
     preloader.decoding = "async";
     preloader.src = effectiveUrl;
+}
+
+function preloadSpotlightEntry(entry) {
+    if (!entry) return;
+    const mosaicCovers = entry.multiApp ? getSpotlightMosaicCovers(entry.multiApp) : [];
+    if (mosaicCovers.length >= 2) {
+        for (const url of mosaicCovers) preloadCoverUrl(url, 320);
+        return;
+    }
+    preloadCoverUrl(entry.game?.coverUrl, 560);
 }
 
 export function createSpotlightController() {
@@ -435,9 +465,9 @@ export function createSpotlightController() {
         if (queue.length <= 1) return;
         const prevIndex = (currentIndex - 1 + queue.length) % queue.length;
         const nextIndex = (currentIndex + 1) % queue.length;
-        preloadSpotlightCover(queue[nextIndex]?.game);
+        preloadSpotlightEntry(queue[nextIndex]);
         if (prevIndex !== nextIndex) {
-            preloadSpotlightCover(queue[prevIndex]?.game);
+            preloadSpotlightEntry(queue[prevIndex]);
         }
     }
 
@@ -628,7 +658,98 @@ export function createSpotlightController() {
             }
         }
 
-        if (coverImg) {
+        const mosaicCovers = entry.multiApp
+            ? getSpotlightMosaicCovers(entry.multiApp)
+            : [];
+
+        // Remove any previous collage element before rendering the next slide
+        coverFrame?.querySelector(".spotlight-mosaic")?.remove();
+        coverFrame?.classList.remove("is-mosaic");
+
+        if (mosaicCovers.length >= 2 && coverFrame) {
+            const token = ++renderToken;
+            if (coverImg) {
+                coverImg.hidden = true;
+                coverImg.removeAttribute("src");
+            }
+            coverFrame.classList.remove("is-loaded", "cover-unavailable");
+            coverFrame.classList.add("is-mosaic");
+            syncBackdropCover("");
+
+            const mosaic = document.createElement("div");
+            mosaic.className = `spotlight-mosaic is-mosaic-${mosaicCovers.length}`;
+            let loadedCount = 0;
+            let failedCount = 0;
+            let backdropSet = false;
+
+            mosaicCovers.forEach((coverUrl, idx) => {
+                const tile = document.createElement("div");
+                tile.className = "spotlight-mosaic-tile";
+                const tileImg = document.createElement("img");
+                tileImg.className = "spotlight-mosaic-img";
+                tileImg.alt = idx === 0 ? `${game.name} featured cover` : "";
+                tileImg.decoding = "async";
+                tileImg.referrerPolicy = "no-referrer";
+
+                const onTileLoaded = () => {
+                    if (token !== renderToken) return;
+                    if (tile.classList.contains("is-loaded")) return;
+                    loadedCount++;
+                    tile.classList.add("is-loaded");
+                    coverFrame.classList.add("is-loaded");
+                    if (!backdropSet) {
+                        backdropSet = true;
+                        syncBackdropCover(tileImg.currentSrc || tileImg.src);
+                    }
+                };
+                tileImg.addEventListener("load", onTileLoaded, { once: true });
+                tile.appendChild(tileImg);
+                mosaic.appendChild(tile);
+
+                loadOptimizedCoverImage(
+                    tileImg,
+                    coverUrl,
+                    () => {
+                        if (token !== renderToken) return;
+                        failedCount++;
+                        tileImg.remove();
+                        tile.classList.add("is-missing");
+                        if (failedCount >= mosaicCovers.length && loadedCount === 0) {
+                            mosaic.remove();
+                            coverFrame.classList.remove("is-mosaic", "is-loaded");
+                            if (String(game.coverUrl || "").trim() && coverImg) {
+                                coverImg.hidden = false;
+                                loadOptimizedCoverImage(
+                                    coverImg,
+                                    String(game.coverUrl).trim(),
+                                    () => {
+                                        if (token !== renderToken) return;
+                                        coverImg.hidden = true;
+                                        coverFrame.classList.add("cover-unavailable");
+                                        if (queue.length > 1) {
+                                            handleBrokenCurrentEntry(game.slug, direction);
+                                        }
+                                    },
+                                    560
+                                );
+                            } else {
+                                coverFrame.classList.add("cover-unavailable");
+                                if (queue.length > 1) {
+                                    handleBrokenCurrentEntry(game.slug, direction);
+                                }
+                            }
+                        }
+                    },
+                    320
+                );
+
+                if (tileImg.complete && tileImg.naturalWidth > 0) {
+                    onTileLoaded();
+                }
+            });
+
+            coverFrame.appendChild(mosaic);
+        } else if (coverImg) {
             const token = ++renderToken;
             coverImg.alt = `${game.name} cover`;
             coverImg.hidden = false;

@@ -3259,6 +3259,91 @@ html[data-theme="light"] .port-platform-chip {
   display: none;
 }
 
+.port-multi-app-wrap {
+  position: relative;
+  z-index: 2;
+  margin-top: 2px;
+  padding-top: 11px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.port-multi-app-link {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 44px;
+  padding: 9px 12px;
+  background: var(--surface-2);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  color: var(--text-main);
+  text-decoration: none;
+  transition:
+    background-color var(--duration-fast) var(--ease-out),
+    border-color var(--duration-fast) var(--ease-out),
+    color var(--duration-fast) var(--ease-out);
+}
+
+.port-multi-app-link:hover,
+.port-multi-app-link:focus-visible {
+  background: var(--surface-3);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.port-multi-app-icon {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--accent);
+}
+
+.port-multi-app-copy {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.port-multi-app-title {
+  font-family: var(--font-display);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.25;
+  color: var(--text-strong);
+  transition: color var(--duration-fast) var(--ease-out);
+}
+
+.port-multi-app-link:hover .port-multi-app-title,
+.port-multi-app-link:focus-visible .port-multi-app-title {
+  color: var(--accent);
+}
+
+.port-multi-app-sub {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.port-multi-app-arrow {
+  flex: 0 0 auto;
+  font-size: 14px;
+  color: var(--text-muted);
+  transition: transform var(--duration-fast) var(--ease-out), color var(--duration-fast) var(--ease-out);
+}
+
+.port-multi-app-link:hover .port-multi-app-arrow,
+.port-multi-app-link:focus-visible .port-multi-app-arrow {
+  color: var(--accent);
+  transform: translateX(3px);
+}
+
 @media (max-width: 760px) {
   .app-compat-platform-grid {
     grid-template-columns: 1fr;

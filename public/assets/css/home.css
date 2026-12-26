@@ -1887,6 +1887,75 @@ html[data-theme="light"] .spotlight-cover {
   border-color: var(--border-strong);
 }
 
+.spotlight-cover-frame.is-mosaic {
+  aspect-ratio: 3 / 4;
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.44);
+  background: rgba(10, 22, 17, 0.9);
+  transition:
+    transform 240ms var(--ease-out),
+    border-color var(--duration-fast) var(--ease-out);
+}
+
+html[data-theme="amoled"] .spotlight-cover-frame.is-mosaic {
+  background: #000000;
+}
+
+html[data-theme="light"] .spotlight-cover-frame.is-mosaic {
+  background: #dce8e4;
+  border-color: var(--border-medium);
+  box-shadow: 0 10px 24px rgba(11, 31, 28, 0.16);
+}
+
+.spotlight-card:hover .spotlight-cover-frame.is-mosaic {
+  transform: scale(1.03);
+  border-color: var(--border-strong);
+}
+
+.spotlight-mosaic {
+  display: grid;
+  gap: 2px;
+  width: 100%;
+  height: 100%;
+}
+
+.spotlight-mosaic.is-mosaic-2 {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-rows: 1fr;
+}
+
+.spotlight-mosaic.is-mosaic-3 {
+  grid-template-columns: 1.15fr 1fr;
+  grid-template-rows: repeat(2, minmax(0, 1fr));
+}
+
+.spotlight-mosaic.is-mosaic-3 .spotlight-mosaic-tile:first-child {
+  grid-row: 1 / -1;
+}
+
+.spotlight-mosaic.is-mosaic-4 {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-rows: repeat(2, minmax(0, 1fr));
+}
+
+.spotlight-mosaic-tile {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--surface-2);
+}
+
+.spotlight-mosaic-img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center;
+}
+
 .spotlight-body {
   grid-area: body;
   align-self: start;

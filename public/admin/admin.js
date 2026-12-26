@@ -2625,6 +2625,10 @@ function parseMarkdownWatcherEntries(text) {
     if (hMatch) {
       currentHeading = stripMarkdownText(hMatch[1]);
     }
+    const summaryMatch = lines[i].match(/<summary[^>]*>([\s\S]*?)<\/summary>/i);
+    if (summaryMatch) {
+      currentHeading = stripMarkdownText(summaryMatch[1].replace(/<[^>]+>/g, " "));
+    }
     const headerLine = lines[i].trim();
     const sepLine = lines[i + 1].trim();
     if (!headerLine.startsWith("|") || !/^\|[\s:|-]+\|?$/.test(sepLine)) continue;
@@ -2638,24 +2642,35 @@ function parseMarkdownWatcherEntries(text) {
     const titleIdCol = headers.findIndex((h) => /^(?:title\s*id|titleid|tid|id)$/.test(h));
     const statusCol = headers.findIndex((h) => /^(?:status|state|compat|compatibility|estado)/.test(h));
     const headingSwitch2 = /\bswitch\s*2\b/i.test(currentHeading) && !/\bswitch\s*1\b/i.test(currentHeading);
+    const headingSwitch1 = /\bswitch(?:\s*1)?\b/i.test(currentHeading) && !/\bswitch\s*2\b/i.test(currentHeading);
 
     let j = i + 2;
     while (j < lines.length && lines[j].trim().startsWith("|")) {
       const cells = lines[j].trim().replace(/^\||\|$/g, "").split("|");
       if (cells[nameCol]) {
+        const rawNameCell = cells[nameCol];
+        const linkTidMatch = rawNameCell.match(/\b(0[14]00[0-9a-f]{12})\b/i);
+        const linkTid = linkTidMatch ? linkTidMatch[1].toUpperCase() : "";
         const versionVal = versionCol >= 0 && cells[versionCol] ? stripMarkdownText(cells[versionCol]) : "";
         const profileVal = profileCol >= 0 && cells[profileCol] ? stripMarkdownText(cells[profileCol]) : "";
         const titleIdVal = titleIdCol >= 0 && cells[titleIdCol] ? stripMarkdownText(cells[titleIdCol]) : "";
         const statusVal = statusCol >= 0 && cells[statusCol] ? stripMarkdownText(cells[statusCol]) : "";
         const subtitle = [versionVal, profileVal, statusVal, titleIdVal].filter(Boolean).join(" · ");
-        const isSwitch2 = headingSwitch2 ||
-          /\bswitch\s*2\b/i.test(versionVal) ||
-          /\bswitch\s*2\b/i.test(profileVal) ||
-          /^0400[0-9a-f]{12}$/i.test(titleIdVal);
-        addEntry(cells[nameCol], subtitle, {
+        const effectiveCellTid = /^[0-9a-f]{16}$/i.test(titleIdVal) ? titleIdVal.toUpperCase() : linkTid;
+        const isSwitch2 = /^0400[0-9a-f]{12}$/i.test(effectiveCellTid) ||
+          (!/^0100[0-9a-f]{12}$/i.test(effectiveCellTid) && (
+            headingSwitch2 ||
+            /\bswitch\s*2\b/i.test(versionVal) ||
+            /\bswitch\s*2\b/i.test(profileVal)
+          ));
+        const isSwitch1 = !isSwitch2 && (
+          /^0100[0-9a-f]{12}$/i.test(effectiveCellTid) ||
+          headingSwitch1
+        );
+        addEntry(rawNameCell, subtitle, {
           titleId: /^[0-9a-f]{16}$/i.test(titleIdVal) ? titleIdVal.toUpperCase() : "",
           key: /^[0-9a-f]{16}$/i.test(titleIdVal) ? titleIdVal.toUpperCase() : "",
-          platformHint: isSwitch2 ? "Nintendo Switch 2" : "",
+          platformHint: isSwitch2 ? "Nintendo Switch 2" : (isSwitch1 ? "Nintendo Switch" : ""),
         });
       }
       j++;
@@ -3218,6 +3233,10 @@ function resolveDefaultPlatformForWatcher(watcher, item = null) {
     const sw2 = platforms.find((p) => norm(p) === "nintendo switch 2") ||
       platforms.find((p) => norm(p).includes("switch 2"));
     if (sw2) return sw2;
+  }
+  if (hint === "nintendo switch") {
+    const sw = platforms.find((p) => norm(p) === "nintendo switch");
+    if (sw) return sw;
   }
 
   const preferred = String(watcher?.defaultPlatform || "").trim();
