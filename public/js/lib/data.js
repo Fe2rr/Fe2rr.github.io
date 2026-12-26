@@ -62,6 +62,63 @@ async function fetchCatalogVersion() {
     }
 }
 
+async function mergePeanutsNativeRestore(doc) {
+    const shards = await Promise.all(
+        [1, 2, 3, 4].map(async (index) => {
+            const url = new URL(
+                `../../assets/data/peanuts-native-restore-${index}.json`,
+                import.meta.url
+            );
+            const response = await fetch(url.toString(), { cache: "default" });
+            if (!response.ok) return [];
+            const entries = await response.json();
+            return Array.isArray(entries) ? entries : [];
+        })
+    );
+
+    const games = Array.isArray(doc.games) ? doc.games : [];
+    for (const entry of shards.flat()) {
+        if (!entry?.slug) continue;
+        const current = games.find((game) => game.slug === entry.slug);
+        if (!current) {
+            games.push(entry);
+            continue;
+        }
+        const ids = new Set((current.ports || []).map((port) => port.portId));
+        const restored = (entry.ports || []).filter(
+            (port) => port.project === "peanuts-native" && !ids.has(port.portId)
+        );
+        if (restored.length) current.ports = [...(current.ports || []), ...restored];
+    }
+    doc.games = games;
+}
+
+function hideAdminOnlyMultiGameCategory(doc) {
+    const isAdminCategory = (value) =>
+        /^multi[\\s-]?game apps$/i.test(String(value || "").trim());
+    for (const game of doc.games || []) {
+        const candidates = [
+            ...(Array.isArray(game.platforms) ? game.platforms : []),
+            ...(Array.isArray(game.ports) ? game.ports.map((port) => port.platform) : []),
+        ].filter((value) => value && !isAdminCategory(value));
+        if (isAdminCategory(game.platform)) game.platform = candidates[0] || "";
+        if (Array.isArray(game.platforms)) {
+            game.platforms = game.platforms.filter((value) => !isAdminCategory(value));
+        }
+        if (/^multi[\\s-]?game app$/i.test(String(game.genre || "").trim())) {
+            game.genre = "";
+        }
+        for (const port of game.ports || []) {
+            if (isAdminCategory(port.platform)) {
+                port.platform = game.platform || candidates[0] || "";
+            }
+        }
+    }
+    if (Array.isArray(doc.platformOrder)) {
+        doc.platformOrder = doc.platformOrder.filter((value) => !isAdminCategory(value));
+    }
+}
+
 async function fetchStaticJsonCatalog({ forceRefresh = false } = {}) {
     const urls = getCatalogUrls();
     let lastError = null;
@@ -100,6 +157,9 @@ async function fetchStaticJsonCatalog({ forceRefresh = false } = {}) {
             if (!doc || !Array.isArray(doc.games)) {
                 throw new Error("Catalog JSON is invalid.");
             }
+
+            await mergePeanutsNativeRestore(doc);
+            hideAdminOnlyMultiGameCategory(doc);
 
             lastLoadedVersion =
                 fetchedVersion || String(doc.updatedAt || "").trim();
