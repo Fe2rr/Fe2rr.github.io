@@ -250,6 +250,7 @@ export function findGamesUsingApp(
                           projectKeys.has(normalizeProjectKey(row?.project))
                       )
                     : [];
+            const gameRow = matchingRows[0] || null;
             const matchingRow = linkedGameSlug
                 ? platformAndProjectMatches[0] || appProjectMatches[0] || null
                 : platformAndProjectMatches[0] ||
@@ -269,12 +270,12 @@ export function findGamesUsingApp(
                     typeof entry === "object" && entry
                         ? String(entry.version ?? "").trim()
                         : "",
-                platform: entryPlatform || String(matchingRow?.platform ?? "").trim(),
-                year: String(matchingRow?.year ?? "").trim(),
+                platform: entryPlatform || String(matchingRow?.platform ?? gameRow?.platform ?? "").trim(),
+                year: String(gameRow?.year ?? "").trim(),
                 slug: linkedGameSlug || String(matchingRow?.slug ?? createSlug(gameName)),
                 portId: String(matchingRow?.portId ?? "").trim() ||
                     (appSlug ? buildCompatGamePortId(appSlug, gameName) : ""),
-                coverUrl: String(matchingRow?.coverUrl ?? "").trim(),
+                coverUrl: String(gameRow?.coverUrl ?? "").trim(),
                 linked: Boolean(linkedGameSlug || matchingRow),
             });
         }
