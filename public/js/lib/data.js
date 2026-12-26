@@ -95,7 +95,7 @@ async function mergePeanutsNativeRestore(doc) {
 
 function hideAdminOnlyMultiGameCategory(doc) {
     const isAdminCategory = (value) =>
-        /^multi[\\s-]?game apps$/i.test(String(value || "").trim());
+        /^multi[\s-]?game apps$/i.test(String(value || "").trim());
     for (const game of doc.games || []) {
         const candidates = [
             ...(Array.isArray(game.platforms) ? game.platforms : []),
@@ -105,7 +105,7 @@ function hideAdminOnlyMultiGameCategory(doc) {
         if (Array.isArray(game.platforms)) {
             game.platforms = game.platforms.filter((value) => !isAdminCategory(value));
         }
-        if (/^multi[\\s-]?game app$/i.test(String(game.genre || "").trim())) {
+        if (/^multi[\s-]?game app$/i.test(String(game.genre || "").trim())) {
             game.genre = "";
         }
         for (const port of game.ports || []) {
