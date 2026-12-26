@@ -215,10 +215,16 @@ export function findGamesUsingApp(
             const entryKey = `${normalizedGameName}::${entryPlatformKey}`;
             if (gamesUsingApp.has(entryKey)) continue;
 
+            const linkedGameSlug =
+                typeof entry === "object" && entry
+                    ? String(entry.gameSlug ?? "").trim()
+                    : "";
             const matchingRows = Array.isArray(allRows)
                 ? allRows.filter(
                       (row) =>
-                          normalizeText(row?.game) === normalizedGameName &&
+                          (linkedGameSlug
+                              ? String(row?.slug ?? "").trim() === linkedGameSlug
+                              : normalizeText(row?.game) === normalizedGameName) &&
                           String(row?.portId ?? "").trim()
                   )
                 : [];
@@ -244,13 +250,15 @@ export function findGamesUsingApp(
                           projectKeys.has(normalizeProjectKey(row?.project))
                       )
                     : [];
-            const matchingRow =
-                platformAndProjectMatches[0] ||
-                platformMatches[0] ||
-                appProjectMatches[0] ||
-                (!entryPlatformKey && matchingRows.length === 1
-                    ? matchingRows[0]
-                    : null);
+            const gameRow = matchingRows[0] || null;
+            const matchingRow = linkedGameSlug
+                ? platformAndProjectMatches[0] || appProjectMatches[0] || null
+                : platformAndProjectMatches[0] ||
+                  platformMatches[0] ||
+                  appProjectMatches[0] ||
+                  (!entryPlatformKey && matchingRows.length === 1
+                      ? matchingRows[0]
+                      : null);
 
             gamesUsingApp.set(entryKey, {
                 name: gameName,
@@ -262,13 +270,13 @@ export function findGamesUsingApp(
                     typeof entry === "object" && entry
                         ? String(entry.version ?? "").trim()
                         : "",
-                platform: entryPlatform || String(matchingRow?.platform ?? "").trim(),
-                year: String(matchingRow?.year ?? "").trim(),
-                slug: String(matchingRow?.slug ?? createSlug(gameName)),
+                platform: entryPlatform || String(matchingRow?.platform ?? gameRow?.platform ?? "").trim(),
+                year: String(gameRow?.year ?? "").trim(),
+                slug: linkedGameSlug || String(matchingRow?.slug ?? createSlug(gameName)),
                 portId: String(matchingRow?.portId ?? "").trim() ||
                     (appSlug ? buildCompatGamePortId(appSlug, gameName) : ""),
-                coverUrl: String(matchingRow?.coverUrl ?? "").trim(),
-                linked: Boolean(matchingRow),
+                coverUrl: String(gameRow?.coverUrl ?? "").trim(),
+                linked: Boolean(linkedGameSlug || matchingRow),
             });
         }
         return Array.from(gamesUsingApp.values()).sort((a, b) =>

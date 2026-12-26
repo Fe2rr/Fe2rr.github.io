@@ -6,7 +6,7 @@
  * so visitors download it again only when the catalog actually changes.
  */
 
-import { hydrateCatalog } from "./catalog-schema.js?v=3";
+import { hydrateCatalog } from "./catalog-schema.js?v=4";
 import { resolveCatalogApiBase } from "./config.js?v=2";
 
 let catalogPromise = null;

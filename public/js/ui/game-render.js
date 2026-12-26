@@ -35,7 +35,7 @@ import {
     getMultiGameApps,
     buildProjectToMultiAppMap,
     resolveMultiGameAppForPort,
-} from "./multi-game-apps.js?v=15";
+} from "./multi-game-apps.js?v=16";
 import {
     COMPAT_STATUSES,
     COMPAT_INPUT_METHODS,
@@ -3845,7 +3845,13 @@ export function displayGame(
                     item.compatibleGames.some((entry) => {
                         const compatibleName =
                             typeof entry === "string" ? entry : entry?.name;
-                        return normalizeText(compatibleName) === normalizeText(game.name);
+                        const linkedGameSlug =
+                            typeof entry === "object" && entry
+                                ? String(entry.gameSlug || "").trim()
+                                : "";
+                        return linkedGameSlug
+                            ? linkedGameSlug === String(game.slug || "")
+                            : normalizeText(compatibleName) === normalizeText(game.name);
                     })
             )
             .map((item) => ({
