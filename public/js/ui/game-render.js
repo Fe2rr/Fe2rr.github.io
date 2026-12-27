@@ -3479,6 +3479,29 @@ function displayPortCard(
         card.appendChild(linkSection);
     }
 
+    if (
+        matchedMultiApp?.explicitApp &&
+        Array.isArray(matchedMultiApp.games) &&
+        matchedMultiApp.games.length > 0 &&
+        matchedMultiApp.slug
+    ) {
+        const moreGamesLink = document.createElement("a");
+        moreGamesLink.className = "port-app-games-link";
+        moreGamesLink.href = `./?game=${encodeURIComponent(matchedMultiApp.slug)}`;
+        moreGamesLink.textContent = "Play more games with this app →";
+        moreGamesLink.style.display = "inline-flex";
+        moreGamesLink.style.alignItems = "center";
+        moreGamesLink.style.justifyContent = "center";
+        moreGamesLink.style.marginTop = "12px";
+        moreGamesLink.style.padding = "9px 13px";
+        moreGamesLink.style.borderRadius = "9px";
+        moreGamesLink.style.border = "1px solid var(--border-color, rgba(148,163,184,.35))";
+        moreGamesLink.style.fontWeight = "600";
+        moreGamesLink.style.textDecoration = "none";
+        moreGamesLink.addEventListener("click", (event) => event.stopPropagation());
+        card.appendChild(moreGamesLink);
+    }
+
     return card;
 }
 
@@ -3531,6 +3554,7 @@ export function displayGame(
     const multiApps = Array.isArray(options?.games)
         ? getMultiGameApps(options.games)
         : [];
+    const originalGamePorts = Array.isArray(game.ports) ? game.ports : [];
     const appListPorts = !isAppEntry
         ? multiApps.flatMap((app) => {
               if (!app?.explicitApp || !Array.isArray(app.games)) return [];
@@ -3540,24 +3564,46 @@ export function displayGame(
                       : normalizeText(entry?.name) === normalizeText(game.name)
               );
               if (!listedGame) return [];
+
+              const appProjectKeys = new Set(
+                  [app.name, ...(Array.isArray(app.projectAliases) ? app.projectAliases : [])]
+                      .map((value) => normalizeText(value))
+                      .filter(Boolean)
+              );
+              const existingAppPort = originalGamePorts.find((port) =>
+                  appProjectKeys.has(normalizeText(port?.project))
+              );
+              const virtualPortId = buildCompatGamePortId(app.slug, game.name);
+
+              // Reuse an existing app port card when present, using the same
+              // per-game ID as the app list so compatibility reports stay in sync.
               return [{
-                  portId: buildCompatGamePortId(app.slug, game.name),
+                  ...(existingAppPort || {}),
+                  portId: virtualPortId,
                   project: app.name,
-                  developer: Array.isArray(app.developers) ? app.developers.join(", ") : "",
-                  version: String(listedGame.version || "").trim(),
-                  lastUpdate: app.latestUpdate instanceof Date
-                      ? app.latestUpdate.toISOString().slice(0, 10)
-                      : "",
-                  url: String(app.url || "").trim(),
-                  platform: String(listedGame.platform || ""),
-                  controller: "",
-                  down: false,
-                  dualScreen: false,
+                  developer: existingAppPort?.developer ||
+                      (Array.isArray(app.developers) ? app.developers.join(", ") : ""),
+                  version: String(existingAppPort?.version || listedGame.version || "").trim(),
+                  lastUpdate: String(existingAppPort?.lastUpdate ||
+                      (app.latestUpdate instanceof Date ? app.latestUpdate.toISOString().slice(0, 10) : "")),
+                  url: String(existingAppPort?.url || app.url || "").trim(),
+                  platform: String(existingAppPort?.platform || listedGame.platform || ""),
+                  controller: existingAppPort?.controller || "",
+                  down: Boolean(existingAppPort?.down),
+                  dualScreen: Boolean(existingAppPort?.dualScreen),
                   isAppListPort: true,
               }];
           })
         : [];
-    const displayPorts = [...(game.ports || []), ...appListPorts];
+    const appProjectKeysForGame = new Set(
+        appListPorts.map((port) => normalizeText(port.project)).filter(Boolean)
+    );
+    const displayPorts = [
+        ...originalGamePorts.filter((port) =>
+            !appProjectKeysForGame.has(normalizeText(port?.project))
+        ),
+        ...appListPorts,
+    ];
     const portCount = displayPorts.length;
     statusElement.textContent = `${portCount} ${portCount === 1 ? "port" : "ports"}`;
     statusElement.classList.add("sr-only");
