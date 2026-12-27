@@ -79,6 +79,7 @@ export function createGameViewController() {
         document.title = `${game.name} — NAPL`;
         status.textContent = "";
         if (portsHeader) portsHeader.hidden = true;
+        const skeletonStartedAt = performance.now();
         renderGameDetailSkeletons(gameHeader, portList, Math.max(1, Math.min(game.ports?.length || 2, 3)));
         cancelPendingVisit = registerGameVisit(game.popularityKey || game.name);
 
@@ -147,6 +148,13 @@ export function createGameViewController() {
                 loadPortRatings(),
                 loadGameCompatibility(compatTargetIds),
             ]);
+
+            // Keep the game-detail placeholders visible long enough to be perceived,
+            // even when cached API responses resolve almost immediately.
+            const remainingSkeletonMs = 400 - (performance.now() - skeletonStartedAt);
+            if (remainingSkeletonMs > 0) {
+                await new Promise((resolve) => setTimeout(resolve, remainingSkeletonMs));
+            }
 
             if (requestId !== activeRequestId) return;
 
