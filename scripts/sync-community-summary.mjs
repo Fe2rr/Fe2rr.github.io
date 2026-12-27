@@ -63,6 +63,10 @@ export function mergeLinkReportsDocument(existingDoc, incomingReports) {
       updated_at: nextUpdatedAt,
       status,
       resolved_at: status === "resolved" ? (prev?.resolved_at || null) : null,
+      has_account: Boolean(raw.has_account ?? prev?.has_account),
+      ...(status === "resolved" && prev?.resolution_note
+        ? { resolution_note: String(prev.resolution_note) }
+        : {}),
     });
   }
 

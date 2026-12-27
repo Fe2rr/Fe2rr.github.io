@@ -723,8 +723,33 @@ html[data-theme="light"] .notification-item-thumb {
   color: var(--gold);
 }
 
+.notification-type-tag.is-report-reply {
+  background: rgba(96, 165, 250, 0.18);
+  color: #93c5fd;
+}
+
 html[data-theme="light"] .notification-type-tag.is-port-update {
   background: rgba(180, 83, 9, 0.12);
+}
+
+html[data-theme="light"] .notification-type-tag.is-report-reply {
+  background: rgba(29, 78, 216, 0.12);
+  color: #1d4ed8;
+}
+
+.notification-item-thumb.is-report-reply {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(96, 165, 250, 0.16);
+  color: #93c5fd;
+  font-size: 18px;
+  font-weight: 800;
+}
+
+html[data-theme="light"] .notification-item-thumb.is-report-reply {
+  background: rgba(29, 78, 216, 0.12);
+  color: #1d4ed8;
 }
 
 .notification-item-time {
@@ -753,6 +778,11 @@ html[data-theme="light"] .notification-type-tag.is-port-update {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.notification-item-detail.is-wrapped {
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .notification-item-dismiss {

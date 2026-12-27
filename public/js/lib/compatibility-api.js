@@ -1819,11 +1819,16 @@ export function createCompatibilityActions() {
             }
 
             const submitPayload = async (bodyPayload) => {
+                const headers = {
+                    "Content-Type": "application/json",
+                };
+                const accessToken = await getAccessToken().catch(() => "");
+                if (accessToken) {
+                    headers.Authorization = `Bearer ${accessToken}`;
+                }
                 const response = await fetch(REPORT_LINK_API_URL, {
                     method: "POST",
-                    headers: {
-                        "Content-Type": "application/json",
-                    },
+                    headers,
                     body: JSON.stringify(bodyPayload),
                     cache: "no-store",
                 });

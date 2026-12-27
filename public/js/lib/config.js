@@ -15,6 +15,7 @@ export const POPULARITY_API_BASE = `${SUPABASE_FUNCTIONS_BASE}/popularity`;
 export const COMPATIBILITY_API_URL = `${SUPABASE_FUNCTIONS_BASE}/compatibility`;
 export const REPORT_LINK_API_URL = `${SUPABASE_FUNCTIONS_BASE}/report-link`;
 export const ACCOUNT_API_URL = `${SUPABASE_FUNCTIONS_BASE}/account`;
+export const COMMUNITY_SYNC_API_URL = `${SUPABASE_FUNCTIONS_BASE}/community-sync`;
 
 export const GITHUB_ADMIN_DEFAULTS = {
     dataRepo: "Fe2rr/NAPL-Data",

@@ -125,6 +125,15 @@ async function handleSnapshot() {
 }
 
 
+function cleanShortText(value: unknown, maxLen: number): string {
+  return String(value ?? "").replace(/\s+/g, " ").trim().slice(0, maxLen);
+}
+
+function isSafeReportId(value: unknown): boolean {
+  const s = String(value ?? "").trim();
+  return /^[0-9a-f-]{1,64}$/i.test(s);
+}
+
 Deno.serve(async (request: Request) => {
   if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: corsHeaders });
 
@@ -139,18 +148,119 @@ Deno.serve(async (request: Request) => {
 
   try {
     if (request.method === "GET" && url.pathname.endsWith("/admin-dashboard")) {
-      const [snapshotResponse, reports] = await Promise.all([
+      const [snapshotResponse, rawReports] = await Promise.all([
         handleSnapshot(),
-        dbRequest("link_reports?select=id,port_id,reason,note,url,created_at,updated_at&order=updated_at.desc&limit=100"),
+        dbRequest("link_reports?select=id,port_id,reason,note,url,created_at,updated_at,user_id&order=updated_at.desc&limit=100"),
       ]);
       if (!snapshotResponse.ok) {
         throw new Error("Could not assemble community dashboard.");
       }
       const snapshot = await snapshotResponse.json();
+      const reports = Array.isArray(rawReports)
+        ? rawReports.map((row) => {
+            const entry = (row && typeof row === "object" ? row : {}) as Record<string, unknown>;
+            const { user_id: userId, ...safe } = entry;
+            return {
+              ...safe,
+              has_account: Boolean(userId),
+            };
+          })
+        : [];
       return json({
         success: true,
         snapshot,
-        reports: Array.isArray(reports) ? reports : [],
+        reports,
+      }, 200, { "Cache-Control": "no-store" });
+    }
+    if (request.method === "POST" && url.pathname.endsWith("/resolve-report-notify")) {
+      const rawText = await request.text();
+      if (new TextEncoder().encode(rawText).byteLength > 8192) {
+        return json({ success: false, error: "body_too_large" }, 413, { "Cache-Control": "no-store" });
+      }
+      let body: Record<string, unknown>;
+      try {
+        const parsed = JSON.parse(rawText || "{}");
+        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+          return json({ success: false, error: "invalid_json" }, 400, { "Cache-Control": "no-store" });
+        }
+        body = parsed as Record<string, unknown>;
+      } catch {
+        return json({ success: false, error: "invalid_json" }, 400, { "Cache-Control": "no-store" });
+      }
+
+      const reportIds = Array.isArray(body.report_ids)
+        ? [...new Set(body.report_ids.map((v) => String(v ?? "").trim()).filter(isSafeReportId))].slice(0, 50)
+        : [];
+      if (reportIds.length === 0) {
+        return json({ success: false, error: "missing_report_ids" }, 400, { "Cache-Control": "no-store" });
+      }
+
+      const customMessage = cleanShortText(body.message, 500);
+      const message = customMessage || "Your report has been reviewed and closed.";
+      const portName = cleanShortText(body.port_name, 80);
+      const gameSlug = cleanShortText(body.game_slug, 160);
+      const gameName = cleanShortText(body.game_name, 160);
+      const title = cleanShortText(body.title, 120) || "Report resolved";
+
+      const inFilter = reportIds.map((id) => encodeURIComponent(id)).join(",");
+      const rowsRaw = await dbRequest(
+        `link_reports?id=in.(${inFilter})&select=id,user_id,port_id,reason`,
+        "GET",
+      );
+      const rows = Array.isArray(rowsRaw) ? rowsRaw as Array<Record<string, unknown>> : [];
+      const rowsWithUser = rows.filter((row) => typeof row.user_id === "string" && row.user_id.trim());
+
+      const payload = rowsWithUser.map((row) => {
+        const reportId = String(row.id ?? "").trim();
+        const reason = cleanShortText(row.reason, 80);
+        const detail = customMessage
+          ? message
+          : [reason ? `${reason} —` : "", message].filter(Boolean).join(" ").trim();
+        const finalTitle = portName ? `${title} · ${portName}`.slice(0, 120) : title;
+        return {
+          user_id: String(row.user_id).trim(),
+          kind: "report_resolved",
+          report_key: `id:${reportId}`,
+          port_id: cleanShortText(row.port_id, 120),
+          game_slug: gameSlug,
+          game_name: gameName,
+          title: finalTitle,
+          message: detail.slice(0, 500),
+        };
+      });
+
+      let notified = 0;
+      if (payload.length > 0) {
+        const reportKeysFilter = [...new Set(payload.map((item) => encodeURIComponent(item.report_key)))].join(",");
+        const existingRaw = await dbRequest(
+          `user_notifications?report_key=in.(${reportKeysFilter})&select=user_id,report_key`,
+          "GET",
+        );
+        const existingSet = new Set(
+          (Array.isArray(existingRaw) ? existingRaw : []).map((row) => {
+            const entry = (row && typeof row === "object" ? row : {}) as Record<string, unknown>;
+            return `${String(entry.user_id || "")}::${String(entry.report_key || "")}`;
+          }),
+        );
+        const toInsert = payload.filter(
+          (item) => !existingSet.has(`${item.user_id}::${item.report_key}`),
+        );
+        if (toInsert.length > 0) {
+          const inserted = await dbRequest(
+            "user_notifications",
+            "POST",
+            toInsert,
+            { Prefer: "return=representation" },
+          );
+          notified = Array.isArray(inserted) ? inserted.length : toInsert.length;
+        }
+      }
+
+      return json({
+        success: true,
+        matched: rows.length,
+        withAccount: rowsWithUser.length,
+        notified,
       }, 200, { "Cache-Control": "no-store" });
     }
     if (request.method === "GET" && url.pathname.endsWith("/community-snapshot")) {

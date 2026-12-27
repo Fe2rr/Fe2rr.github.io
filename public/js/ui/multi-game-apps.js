@@ -432,6 +432,10 @@ export function getMultiGameApps(games) {
                             ) {
                                 app.platforms.add(normalizePlatformLabel(compatiblePlatform));
                             }
+                            const compatibleGameSlug =
+                                typeof entry === "object" && entry
+                                    ? String(entry.gameSlug ?? "").trim()
+                                    : "";
                             app.compatibleGames.set(compatibleKey, {
                                 name: cName,
                                 subtitle:
@@ -443,6 +447,7 @@ export function getMultiGameApps(games) {
                                         ? String(entry.version ?? "").trim()
                                         : "",
                                 platform: compatiblePlatform,
+                                ...(compatibleGameSlug ? { gameSlug: compatibleGameSlug } : {}),
                                 linked: false,
                             });
                         }

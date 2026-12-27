@@ -14,7 +14,10 @@ import {
     parseGithubRepo,
     parseGitlabProject,
 } from "./source-parsers.js";
-import { LOOKUP_METADATA_API_URL } from "./config.js?v=2";
+import {
+    COMMUNITY_SYNC_API_URL,
+    LOOKUP_METADATA_API_URL,
+} from "./config.js?v=2";
 
 const LEGACY_PAT_SESSION_KEY = "napl_github_pat_v1";
 const VAULT_STORAGE_KEY = "napl_github_vault_v1";
@@ -548,9 +551,11 @@ function projectCompatibleGames(rawList) {
             const subtitle = String(entry.subtitle ?? "").trim();
             const version = String(entry.version ?? "").trim();
             const platform = String(entry.platform ?? "").trim();
+            const gameSlug = String(entry.gameSlug ?? "").trim();
             if (subtitle) item.subtitle = subtitle;
             if (version) item.version = version;
             if (platform) item.platform = platform;
+            if (gameSlug) item.gameSlug = gameSlug;
         }
         out.push(item);
     }
@@ -1736,6 +1741,8 @@ function normalizeLinkReportEntry(item) {
         updated_at: String(item?.updated_at || item?.created_at || ""),
         status: item?.status === "resolved" ? "resolved" : "pending",
         resolved_at: item?.resolved_at ? String(item.resolved_at) : null,
+        has_account: Boolean(item?.has_account),
+        resolution_note: String(item?.resolution_note || "").trim().slice(0, 500),
     };
 }
 
@@ -1754,7 +1761,7 @@ export async function triggerCommunitySummarySync(options = {}) {
 export async function updateCommunityLinkReportStatus(
     reportKeyOrKeys,
     nextStatus,
-    { pat, configOverrides = {} } = {}
+    { pat, configOverrides = {}, resolutionNote = "" } = {}
 ) {
     const token = pat || getStoredGithubPat();
     if (!token) {
@@ -1779,6 +1786,7 @@ export async function updateCommunityLinkReportStatus(
         ? reportsRes.data
         : { version: 1, updatedAt: "", reports: [] };
     const normalizedStatus = nextStatus === "resolved" ? "resolved" : "pending";
+    const cleanResolutionNote = String(resolutionNote || "").replace(/\s+/g, " ").trim().slice(0, 500);
     const nowIso = new Date().toISOString();
 
     let updatedCount = 0;
@@ -1792,6 +1800,7 @@ export async function updateCommunityLinkReportStatus(
             ...entry,
             status: normalizedStatus,
             resolved_at: normalizedStatus === "resolved" ? nowIso : null,
+            resolution_note: normalizedStatus === "resolved" ? cleanResolutionNote : "",
         };
     });
 
@@ -1832,6 +1841,51 @@ export async function updateCommunityLinkReportStatus(
             reportKey: getLinkReportKey(entry),
         })),
     };
+}
+
+export async function sendLinkReportResolutionNotifications(
+    reportIds,
+    { message = "", gameSlug = "", gameName = "", portName = "", title = "", pat } = {}
+) {
+    const token = pat || getStoredGithubPat();
+    if (!token) {
+        throw new Error("Sesión GitHub requerida para notificar usuarios.");
+    }
+    const cleanIds = [...new Set(
+        (Array.isArray(reportIds) ? reportIds : [reportIds])
+            .map((id) => String(id ?? "").trim())
+            .filter((id) => /^[0-9a-f-]{1,64}$/i.test(id))
+    )];
+    if (cleanIds.length === 0) {
+        return { success: true, matched: 0, withAccount: 0, notified: 0, skipped: true };
+    }
+    const response = await fetch(`${COMMUNITY_SYNC_API_URL}/resolve-report-notify`, {
+        method: "POST",
+        headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+            report_ids: cleanIds,
+            message: String(message || "").replace(/\s+/g, " ").trim().slice(0, 500),
+            game_slug: String(gameSlug || "").trim().slice(0, 160),
+            game_name: String(gameName || "").trim().slice(0, 160),
+            port_name: String(portName || "").trim().slice(0, 80),
+            title: String(title || "").trim().slice(0, 120),
+        }),
+        cache: "no-store",
+    });
+    const raw = await response.text();
+    let data = {};
+    try {
+        data = raw ? JSON.parse(raw) : {};
+    } catch {
+        throw new Error("Respuesta inválida del servidor de notificaciones.");
+    }
+    if (!response.ok || !data?.success) {
+        throw new Error(data?.error || `No se pudo notificar (HTTP ${response.status}).`);
+    }
+    return data;
 }
 
 export async function readPendingLinkReports({ pat, configOverrides = {} } = {}) {

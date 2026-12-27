@@ -738,6 +738,93 @@ Deno.serve(async (request: Request) => {
       return json(result || { ok: true });
     }
 
+    if (request.method === "GET" && path === "notifications") {
+      const res = await restRequest(
+        `/rest/v1/user_notifications?user_id=eq.${encodeURIComponent(userId)}&dismissed_at=is.null&select=id,kind,report_key,port_id,game_slug,game_name,title,message,read_at,created_at&order=created_at.desc&limit=50`,
+      );
+      if (!res.ok) {
+        console.error("Failed reading user_notifications:", res.status, res.data);
+        return json({ error: "notifications_read_failed" }, 500);
+      }
+      return json({
+        notifications: Array.isArray(res.data) ? res.data : [],
+      });
+    }
+
+    if (request.method === "PATCH" && path === "notifications") {
+      const body = await readJsonBody(request, 2048);
+      if (!body) return json({ error: "invalid_json" }, 400);
+      const nowIso = new Date().toISOString();
+      if (body.all === true) {
+        const res = await restRequest(
+          `/rest/v1/user_notifications?user_id=eq.${encodeURIComponent(userId)}&read_at=is.null&dismissed_at=is.null`,
+          {
+            method: "PATCH",
+            body: JSON.stringify({ read_at: nowIso }),
+            headers: { Prefer: "return=minimal" },
+          },
+        );
+        if (!res.ok) {
+          console.error("Failed marking all notifications read:", res.status, res.data);
+          return json({ error: "notifications_update_failed" }, 500);
+        }
+        return json({ ok: true, read_at: nowIso });
+      }
+      const id = cleanText(body.id, 64);
+      if (!/^[0-9a-f-]{32,36}$/i.test(id)) {
+        return json({ error: "invalid_notification_id" }, 400);
+      }
+      const res = await restRequest(
+        `/rest/v1/user_notifications?id=eq.${encodeURIComponent(id)}&user_id=eq.${encodeURIComponent(userId)}`,
+        {
+          method: "PATCH",
+          body: JSON.stringify({ read_at: nowIso }),
+          headers: { Prefer: "return=minimal" },
+        },
+      );
+      if (!res.ok) {
+        console.error("Failed marking notification read:", res.status, res.data);
+        return json({ error: "notifications_update_failed" }, 500);
+      }
+      return json({ ok: true, id, read_at: nowIso });
+    }
+
+    if (request.method === "DELETE" && path === "notifications") {
+      const nowIso = new Date().toISOString();
+      if (url.searchParams.get("all") === "1") {
+        const res = await restRequest(
+          `/rest/v1/user_notifications?user_id=eq.${encodeURIComponent(userId)}&dismissed_at=is.null`,
+          {
+            method: "PATCH",
+            body: JSON.stringify({ dismissed_at: nowIso, read_at: nowIso }),
+            headers: { Prefer: "return=minimal" },
+          },
+        );
+        if (!res.ok) {
+          console.error("Failed clearing notifications:", res.status, res.data);
+          return json({ error: "notifications_delete_failed" }, 500);
+        }
+        return json({ ok: true });
+      }
+      const id = cleanText(url.searchParams.get("id") || "", 64);
+      if (!/^[0-9a-f-]{32,36}$/i.test(id)) {
+        return json({ error: "invalid_notification_id" }, 400);
+      }
+      const res = await restRequest(
+        `/rest/v1/user_notifications?id=eq.${encodeURIComponent(id)}&user_id=eq.${encodeURIComponent(userId)}`,
+        {
+          method: "PATCH",
+          body: JSON.stringify({ dismissed_at: nowIso, read_at: nowIso }),
+          headers: { Prefer: "return=minimal" },
+        },
+      );
+      if (!res.ok) {
+        console.error("Failed dismissing notification:", res.status, res.data);
+        return json({ error: "notifications_delete_failed" }, 500);
+      }
+      return json({ ok: true, id });
+    }
+
     if (request.method === "POST" && path === "delete-account") {
       // Delete synced rows and unlink owned history via FK cascades/set null.
       const deleteResp = await fetch(

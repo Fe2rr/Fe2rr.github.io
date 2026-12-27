@@ -91,6 +91,28 @@ async function postgrest(
   return data;
 }
 
+async function getAuthenticatedUserId(
+  request: Request,
+  baseUrl: string,
+  backendKey: string,
+): Promise<string | null> {
+  const match = (request.headers.get("Authorization") || "").match(/^Bearer\s+(.+)$/i);
+  const token = match?.[1]?.trim() || "";
+  if (!token || token.length > 4096) return null;
+  const apiKey = Deno.env.get("SUPABASE_ANON_KEY") || backendKey;
+  if (!apiKey) return null;
+  try {
+    const response = await fetch(`${baseUrl.replace(/\/+$/, "")}/auth/v1/user`, {
+      headers: { apikey: apiKey, Authorization: `Bearer ${token}` },
+    });
+    if (!response.ok) return null;
+    const user = await response.json();
+    return typeof user?.id === "string" ? user.id : null;
+  } catch {
+    return null;
+  }
+}
+
 Deno.serve(async (request: Request) => {
   if (request.method === "OPTIONS") {
     return new Response(null, { status: 204, headers: corsHeaders });
@@ -195,11 +217,29 @@ Deno.serve(async (request: Request) => {
       { Prefer: "resolution=merge-duplicates,return=minimal" },
     );
 
+    const userId = await getAuthenticatedUserId(request, baseUrl, key);
+    if (userId) {
+      await postgrest(
+        baseUrl,
+        key,
+        "rpc/napl_attach_link_report_user",
+        "POST",
+        {
+          p_port_id: portId,
+          p_reporter_hash: reporterHash,
+          p_user_id: userId,
+        },
+      ).catch((error) => {
+        console.error("Failed attaching link report user_id:", error);
+      });
+    }
+
     return json({
       success: true,
       portId,
       reason: displayReason,
       note,
+      linkedAccount: Boolean(userId),
     }, 200, { "Cache-Control": "no-store" });
   } catch (error) {
     console.error("Report-link function error:", error);

@@ -18,6 +18,14 @@ import {
     subscribeFavoriteNotifications,
     toggleBrowserAlerts,
 } from "../lib/favorite-notifications.js?v=2";
+import {
+    clearAllAccountNotifications,
+    dismissAccountNotification,
+    getAccountNotifications,
+    markAccountNotificationRead,
+    markAllAccountNotificationsRead,
+    subscribeAccountNotifications,
+} from "../lib/account-sync.js?v=13";
 import { isRenderableCoverUrl, normalizeText } from "../lib/helpers.js";
 
 const UNKNOWN_DETAIL_VALUES = new Set([
@@ -169,8 +177,20 @@ export function initNotifications(options = {}) {
     let isOpen = false;
     let knownCatalogGames = null;
 
+    function getMergedNotifications() {
+        const favItems = getFavoriteNotifications().map((item) => ({
+            ...item,
+            source: "favorite",
+        }));
+        const accountItems = getAccountNotifications();
+        return [...accountItems, ...favItems].sort(
+            (a, b) => (Number(b.detectedAt) || 0) - (Number(a.detectedAt) || 0)
+        );
+    }
+
     function syncBadge() {
-        const unreadCount = getUnreadFavoriteNotificationCount();
+        const accountUnread = getAccountNotifications().filter((item) => !item.read).length;
+        const unreadCount = getUnreadFavoriteNotificationCount() + accountUnread;
         const hasUnread = unreadCount > 0;
 
         button.classList.toggle("has-unread", hasUnread);
@@ -228,8 +248,9 @@ export function initNotifications(options = {}) {
     }
 
     function renderNotificationList() {
-        const items = getFavoriteNotifications();
-        const unreadCount = getUnreadFavoriteNotificationCount();
+        const items = getMergedNotifications();
+        const accountUnread = getAccountNotifications().filter((item) => !item.read).length;
+        const unreadCount = getUnreadFavoriteNotificationCount() + accountUnread;
 
         if (markAllBtn) {
             markAllBtn.hidden = unreadCount === 0;
@@ -267,23 +288,35 @@ export function initNotifications(options = {}) {
         const fragment = document.createDocumentFragment();
 
         for (const item of items) {
+            const isAccountReply = item.source === "account";
             const row = document.createElement("div");
-            row.className = `notification-item${item.read ? " is-read" : " is-unread"}`;
+            row.className = `notification-item${item.read ? " is-read" : " is-unread"}${isAccountReply ? " is-report-reply" : ""}`;
 
-            const link = document.createElement("a");
+            const link = document.createElement(isAccountReply && !item.slug ? "div" : "a");
             link.className = "notification-item-link";
-            const gameUrl = new URL("./", window.location.href);
-            gameUrl.searchParams.set("game", item.slug);
-            const rawPortKey = String(item.portKey || "").trim();
-            if (rawPortKey.startsWith("id:") && rawPortKey.slice(3).trim()) {
-                gameUrl.searchParams.set("port", rawPortKey.slice(3).trim());
+            if (link.tagName === "A") {
+                const gameUrl = new URL("./", window.location.href);
+                gameUrl.searchParams.set("game", item.slug);
+                const rawPortKey = String(item.portKey || "").trim();
+                const targetPortId = isAccountReply
+                    ? String(item.portId || "").trim()
+                    : rawPortKey.startsWith("id:")
+                    ? rawPortKey.slice(3).trim()
+                    : "";
+                if (targetPortId) {
+                    gameUrl.searchParams.set("port", targetPortId);
+                }
+                link.href = gameUrl.href;
             }
-            link.href = gameUrl.href;
 
             const thumb = document.createElement("div");
             thumb.className = "notification-item-thumb";
 
-            if (isRenderableCoverUrl(item.coverUrl)) {
+            if (isAccountReply) {
+                thumb.classList.add("is-report-reply");
+                thumb.setAttribute("aria-hidden", "true");
+                thumb.textContent = "✓";
+            } else if (isRenderableCoverUrl(item.coverUrl)) {
                 const img = document.createElement("img");
                 img.className = "notification-item-cover";
                 img.alt = "";
@@ -311,11 +344,16 @@ export function initNotifications(options = {}) {
             topMeta.className = "notification-item-top";
 
             const typeTag = document.createElement("span");
-            const isNewPort = item.type === "new-port";
-            typeTag.className = `notification-type-tag ${
-                isNewPort ? "is-new-port" : "is-port-update"
-            }`;
-            typeTag.textContent = isNewPort ? "New Port" : "Port Update";
+            if (isAccountReply) {
+                typeTag.className = "notification-type-tag is-report-reply";
+                typeTag.textContent = "Report Closed";
+            } else {
+                const isNewPort = item.type === "new-port";
+                typeTag.className = `notification-type-tag ${
+                    isNewPort ? "is-new-port" : "is-port-update"
+                }`;
+                typeTag.textContent = isNewPort ? "New Port" : "Port Update";
+            }
 
             topMeta.appendChild(typeTag);
 
@@ -329,18 +367,27 @@ export function initNotifications(options = {}) {
 
             const gameNameEl = document.createElement("span");
             gameNameEl.className = "notification-item-game";
-            gameNameEl.textContent = item.gameName || item.slug;
+            gameNameEl.textContent = isAccountReply
+                ? item.gameName || item.title || "Report resolved"
+                : item.gameName || item.slug;
 
             const detailEl = document.createElement("span");
-            detailEl.className = "notification-item-detail";
-            detailEl.textContent = formatNotificationDetail(item);
+            detailEl.className = `notification-item-detail${isAccountReply ? " is-wrapped" : ""}`;
+            detailEl.textContent = isAccountReply
+                ? item.message || item.title || "Your report has been reviewed and closed."
+                : formatNotificationDetail(item);
 
             body.append(topMeta, gameNameEl, detailEl);
             link.append(thumb, body);
 
             link.addEventListener("click", () => {
-                markNotificationRead(item.id);
-                close(false);
+                if (isAccountReply) {
+                    void markAccountNotificationRead(item.id);
+                    if (link.tagName === "A") close(false);
+                } else {
+                    markNotificationRead(item.id);
+                    close(false);
+                }
             });
 
             const dismissBtn = document.createElement("button");
@@ -348,14 +395,18 @@ export function initNotifications(options = {}) {
             dismissBtn.className = "notification-item-dismiss";
             dismissBtn.setAttribute(
                 "aria-label",
-                `Dismiss notification for ${item.gameName || item.slug}`
+                `Dismiss notification for ${item.gameName || item.title || item.slug}`
             );
             dismissBtn.title = "Dismiss";
             dismissBtn.textContent = "×";
             dismissBtn.addEventListener("click", (event) => {
                 event.preventDefault();
                 event.stopPropagation();
-                dismissNotification(item.id);
+                if (isAccountReply) {
+                    void dismissAccountNotification(item.id);
+                } else {
+                    dismissNotification(item.id);
+                }
             });
 
             row.append(link, dismissBtn);
@@ -407,10 +458,12 @@ export function initNotifications(options = {}) {
 
     markAllBtn?.addEventListener("click", () => {
         markAllNotificationsRead();
+        void markAllAccountNotificationsRead();
     });
 
     clearBtn?.addEventListener("click", () => {
         clearAllNotifications();
+        void clearAllAccountNotifications();
     });
 
     browserToggleBtn?.addEventListener("click", async () => {
@@ -432,6 +485,10 @@ export function initNotifications(options = {}) {
     });
 
     subscribeFavoriteNotifications(() => {
+        refresh();
+    });
+
+    subscribeAccountNotifications(() => {
         refresh();
     });
 

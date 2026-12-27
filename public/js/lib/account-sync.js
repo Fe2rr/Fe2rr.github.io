@@ -49,6 +49,7 @@ const MIN_REFRESH_INTERVAL_MS = 5 * 60_000;
 
 let deviceProfiles = [];
 let accountActivityCache = { ratings: [], reports: [] };
+let accountNotificationsCache = [];
 let syncing = false;
 let lastSyncedAt = null;
 let lastHydratedAt = 0;
@@ -68,6 +69,122 @@ let hydratePromise = null;
 const profileListeners = new Set();
 const syncStatusListeners = new Set();
 const accountActivityListeners = new Set();
+const accountNotificationListeners = new Set();
+
+function notifyAccountNotifications() {
+    const snapshot = getAccountNotifications();
+    for (const listener of accountNotificationListeners) {
+        try {
+            listener(snapshot);
+        } catch (error) {
+            console.error("NAPL: account notification listener error.", error);
+        }
+    }
+}
+
+export function getAccountNotifications() {
+    return accountNotificationsCache.map((item) => ({ ...item }));
+}
+
+export function subscribeAccountNotifications(listener) {
+    if (typeof listener !== "function") return () => {};
+    accountNotificationListeners.add(listener);
+    return () => accountNotificationListeners.delete(listener);
+}
+
+function setAccountNotifications(rawList) {
+    const list = Array.isArray(rawList) ? rawList : [];
+    accountNotificationsCache = list
+        .filter((item) => item && typeof item === "object" && item.id)
+        .map((item) => ({
+            id: String(item.id),
+            source: "account",
+            kind: String(item.kind || "report_resolved"),
+            reportKey: String(item.report_key || ""),
+            portId: String(item.port_id || ""),
+            slug: String(item.game_slug || ""),
+            gameName: String(item.game_name || ""),
+            title: String(item.title || "Report resolved"),
+            message: String(item.message || ""),
+            read: Boolean(item.read_at),
+            detectedAt: Date.parse(item.created_at || "") || Date.now(),
+        }));
+    notifyAccountNotifications();
+}
+
+export async function markAccountNotificationRead(id) {
+    const targetId = String(id || "").trim();
+    if (!targetId || !getAuthState().isAuthenticated) return;
+    let changed = false;
+    accountNotificationsCache = accountNotificationsCache.map((item) => {
+        if (item.id === targetId && !item.read) {
+            changed = true;
+            return { ...item, read: true };
+        }
+        return item;
+    });
+    if (changed) notifyAccountNotifications();
+    try {
+        await authorizedFetch("/notifications", {
+            method: "PATCH",
+            body: JSON.stringify({ id: targetId }),
+        });
+    } catch {
+        // Keep optimistic read state locally until next refresh.
+    }
+}
+
+export async function markAllAccountNotificationsRead() {
+    if (!getAuthState().isAuthenticated) return;
+    let changed = false;
+    accountNotificationsCache = accountNotificationsCache.map((item) => {
+        if (!item.read) {
+            changed = true;
+            return { ...item, read: true };
+        }
+        return item;
+    });
+    if (!changed) return;
+    notifyAccountNotifications();
+    try {
+        await authorizedFetch("/notifications", {
+            method: "PATCH",
+            body: JSON.stringify({ all: true }),
+        });
+    } catch {
+        // Ignore transient network errors.
+    }
+}
+
+export async function dismissAccountNotification(id) {
+    const targetId = String(id || "").trim();
+    if (!targetId || !getAuthState().isAuthenticated) return;
+    const next = accountNotificationsCache.filter((item) => item.id !== targetId);
+    if (next.length !== accountNotificationsCache.length) {
+        accountNotificationsCache = next;
+        notifyAccountNotifications();
+    }
+    try {
+        await authorizedFetch(`/notifications?id=${encodeURIComponent(targetId)}`, {
+            method: "DELETE",
+        });
+    } catch {
+        // Ignore transient network errors.
+    }
+}
+
+export async function clearAllAccountNotifications() {
+    if (!getAuthState().isAuthenticated || accountNotificationsCache.length === 0) return;
+    accountNotificationsCache = [];
+    notifyAccountNotifications();
+    try {
+        await authorizedFetch("/notifications?all=1", {
+            method: "DELETE",
+        });
+    } catch {
+        // Ignore transient network errors.
+    }
+}
 
 function notifyProfileListeners() {
     const snapshot = getSavedDeviceProfiles();
@@ -355,6 +472,17 @@ async function hydrateCloudAccount(user, { includeDevices = true } = {}) {
                 }
             } catch {
                 // Keep the last successful activity snapshot if the request fails.
+            }
+
+            // Hydrate admin reply notifications for reports sent by this account.
+            try {
+                const notifResp = await authorizedFetch("/notifications");
+                if (notifResp.ok) {
+                    const notifData = await notifResp.json().catch(() => ({}));
+                    setAccountNotifications(notifData?.notifications);
+                }
+            } catch {
+                // Silently keep previous state if endpoint is not yet deployed.
             }
 
             if (syncResp.ok) {
@@ -745,6 +873,7 @@ export function initAccountSync() {
             hasSyncedState = false;
             deviceProfiles = [];
             setAccountActivity({ ratings: [], reports: [] });
+            setAccountNotifications([]);
             lastSyncedAt = null;
             lastHydratedAt = 0;
             lastSyncedFavsSnapshot = "";
