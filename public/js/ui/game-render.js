@@ -3488,7 +3488,7 @@ function displayPortCard(
         const moreGamesLink = document.createElement("a");
         moreGamesLink.className = "port-app-games-link";
         moreGamesLink.href = `./?game=${encodeURIComponent(matchedMultiApp.slug)}`;
-        moreGamesLink.textContent = "Play more games with this app →";
+        moreGamesLink.textContent = `See all ${matchedMultiApp.games.length} games with this app →`;
         moreGamesLink.style.display = "inline-flex";
         moreGamesLink.style.alignItems = "center";
         moreGamesLink.style.justifyContent = "center";
