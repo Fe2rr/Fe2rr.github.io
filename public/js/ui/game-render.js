@@ -31,6 +31,7 @@ import {
     isNonUniqueProjectName,
     findGamesUsingApp,
     aggregateRatingsForPortIds,
+    buildCompatGamePortId,
     getMultiGameApps,
     buildProjectToMultiAppMap,
     resolveMultiGameAppForPort,
@@ -3527,10 +3528,38 @@ export function displayGame(
         }
     }
 
-    const portCount = game.ports.length;
-    statusElement.textContent = `${portCount} ${
-        portCount === 1 ? "port" : "ports"
-    }`;
+    const multiApps = Array.isArray(options?.games)
+        ? getMultiGameApps(options.games)
+        : [];
+    const appListPorts = !isAppEntry
+        ? multiApps.flatMap((app) => {
+              if (!app?.explicitApp || !Array.isArray(app.games)) return [];
+              const listedGame = app.games.find((entry) =>
+                  entry?.slug && game.slug
+                      ? String(entry.slug) === String(game.slug)
+                      : normalizeText(entry?.name) === normalizeText(game.name)
+              );
+              if (!listedGame) return [];
+              return [{
+                  portId: buildCompatGamePortId(app.slug, game.name),
+                  project: app.name,
+                  developer: Array.isArray(app.developers) ? app.developers.join(", ") : "",
+                  version: String(listedGame.version || "").trim(),
+                  lastUpdate: app.latestUpdate instanceof Date
+                      ? app.latestUpdate.toISOString().slice(0, 10)
+                      : "",
+                  url: String(app.url || "").trim(),
+                  platform: String(listedGame.platform || ""),
+                  controller: "",
+                  down: false,
+                  dualScreen: false,
+                  isAppListPort: true,
+              }];
+          })
+        : [];
+    const displayPorts = [...(game.ports || []), ...appListPorts];
+    const portCount = displayPorts.length;
+    statusElement.textContent = `${portCount} ${portCount === 1 ? "port" : "ports"}`;
     statusElement.classList.add("sr-only");
 
     if (portsHeader) {
@@ -3568,8 +3597,8 @@ export function displayGame(
     portList.classList.remove("has-spotlight-full");
 
     const projectToAppMap =
-        !isAppEntry && Array.isArray(options?.games)
-            ? buildProjectToMultiAppMap(getMultiGameApps(options.games))
+        !isAppEntry && multiApps.length > 0
+            ? buildProjectToMultiAppMap(multiApps)
             : null;
     const resolvePortRatingContext = (port) => {
         const portId = String(port?.portId || "").trim();
@@ -3620,7 +3649,7 @@ export function displayGame(
             "No ports are currently listed for this game.";
         portList.appendChild(emptyMessage);
     } else {
-        const sortedPorts = game.ports
+        const sortedPorts = displayPorts
             .map((port, originalIndex) => {
                 const ratingCtx = resolvePortRatingContext(port);
                 return {
