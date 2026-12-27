@@ -3808,6 +3808,7 @@ export function displayGame(
             );
             portList.appendChild(appCompatSection);
         }
+    }
 }
 
 function createAppGamesCompatSection(
