@@ -215,8 +215,26 @@ export function findGamesUsingApp(
             const entryKey = `${normalizedGameName}::${entryPlatformKey}`;
             if (gamesUsingApp.has(entryKey)) continue;
 
-            // Explicit app-owned lists are intentionally independent from the
-            // public game catalog. Never borrow another port's ID, cover, or route.
+            const linkedGameSlug =
+                typeof entry === "object" && entry
+                    ? String(entry.gameSlug ?? "").trim()
+                    : "";
+            const matchingRows = Array.isArray(allRows)
+                ? allRows.filter(
+                      (row) =>
+                          (linkedGameSlug
+                              ? String(row?.slug ?? "").trim() === linkedGameSlug
+                              : normalizeText(row?.game) === normalizedGameName) &&
+                          String(row?.portId ?? "").trim()
+                  )
+                : [];
+            // Only reuse a catalog port when it belongs to this exact app
+            // project. Platform-only matches can attach reports to unrelated ports.
+            const matchingRow = matchingRows.find((row) =>
+                projectKeys.has(normalizeProjectKey(row?.project))
+            ) || null;
+            const gameRow = matchingRows[0] || null;
+
             gamesUsingApp.set(entryKey, {
                 name: gameName,
                 subtitle:
@@ -227,11 +245,14 @@ export function findGamesUsingApp(
                     typeof entry === "object" && entry
                         ? String(entry.version ?? "").trim()
                         : "",
-                platform: entryPlatform,
-                year: "",
-                slug: createSlug(gameName),
-                portId: appSlug ? buildCompatGamePortId(appSlug, gameName) : "",
-                coverUrl: "",
+                platform: entryPlatform || String(matchingRow?.platform || "").trim(),
+                year: String(gameRow?.year ?? "").trim(),
+                slug: linkedGameSlug || String(gameRow?.slug ?? createSlug(gameName)),
+                // This ID is shared with the app's port card on the individual
+                // game page, so both surfaces read and write the same reports.
+                portId: String(matchingRow?.portId || "").trim() ||
+                    (appSlug ? buildCompatGamePortId(appSlug, gameName) : ""),
+                coverUrl: String(gameRow?.coverUrl ?? "").trim(),
                 linked: false,
             });
         }
