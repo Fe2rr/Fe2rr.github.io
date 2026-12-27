@@ -31,6 +31,9 @@ import {
     isNonUniqueProjectName,
     findGamesUsingApp,
     aggregateRatingsForPortIds,
+    getMultiGameApps,
+    buildProjectToMultiAppMap,
+    resolveMultiGameAppForPort,
 } from "./multi-game-apps.js?v=17";
 import {
     COMPAT_STATUSES,
@@ -3564,8 +3567,10 @@ export function displayGame(
     portList.replaceChildren();
     portList.classList.remove("has-spotlight-full");
 
-    // Each published port keeps its own rating identity. App associations
-    // must not merge ratings from other game ports.
+    const projectToAppMap =
+        !isAppEntry && Array.isArray(options?.games)
+            ? buildProjectToMultiAppMap(getMultiGameApps(options.games))
+            : null;
     const resolvePortRatingContext = (port) => {
         const portId = String(port?.portId || "").trim();
         if (isAppEntry) {
@@ -3581,6 +3586,22 @@ export function displayGame(
                 rating: appIds
                     ? aggregateRatingsForPortIds(ratingsState, appIds)
                     : ratingsState?.[portId] || {},
+            };
+        }
+
+        const matchedApp = projectToAppMap
+            ? resolveMultiGameAppForPort(port, projectToAppMap)
+            : null;
+        if (matchedApp?.portId) {
+            const ids = Array.isArray(matchedApp.ratingPortIds) && matchedApp.ratingPortIds.length
+                ? matchedApp.ratingPortIds
+                : [matchedApp.portId, portId].filter(Boolean);
+            return {
+                targetPortId: String(matchedApp.portId).trim(),
+                ratingPortIds: ids,
+                ratingAppMeta: { name: matchedApp.name, slug: matchedApp.slug },
+                matchedMultiApp: matchedApp,
+                rating: aggregateRatingsForPortIds(ratingsState, ids),
             };
         }
         return {
