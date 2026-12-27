@@ -16,7 +16,7 @@ import {
     getMultiGameApps,
     buildVirtualMultiGameAppGame,
     getLinkedPortIdsForApp,
-} from "./multi-game-apps.js?v=16";
+} from "./multi-game-apps.js?v=17";
 import { displayGame } from "./game-render.js?v=56";
 
 export function createGameViewController() {
