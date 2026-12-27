@@ -35,7 +35,7 @@ import {
     getMultiGameApps,
     buildProjectToMultiAppMap,
     resolveMultiGameAppForPort,
-} from "./multi-game-apps.js?v=18";
+} from "./multi-game-apps.js?v=19";
 import {
     COMPAT_STATUSES,
     COMPAT_INPUT_METHODS,
@@ -3592,15 +3592,16 @@ export function displayGame(
                   down: Boolean(existingAppPort?.down),
                   dualScreen: Boolean(existingAppPort?.dualScreen),
                   isAppListPort: true,
+                  _replacedPortId: String(existingAppPort?.portId || "").trim(),
               }];
           })
         : [];
-    const appProjectKeysForGame = new Set(
-        appListPorts.map((port) => normalizeText(port.project)).filter(Boolean)
+    const replacedOriginalPortIds = new Set(
+        appListPorts.map((port) => port._replacedPortId).filter(Boolean)
     );
     const displayPorts = [
         ...originalGamePorts.filter((port) =>
-            !appProjectKeysForGame.has(normalizeText(port?.project))
+            !replacedOriginalPortIds.has(String(port?.portId || "").trim())
         ),
         ...appListPorts,
     ];
