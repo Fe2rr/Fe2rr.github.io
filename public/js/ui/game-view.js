@@ -14,6 +14,7 @@ import {
     isMultiGameApp,
     findGamesUsingApp,
     getMultiGameApps,
+    buildCompatGamePortId,
     buildVirtualMultiGameAppGame,
     getLinkedPortIdsForApp,
 } from "./multi-game-apps.js?v=18";
@@ -107,9 +108,6 @@ export function createGameViewController() {
                       ])
                   )
                 : [];
-            const appRatingPortIds = isAppEntry
-                ? Array.from(new Set([...portIds, ...linkedPortIds].filter(Boolean)))
-                : [];
             const compatTargetIds = isAppEntry
                 ? Array.from(
                       new Set(
@@ -124,7 +122,26 @@ export function createGameViewController() {
                               .filter(Boolean)
                       )
                   )
-                : portIds;
+                : Array.from(
+                      new Set([
+                          ...portIds,
+                          ...getMultiGameApps(catalog.games)
+                              .filter((app) =>
+                                  app?.explicitApp &&
+                                  Array.isArray(app.games) &&
+                                  app.games.some((entry) =>
+                                      entry?.slug && game.slug
+                                          ? String(entry.slug) === String(game.slug)
+                                          : String(entry?.name || "").trim().toLowerCase() ===
+                                            String(game.name || "").trim().toLowerCase()
+                                  )
+                              )
+                              .map((app) => buildCompatGamePortId(app.slug, game.name)),
+                      ])
+                  );
+            const appRatingPortIds = isAppEntry
+                ? Array.from(new Set([...portIds, ...linkedPortIds, ...compatTargetIds].filter(Boolean)))
+                : [];
 
             const [ratings, compatibility] = await Promise.all([
                 loadPortRatings(),
