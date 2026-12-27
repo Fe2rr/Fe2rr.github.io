@@ -3479,27 +3479,64 @@ function displayPortCard(
         card.appendChild(linkSection);
     }
 
-    if (
-        matchedMultiApp?.explicitApp &&
-        Array.isArray(matchedMultiApp.games) &&
-        matchedMultiApp.games.length > 0 &&
-        matchedMultiApp.slug
-    ) {
-        const moreGamesLink = document.createElement("a");
-        moreGamesLink.className = "port-app-games-link";
-        moreGamesLink.href = `./?game=${encodeURIComponent(matchedMultiApp.slug)}`;
-        moreGamesLink.textContent = `See all ${matchedMultiApp.games.length} games with this app →`;
-        moreGamesLink.style.display = "inline-flex";
-        moreGamesLink.style.alignItems = "center";
-        moreGamesLink.style.justifyContent = "center";
-        moreGamesLink.style.marginTop = "12px";
-        moreGamesLink.style.padding = "9px 13px";
-        moreGamesLink.style.borderRadius = "9px";
-        moreGamesLink.style.border = "1px solid var(--border-color, rgba(148,163,184,.35))";
-        moreGamesLink.style.fontWeight = "600";
-        moreGamesLink.style.textDecoration = "none";
-        moreGamesLink.addEventListener("click", (event) => event.stopPropagation());
-        card.appendChild(moreGamesLink);
+    const targetApp =
+        !ratingOnly &&
+        matchedMultiApp &&
+        matchedMultiApp.slug &&
+        !isNonUniqueProjectName(port.project)
+            ? matchedMultiApp
+            : null;
+    if (targetApp) {
+        const extraCompat =
+            appCompatibleGamesMap && port.project
+                ? appCompatibleGamesMap.get(normalizeText(port.project)) || []
+                : [];
+        const compatRows = findGamesUsingApp(port.project, allRows, extraCompat).filter(
+            (item) => normalizeText(item.name) !== normalizeText(currentGameName)
+        );
+        const otherCount = Math.max(
+            compatRows.length,
+            Math.max(0, (Number(targetApp.gameCount) || 0) - 1),
+            Math.max(0, (Array.isArray(targetApp.games) ? targetApp.games.length : 0) - 1)
+        );
+
+        const wrap = document.createElement("div");
+        wrap.className = "port-multi-app-wrap";
+
+        const appLink = document.createElement("a");
+        appLink.className = "port-multi-app-link";
+        appLink.href = `./?game=${encodeURIComponent(targetApp.slug)}`;
+
+        const iconSpan = document.createElement("span");
+        iconSpan.className = "port-multi-app-icon";
+        iconSpan.setAttribute("aria-hidden", "true");
+        iconSpan.innerHTML =
+            '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="6" y1="11" x2="10" y2="11"/><line x1="8" y1="9" x2="8" y2="13"/><line x1="15" y1="12" x2="15.01" y2="12"/><line x1="18" y1="10" x2="18.01" y2="10"/><path d="M17.32 5H6.68a4 4 0 0 0-3.978 3.59c-.006.052-.01.101-.017.152C2.604 9.416 2 14.456 2 16a3 3 0 0 0 3 3c1 0 1.5-.5 2-1l1.414-1.414A2 2 0 0 1 9.828 16h4.344a2 2 0 0 1 1.414.586L17 18c.5.5 1 1 2 1a3 3 0 0 0 3-3c0-1.545-.604-6.584-.685-7.258-.007-.05-.011-.1-.017-.151A4 4 0 0 0 17.32 5z"/></svg>';
+
+        const copy = document.createElement("span");
+        copy.className = "port-multi-app-copy";
+
+        const titleEl = document.createElement("span");
+        titleEl.className = "port-multi-app-title";
+        titleEl.textContent =
+            otherCount > 0
+                ? `This port can play ${otherCount} other ${otherCount === 1 ? "game" : "games"}`
+                : "This port can play other games";
+
+        const subEl = document.createElement("span");
+        subEl.className = "port-multi-app-sub";
+        subEl.textContent = `Open ${targetApp.name}`;
+
+        copy.append(titleEl, subEl);
+
+        const arrow = document.createElement("span");
+        arrow.className = "port-multi-app-arrow";
+        arrow.setAttribute("aria-hidden", "true");
+        arrow.textContent = "→";
+
+        appLink.append(iconSpan, copy, arrow);
+        wrap.appendChild(appLink);
+        card.appendChild(wrap);
     }
 
     return card;
