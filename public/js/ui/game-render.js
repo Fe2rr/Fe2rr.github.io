@@ -31,7 +31,7 @@ import {
     isNonUniqueProjectName,
     findGamesUsingApp,
     aggregateRatingsForPortIds,
-} from "./multi-game-apps.js?v=16";
+} from "./multi-game-apps.js?v=17";
 import {
     COMPAT_STATUSES,
     COMPAT_INPUT_METHODS,
