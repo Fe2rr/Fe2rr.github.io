@@ -241,12 +241,12 @@ export function findGamesUsingApp(
                         : "",
                 platform: entryPlatform || String(gameRow?.platform || "").trim(),
                 year: String(gameRow?.year ?? "").trim(),
-                slug: linkedGameSlug || String(gameRow?.slug ?? createSlug(gameName)),
+                slug: String(gameRow?.slug || linkedGameSlug || createSlug(gameName)),
                 // App-owned list entries use a dedicated per-app/per-game ID.
                 // The same ID is rendered as a virtual port on the game page.
                 portId: appSlug ? buildCompatGamePortId(appSlug, gameName) : "",
                 coverUrl: String(gameRow?.coverUrl ?? "").trim(),
-                linked: false,
+                linked: Boolean(gameRow),
             });
         }
         return Array.from(gamesUsingApp.values()).sort((a, b) =>
