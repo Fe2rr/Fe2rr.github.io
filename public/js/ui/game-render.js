@@ -30,11 +30,7 @@ import {
     isMultiGameApp,
     isNonUniqueProjectName,
     findGamesUsingApp,
-    createGamesUsingAppSection,
     aggregateRatingsForPortIds,
-    getMultiGameApps,
-    buildProjectToMultiAppMap,
-    resolveMultiGameAppForPort,
 } from "./multi-game-apps.js?v=16";
 import {
     COMPAT_STATUSES,
@@ -3479,65 +3475,6 @@ function displayPortCard(
         card.appendChild(linkSection);
     }
 
-    const targetApp =
-        !ratingOnly &&
-        matchedMultiApp &&
-        matchedMultiApp.slug &&
-        !isNonUniqueProjectName(port.project)
-            ? matchedMultiApp
-            : null;
-    if (targetApp) {
-        const extraCompat =
-            appCompatibleGamesMap && port.project
-                ? appCompatibleGamesMap.get(normalizeText(port.project)) || []
-                : [];
-        const compatRows = findGamesUsingApp(port.project, allRows, extraCompat).filter(
-            (item) => normalizeText(item.name) !== normalizeText(currentGameName)
-        );
-        const otherCount = Math.max(
-            compatRows.length,
-            Math.max(0, (Number(targetApp.gameCount) || 0) - 1)
-        );
-
-        const wrap = document.createElement("div");
-        wrap.className = "port-multi-app-wrap";
-
-        const appLink = document.createElement("a");
-        appLink.className = "port-multi-app-link";
-        appLink.href = `./?game=${encodeURIComponent(targetApp.slug)}`;
-
-        const iconSpan = document.createElement("span");
-        iconSpan.className = "port-multi-app-icon";
-        iconSpan.setAttribute("aria-hidden", "true");
-        iconSpan.innerHTML =
-            '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="6" y1="11" x2="10" y2="11"/><line x1="8" y1="9" x2="8" y2="13"/><line x1="15" y1="12" x2="15.01" y2="12"/><line x1="18" y1="10" x2="18.01" y2="10"/><path d="M17.32 5H6.68a4 4 0 0 0-3.978 3.59c-.006.052-.01.101-.017.152C2.604 9.416 2 14.456 2 16a3 3 0 0 0 3 3c1 0 1.5-.5 2-1l1.414-1.414A2 2 0 0 1 9.828 16h4.344a2 2 0 0 1 1.414.586L17 18c.5.5 1 1 2 1a3 3 0 0 0 3-3c0-1.545-.604-6.584-.685-7.258-.007-.05-.011-.1-.017-.151A4 4 0 0 0 17.32 5z"/></svg>';
-
-        const copy = document.createElement("span");
-        copy.className = "port-multi-app-copy";
-
-        const titleEl = document.createElement("span");
-        titleEl.className = "port-multi-app-title";
-        titleEl.textContent =
-            otherCount > 0
-                ? `This port can play ${otherCount} other ${otherCount === 1 ? "game" : "games"}`
-                : "This port can play other games";
-
-        const subEl = document.createElement("span");
-        subEl.className = "port-multi-app-sub";
-        subEl.textContent = `Open ${targetApp.name}`;
-
-        copy.append(titleEl, subEl);
-
-        const arrow = document.createElement("span");
-        arrow.className = "port-multi-app-arrow";
-        arrow.setAttribute("aria-hidden", "true");
-        arrow.textContent = "→";
-
-        appLink.append(iconSpan, copy, arrow);
-        wrap.appendChild(appLink);
-        card.appendChild(wrap);
-    }
-
     return card;
 }
 
@@ -3627,44 +3564,31 @@ export function displayGame(
     portList.replaceChildren();
     portList.classList.remove("has-spotlight-full");
 
-    const projectToAppMap =
-        !isAppEntry && Array.isArray(options?.games)
-            ? buildProjectToMultiAppMap(getMultiGameApps(options.games))
-            : null;
+    // Each published port keeps its own rating identity. App associations
+    // must not merge ratings from other game ports.
     const resolvePortRatingContext = (port) => {
+        const portId = String(port?.portId || "").trim();
         if (isAppEntry) {
-            const ids =
+            const appIds =
                 Array.isArray(options?.appRatingPortIds) && options.appRatingPortIds.length > 0
                     ? options.appRatingPortIds
                     : null;
             return {
-                targetPortId: String(port?.portId || "").trim(),
-                ratingPortIds: ids,
+                targetPortId: portId,
+                ratingPortIds: appIds,
                 ratingAppMeta: null,
                 matchedMultiApp: null,
-                rating: ids ? aggregateRatingsForPortIds(ratingsState, ids) : ratingsState?.[port.portId] || {},
-            };
-        }
-        const matchedApp = projectToAppMap ? resolveMultiGameAppForPort(port, projectToAppMap) : null;
-        if (matchedApp && matchedApp.portId) {
-            const ids =
-                Array.isArray(matchedApp.ratingPortIds) && matchedApp.ratingPortIds.length > 0
-                    ? matchedApp.ratingPortIds
-                    : [matchedApp.portId, port?.portId].filter(Boolean);
-            return {
-                targetPortId: String(matchedApp.portId).trim(),
-                ratingPortIds: ids,
-                ratingAppMeta: { name: matchedApp.name, slug: matchedApp.slug },
-                matchedMultiApp: matchedApp,
-                rating: aggregateRatingsForPortIds(ratingsState, ids),
+                rating: appIds
+                    ? aggregateRatingsForPortIds(ratingsState, appIds)
+                    : ratingsState?.[portId] || {},
             };
         }
         return {
-            targetPortId: String(port?.portId || "").trim(),
+            targetPortId: portId,
             ratingPortIds: null,
             ratingAppMeta: null,
-            matchedMultiApp: matchedApp || null,
-            rating: ratingsState?.[port.portId] || {},
+            matchedMultiApp: null,
+            rating: ratingsState?.[portId] || {},
         };
     };
 
@@ -3834,39 +3758,6 @@ export function displayGame(
             );
             portList.appendChild(appCompatSection);
         }
-    } else if (Array.isArray(options?.games)) {
-        const matchingApps = options.games
-            .filter(
-                (item) =>
-                    item &&
-                    item !== game &&
-                    isMultiGameApp(item) &&
-                    Array.isArray(item.compatibleGames) &&
-                    item.compatibleGames.some((entry) => {
-                        const compatibleName =
-                            typeof entry === "string" ? entry : entry?.name;
-                        const linkedGameSlug =
-                            typeof entry === "object" && entry
-                                ? String(entry.gameSlug || "").trim()
-                                : "";
-                        return linkedGameSlug
-                            ? linkedGameSlug === String(game.slug || "")
-                            : normalizeText(compatibleName) === normalizeText(game.name);
-                    })
-            )
-            .map((item) => ({
-                name: item.name,
-                slug: item.slug,
-                platform: "Multi-Game App",
-                linked: true,
-            }));
-
-        if (matchingApps.length > 0) {
-            portList.appendChild(
-                createGamesUsingAppSection("Also available in:", matchingApps)
-            );
-        }
-    }
 }
 
 function createAppGamesCompatSection(
