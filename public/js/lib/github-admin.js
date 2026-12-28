@@ -1843,21 +1843,11 @@ export async function sendLinkReportResolutionNotifications(
     return data;
 }
 
-export async function readPendingLinkReports({ pat, configOverrides = {} } = {}) {
+export async function readPendingLinkReports({ pat } = {}) {
     const token = pat || getStoredGithubPat();
     if (!token) return [];
-    const reportsRes = await readRepoJsonFile("private/link-reports.json", {
-        pat: token,
-        configOverrides,
-        optional: true,
-    });
-    const list = Array.isArray(reportsRes?.data?.reports) ? reportsRes.data.reports : [];
-    return list
-        .map((item) => {
-            const normalized = normalizeLinkReportEntry(item);
-            return { ...normalized, reportKey: getLinkReportKey(normalized) };
-        })
-        .filter((item) => item.status !== "resolved");
+    const dashboard = await fetchCommunityAdminDashboard({ pat: token });
+    return (dashboard.reports || []).filter((item) => item.status !== "resolved");
 }
 
 export async function readProjectWatchers({ pat, configOverrides = {} } = {}) {
