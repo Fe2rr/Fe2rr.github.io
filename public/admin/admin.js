@@ -2958,6 +2958,28 @@ function resolveRawGithubBlobUrl(rawUrl) {
   return String(rawUrl || "").trim();
 }
 
+function sliceMarkdownForKnownSource(text, sourceUrl, urlHint = "") {
+  const target = `${String(sourceUrl || "")}\n${String(urlHint || "")}`;
+  // Asterwake's dm/games/README.md places a "## Keys" section below "## Games"
+  // whose "### Recommended settings" table has a "Game settings row" column
+  // that would otherwise be misparsed as game entries.
+  const isAsterwakeGamesReadme =
+    /(?:github\.com|raw\.githubusercontent\.com)\/link-248\/asterwake\/(?:blob\/)?[^?\s#]+\/dm\/games\/readme\.md(?:$|[?#\s])/i.test(target);
+  if (!isAsterwakeGamesReadme) return text;
+
+  const lines = String(text || "").split(/\r?\n/);
+  const start = lines.findIndex((line) => /^\s{0,3}#{1,6}\s+games\b/i.test(line));
+  if (start < 0) return text;
+  const headingMatch = lines[start].match(/^\s{0,3}(#{1,6})\s+/);
+  const startLevel = headingMatch ? headingMatch[1].length : 2;
+  const end = lines.findIndex((line, idx) => {
+    if (idx <= start) return false;
+    const nextHeading = line.match(/^\s{0,3}(#{1,6})\s+/);
+    return Boolean(nextHeading && nextHeading[1].length <= startLevel);
+  });
+  return lines.slice(start, end < 0 ? undefined : end).join("\n");
+}
+
 async function fetchWatcherRemoteEntries(watcher) {
   const sourceUrl = String(watcher?.sourceUrl || "").trim();
   const repoSlug = String(watcher?.repoSlug || normalizeGithubSlug(sourceUrl) || "").trim();
@@ -3026,7 +3048,8 @@ async function fetchWatcherRemoteEntries(watcher) {
     if (csvEntries.length) return csvEntries;
   }
 
-  const mdEntries = parseMarkdownWatcherEntries(text);
+  const mdText = sliceMarkdownForKnownSource(text, sourceUrl, urlHint);
+  const mdEntries = parseMarkdownWatcherEntries(mdText);
   if (!mdEntries.length) {
     throw new Error("No se encontró una tabla o lista de juegos reconocible en esa fuente.");
   }
