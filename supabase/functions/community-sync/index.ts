@@ -150,7 +150,7 @@ Deno.serve(async (request: Request) => {
     if (request.method === "GET" && url.pathname.endsWith("/admin-dashboard")) {
       const [snapshotResponse, rawReports] = await Promise.all([
         handleSnapshot(),
-        dbRequest("link_reports?select=id,port_id,reason,note,url,created_at,updated_at,user_id&order=updated_at.desc&limit=100"),
+        dbRequest("link_reports?select=id,port_id,reason,note,url,created_at,updated_at,user_id,status,resolved_at,resolution_note&order=updated_at.desc&limit=200"),
       ]);
       if (!snapshotResponse.ok) {
         throw new Error("Could not assemble community dashboard.");
@@ -170,6 +170,38 @@ Deno.serve(async (request: Request) => {
         success: true,
         snapshot,
         reports,
+      }, 200, { "Cache-Control": "no-store" });
+    }
+    if (request.method === "POST" && url.pathname.endsWith("/resolve-report")) {
+      const rawText = await request.text();
+      if (new TextEncoder().encode(rawText).byteLength > 8192) return json({ success: false, error: "body_too_large" }, 413);
+      let body: Record<string, unknown>;
+      try {
+        const parsed = JSON.parse(rawText || "{}");
+        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return json({ success: false, error: "invalid_json" }, 400);
+        body = parsed as Record<string, unknown>;
+      } catch { return json({ success: false, error: "invalid_json" }, 400); }
+      const reportIds = Array.isArray(body.report_ids)
+        ? [...new Set(body.report_ids.map((v) => String(v ?? "").trim()).filter(isSafeReportId))].slice(0, 50)
+        : [];
+      if (!reportIds.length) return json({ success: false, error: "missing_report_ids" }, 400);
+      const status = body.status === "resolved" ? "resolved" : "pending";
+      const resolutionNote = cleanShortText(body.resolution_note, 500);
+      const now = new Date().toISOString();
+      const inFilter = reportIds.map((id) => encodeURIComponent(id)).join(",");
+      const updated = await dbRequest(`link_reports?id=in.(${inFilter})`, "PATCH", {
+        status, resolved_at: status === "resolved" ? now : null,
+        resolution_note: status === "resolved" ? resolutionNote : "",
+        updated_at: now,
+      }, { Prefer: "return=representation" });
+      const rows = Array.isArray(updated) ? updated : [];
+      return json({
+        success: true, updatedCount: rows.length, updatedAt: now,
+        reports: rows.map((row) => {
+          const entry = row as Record<string, unknown>;
+          const { user_id: userId, ...safe } = entry;
+          return { ...safe, has_account: Boolean(userId), reportKey: `id:${String(entry.id)}` };
+        }),
       }, 200, { "Cache-Control": "no-store" });
     }
     if (request.method === "POST" && url.pathname.endsWith("/resolve-report-notify")) {
