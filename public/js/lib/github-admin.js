@@ -1761,85 +1761,40 @@ export async function triggerCommunitySummarySync(options = {}) {
 export async function updateCommunityLinkReportStatus(
     reportKeyOrKeys,
     nextStatus,
-    { pat, configOverrides = {}, resolutionNote = "" } = {}
+    { pat, resolutionNote = "" } = {}
 ) {
     const token = pat || getStoredGithubPat();
-    if (!token) {
-        throw new Error("Sesión GitHub requerida para actualizar reportes.");
-    }
+    if (!token) throw new Error("Sesión GitHub requerida para actualizar reportes.");
+    const keys = (Array.isArray(reportKeyOrKeys) ? reportKeyOrKeys : [reportKeyOrKeys])
+        .map((key) => String(key || "").trim()).filter(Boolean);
+    const ids = [...new Set(keys.map((key) => key.startsWith("id:") ? key.slice(3) : key)
+        .filter((id) => /^\\d+$/.test(id)))];
+    if (!ids.length) throw new Error("No se encontraron identificadores válidos de reportes.");
 
-    const targetKeys = new Set(
-        (Array.isArray(reportKeyOrKeys) ? reportKeyOrKeys : [reportKeyOrKeys])
-            .map((key) => String(key || "").trim())
-            .filter(Boolean)
-    );
-    if (targetKeys.size === 0) {
-        throw new Error("Falta el identificador del reporte.");
-    }
-
-    const reportsRes = await readRepoJsonFile("private/link-reports.json", {
-        pat: token,
-        configOverrides,
-        optional: true,
+    const response = await fetch(`${COMMUNITY_SYNC_API_URL}/resolve-report`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        body: JSON.stringify({
+            report_ids: ids,
+            status: nextStatus === "resolved" ? "resolved" : "pending",
+            resolution_note: String(resolutionNote || "").replace(/\\s+/g, " ").trim().slice(0, 500),
+        }),
+        cache: "no-store",
     });
-    const doc = reportsRes.data && typeof reportsRes.data === "object"
-        ? reportsRes.data
-        : { version: 1, updatedAt: "", reports: [] };
-    const normalizedStatus = nextStatus === "resolved" ? "resolved" : "pending";
-    const cleanResolutionNote = String(resolutionNote || "").replace(/\s+/g, " ").trim().slice(0, 500);
-    const nowIso = new Date().toISOString();
-
-    let updatedCount = 0;
-    const updatedReports = (Array.isArray(doc.reports) ? doc.reports : []).map((raw) => {
-        const entry = normalizeLinkReportEntry(raw);
-        if (!targetKeys.has(getLinkReportKey(entry))) {
-            return entry;
-        }
-        updatedCount += 1;
-        return {
-            ...entry,
-            status: normalizedStatus,
-            resolved_at: normalizedStatus === "resolved" ? nowIso : null,
-            resolution_note: normalizedStatus === "resolved" ? cleanResolutionNote : "",
-        };
-    });
-
-    if (updatedCount === 0) {
-        throw new Error("No se encontró el reporte en private/link-reports.json.");
+    const raw = await response.text();
+    let result = {};
+    try { result = raw ? JSON.parse(raw) : {}; } catch {
+        throw new Error("Respuesta inválida al actualizar el reporte.");
     }
-
-    const nextDoc = {
-        version: Number(doc.version) || 1,
-        updatedAt: nowIso,
-        reports: updatedReports,
-    };
-
-    const actionVerb = normalizedStatus === "resolved" ? "resolve" : "reopen";
-    const { commitSha } = await commitRepoFiles(
-        [
-            {
-                path: "private/link-reports.json",
-                content: JSON.stringify(nextDoc, null, 2) + "\n",
-            },
-        ],
-        {
-            message: updatedCount > 1
-                ? `NAPL Admin: ${actionVerb} ${updatedCount} link reports`
-                : `NAPL Admin: ${actionVerb} link report`,
-            pat: token,
-            configOverrides,
-        }
-    );
-
+    if (!response.ok || !result?.success) {
+        throw new Error(result?.error || `No se pudo actualizar el reporte (HTTP ${response.status}).`);
+    }
+    const dashboard = await fetchCommunityAdminDashboard({ pat: token });
     return {
         success: true,
-        commitSha,
-        updatedCount,
-        updatedAt: nextDoc.updatedAt,
-        reports: updatedReports.map((entry) => ({
-            ...entry,
-            reportKey: getLinkReportKey(entry),
-        })),
+        updatedCount: Number(result.updatedCount) || 0,
+        updatedAt: result.updatedAt || new Date().toISOString(),
+        reports: dashboard.reports,
     };
 }
 
@@ -2119,53 +2074,34 @@ export async function readRemoteWatcherText(rawUrl, { pat } = {}) {
     }
 }
 
-export async function fetchCommunityAdminDashboard({ pat, configOverrides = {} } = {}) {
+export async function fetchCommunityAdminDashboard({ pat } = {}) {
     const token = pat || getStoredGithubPat();
-    if (!token) {
-        throw new Error("Sesión GitHub requerida para consultar el dashboard.");
+    if (!token) throw new Error("Sesión GitHub requerida para consultar el dashboard.");
+
+    const response = await fetch(`${COMMUNITY_SYNC_API_URL}/admin-dashboard`, {
+        method: "GET",
+        headers: { Authorization: `Bearer ${token}` },
+        cache: "no-store",
+    });
+    const raw = await response.text();
+    let payload = {};
+    try { payload = raw ? JSON.parse(raw) : {}; } catch {
+        throw new Error("Respuesta inválida del dashboard comunitario.");
+    }
+    if (!response.ok || !payload?.success) {
+        throw new Error(payload?.error || `No se pudo cargar el dashboard (HTTP ${response.status}).`);
     }
 
-    const [summaryRes, reportsRes] = await Promise.all([
-        readRepoJsonFile("public/assets/data/community-summary.json", {
-            pat: token,
-            configOverrides,
-            optional: true,
-        }),
-        readRepoJsonFile("private/link-reports.json", {
-            pat: token,
-            configOverrides,
-            optional: true,
-        }),
-    ]);
-
-    const snapshot = summaryRes.data && typeof summaryRes.data === "object"
-        ? summaryRes.data
-        : {
-            version: 1,
-            generatedAt: "",
-            ratings: { ports: [], global_avg: 0 },
-            popularity: { week: [], month: [], alltime: [] },
-            compatibility: {},
-        };
-
-    const reportsDoc = reportsRes.data && typeof reportsRes.data === "object"
-        ? reportsRes.data
-        : { version: 1, updatedAt: "", reports: [] };
-
-    const reports = (Array.isArray(reportsDoc.reports) ? reportsDoc.reports : [])
+    const snapshot = payload.snapshot && typeof payload.snapshot === "object" ? payload.snapshot : {};
+    const reports = (Array.isArray(payload.reports) ? payload.reports : [])
         .map((item) => {
             const normalized = normalizeLinkReportEntry(item);
             return { ...normalized, reportKey: getLinkReportKey(normalized) };
         })
-        .sort((a, b) => {
-            const aTime = Date.parse(a.updated_at || a.created_at || "") || 0;
-            const bTime = Date.parse(b.updated_at || b.created_at || "") || 0;
-            return bTime - aTime || (Number(b.id) || 0) - (Number(a.id) || 0);
-        });
+        .sort((a, b) => (Date.parse(b.updated_at || b.created_at || "") || 0) - (Date.parse(a.updated_at || a.created_at || "") || 0));
 
     const ratings = (Array.isArray(snapshot.ratings?.ports) ? snapshot.ratings.ports : [])
-        .slice()
-        .sort((a, b) => (Number(b.votes) || 0) - (Number(a.votes) || 0));
+        .slice().sort((a, b) => (Number(b.votes) || 0) - (Number(a.votes) || 0));
     const week = new Map((snapshot.popularity?.week || []).map((item) => [item.slug, Number(item.visits) || 0]));
     const month = new Map((snapshot.popularity?.month || []).map((item) => [item.slug, Number(item.visits) || 0]));
     const popularity = (snapshot.popularity?.alltime || []).map((item) => ({
@@ -2176,31 +2112,26 @@ export async function fetchCommunityAdminDashboard({ pat, configOverrides = {} }
         updated_at: snapshot.generatedAt || "",
     })).sort((a, b) => b.all_time_visits - a.all_time_visits);
 
-    const compatibilityMap = snapshot.compatibility && typeof snapshot.compatibility === "object"
-        ? snapshot.compatibility
-        : {};
+    const compatibilityMap = snapshot.compatibility && typeof snapshot.compatibility === "object" ? snapshot.compatibility : {};
     const compatibility = Object.entries(compatibilityMap).flatMap(([portId, item]) =>
         (Array.isArray(item?.reports) ? item.reports : []).map((report) => ({
-            updated_at: report.updatedAt || "",
-            port_id: portId,
+            updated_at: report.updatedAt || "", port_id: portId,
             device_name: report.deviceName || report.deviceId || "",
-            status: report.status || "",
-            works: Boolean(report.works),
+            status: report.status || "", works: Boolean(report.works),
         }))
     ).sort((a, b) => (Date.parse(b.updated_at) || 0) - (Date.parse(a.updated_at) || 0));
     const compatibilityReports = Object.values(compatibilityMap).reduce(
-        (total, item) => total + (Number(item?.yes) || 0) + (Number(item?.no) || 0),
-        0
+        (total, item) => total + (Number(item?.yes) || 0) + (Number(item?.no) || 0), 0
     );
     const pendingReports = reports.filter((item) => item.status !== "resolved").length;
     const resolvedReports = reports.length - pendingReports;
 
     return {
-        source: "github",
+        source: "supabase",
         generatedAt: snapshot.generatedAt || "",
-        reportsUpdatedAt: reportsDoc.updatedAt || "",
-        hasSummaryFile: !summaryRes.missing,
-        hasReportsFile: !reportsRes.missing,
+        reportsUpdatedAt: reports[0]?.updated_at || "",
+        hasSummaryFile: true,
+        hasReportsFile: true,
         totals: {
             linkReports: pendingReports,
             resolvedLinkReports: resolvedReports,
@@ -2210,10 +2141,7 @@ export async function fetchCommunityAdminDashboard({ pat, configOverrides = {} }
             gamesTracked: popularity.length,
             allTimeVisits: popularity.reduce((total, item) => total + item.all_time_visits, 0),
         },
-        reports,
-        compatibility,
-        ratings,
-        popularity,
+        reports, compatibility, ratings, popularity,
     };
 }
 
