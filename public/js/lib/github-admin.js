@@ -1768,7 +1768,7 @@ export async function updateCommunityLinkReportStatus(
     const keys = (Array.isArray(reportKeyOrKeys) ? reportKeyOrKeys : [reportKeyOrKeys])
         .map((key) => String(key || "").trim()).filter(Boolean);
     const ids = [...new Set(keys.map((key) => key.startsWith("id:") ? key.slice(3) : key)
-        .filter((id) => /^\\d+$/.test(id)))];
+        .filter((id) => /^\d+$/.test(id)))];
     if (!ids.length) throw new Error("No se encontraron identificadores válidos de reportes.");
 
     const response = await fetch(`${COMMUNITY_SYNC_API_URL}/resolve-report`, {
