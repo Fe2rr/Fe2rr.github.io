@@ -11,19 +11,21 @@ import {
     RATINGS_READ_API_URL,
     RATING_TOKEN_STORAGE_KEY,
 } from "./config.js?v=2";
-import { loadCommunitySummary } from "./community-summary.js?v=2";
+import { loadCommunitySummary } from "./community-summary.js?v=3";
 import { getAccessToken } from "./auth.js?v=6";
 
 const MY_VOTES_STORAGE_KEY = "napl_my_votes_v1";
 const MY_VOTES_TTL_MS = 24 * 60 * 60 * 1000;
 const RATING_OVERRIDES_STORAGE_KEY = "napl_rating_overrides_v1";
-const RATING_OVERRIDES_TTL_MS = 6 * 60 * 60 * 1000;
+const RATING_OVERRIDES_TTL_MS = 24 * 60 * 60 * 1000;
 
 let ratingTokenMemory = "";
 let myVotesCache = null;
 let myVotesPromise = null;
 let ratingsCache = null;
 let ratingsCacheComplete = false;
+const reconciledRatingIds = new Set();
+let reconcileRatingsPromise = null;
 
 function normalizeRatingEntry(port) {
     const avg = Number(port?.avg);
@@ -427,6 +429,38 @@ export async function loadPortRatings(fresh = false) {
     }
 
     return { ...(ratingsCache || {}), ...overrides };
+}
+
+export async function reconcileMissingRatingsForAccount(portIds = []) {
+    const cleanIds = Array.from(
+        new Set(
+            (portIds || [])
+                .map((id) => String(id || "").trim())
+                .filter((id) => id && !reconciledRatingIds.has(id))
+        )
+    );
+    if (cleanIds.length === 0) return ratingsCache || {};
+    for (const id of cleanIds) reconciledRatingIds.add(id);
+
+    if (!reconcileRatingsPromise) {
+        reconcileRatingsPromise = loadPortRatings(true)
+            .catch(() => ratingsCache || {})
+            .finally(() => {
+                reconcileRatingsPromise = null;
+            });
+    }
+
+    const latest = await reconcileRatingsPromise;
+    if (latest && typeof latest === "object") {
+        for (const id of cleanIds) {
+            const entry = latest[id];
+            if (entry && entry.votes > 0) {
+                saveRatingOverride(id, entry);
+                notifyRatingUpdated(id, entry);
+            }
+        }
+    }
+    return latest || {};
 }
 
 export function createRatingActions() {

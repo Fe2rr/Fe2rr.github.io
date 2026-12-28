@@ -25,7 +25,7 @@ import {
     markAccountNotificationRead,
     markAllAccountNotificationsRead,
     subscribeAccountNotifications,
-} from "../lib/account-sync.js?v=14";
+} from "../lib/account-sync.js?v=15";
 import { isRenderableCoverUrl, normalizeText } from "../lib/helpers.js";
 
 const UNKNOWN_DETAIL_VALUES = new Set([

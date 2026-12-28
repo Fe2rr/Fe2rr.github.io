@@ -27,11 +27,11 @@ import {
     getPopularVisits,
     ensureAllTimePopular,
 } from "../lib/popularity.js";
-import { loadPortRatings, subscribeRatingUpdates } from "../lib/ratings.js?v=6";
+import { loadPortRatings, subscribeRatingUpdates } from "../lib/ratings.js?v=7";
 import {
     loadAllCompatibilitySummaries,
     subscribeCompatibilityUpdates,
-} from "../lib/compatibility-api.js?v=15";
+} from "../lib/compatibility-api.js?v=16";
 import {
     createHomeGameCard,
     getRepresentativePort,
@@ -39,7 +39,7 @@ import {
     getGameCompatibilityAggregate,
     updateHomeCardRating,
     updateHomeCardCompat,
-} from "./game-card.js?v=23";
+} from "./game-card.js?v=24";
 import { createPlatformIcon } from "./platform-icons.js";
 import {
     isDualScreen,

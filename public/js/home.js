@@ -12,13 +12,13 @@ import {
 import { syncFavoritesFromStorage } from "./lib/favorites.js?v=2";
 import { clearHeroViewTransitions } from "./lib/helpers.js";
 import { initNavigation } from "./ui/navigation.js?v=9";
-import { initNotifications, syncGameCardUpdateBadges } from "./ui/notifications.js?v=3";
+import { initNotifications, syncGameCardUpdateBadges } from "./ui/notifications.js?v=4";
 import { initSearch } from "./ui/search.js?v=6";
 import { initThemeToggle, syncThemeFromStorage } from "./ui/theme.js?v=6";
 import { renderErrorBox, renderListSkeletons } from "./ui/loading.js";
-import { createCategoryController } from "./ui/categories.js?v=44";
-import { createSpotlightController } from "./ui/spotlight.js?v=19";
-import { initAccount } from "./ui/account.js?v=16";
+import { createCategoryController } from "./ui/categories.js?v=45";
+import { createSpotlightController } from "./ui/spotlight.js?v=20";
+import { initAccount } from "./ui/account.js?v=17";
 
 initThemeToggle();
 initAccount();
@@ -479,7 +479,7 @@ let gameViewControllerPromise = null;
 function getGameViewController() {
     if (gameViewController) return Promise.resolve(gameViewController);
     if (!gameViewControllerPromise) {
-        gameViewControllerPromise = import("./ui/game-view.js?v=60")
+        gameViewControllerPromise = import("./ui/game-view.js?v=61")
             .then(({ createGameViewController }) => {
                 gameViewController = createGameViewController();
                 return gameViewController;
@@ -497,7 +497,7 @@ let compatViewControllerPromise = null;
 function getCompatViewController() {
     if (compatViewController) return Promise.resolve(compatViewController);
     if (!compatViewControllerPromise) {
-        compatViewControllerPromise = import("./ui/compat-view.js?v=29")
+        compatViewControllerPromise = import("./ui/compat-view.js?v=30")
             .then(({ createCompatViewController }) => {
                 compatViewController = createCompatViewController();
                 if (state.catalog) {

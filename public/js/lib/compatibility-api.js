@@ -10,8 +10,8 @@ import {
     REPORT_LINK_API_URL,
     USER_DEVICE_STORAGE_KEY,
 } from "./config.js?v=2";
-import { getRatingToken, getStoredRatingToken } from "./ratings.js?v=6";
-import { loadCommunitySummary } from "./community-summary.js?v=2";
+import { getRatingToken, getStoredRatingToken } from "./ratings.js?v=7";
+import { loadCommunitySummary } from "./community-summary.js?v=3";
 import { getAccessToken } from "./auth.js?v=6";
 
 let devicesCache = null;
@@ -23,12 +23,13 @@ const COMPATIBILITY_SEARCH_CACHE_TTL = 30 * 60_000;
 const COMPATIBILITY_CACHE_PREFIX = "napl_compatibility_v2:";
 const COMPATIBILITY_CACHE_TTL = 60 * 60_000;
 const COMPAT_OVERRIDES_STORAGE_KEY = "napl_compat_overrides_v1";
-const COMPAT_OVERRIDES_TTL_MS = 6 * 60 * 60_000;
+const COMPAT_OVERRIDES_TTL_MS = 24 * 60 * 60_000;
 const SESSION_COMPAT_REPORTS_KEY = "napl_session_compat_reports_v1";
 const MY_COMPAT_REPORTS_STORAGE_KEY = "napl_my_compat_reports_v1";
 
 let sessionCompatReportsCache = null;
 let sessionCompatReportsFp = "";
+const reconciledCompatIds = new Set();
 
 export const COMPAT_STATUSES = [
     {
@@ -1454,6 +1455,33 @@ export async function loadAllCompatibilitySummaries(forceRefresh = false) {
     allCompatPromise = request;
     const base = await request;
     return { ...(base || {}), ...readCompatOverrides(allCompatSnapshotTime) };
+}
+
+export async function reconcileMissingCompatForAccount(portIds = []) {
+    const cleanIds = Array.from(
+        new Set(
+            (portIds || [])
+                .map((id) => String(id || "").trim())
+                .filter((id) => id && !reconciledCompatIds.has(id))
+        )
+    );
+    if (cleanIds.length === 0) return {};
+    for (const id of cleanIds) reconciledCompatIds.add(id);
+
+    const refreshed = await loadGameCompatibility(cleanIds, true);
+    const updated = {};
+    for (const id of cleanIds) {
+        const entry = refreshed?.[id];
+        if (!entry || typeof entry !== "object") continue;
+        const normalized = normalizeCompatSummary(entry);
+        if (normalized.total > 0 || normalized.reports.length > 0) {
+            if (allCompatCache) allCompatCache[id] = normalized;
+            saveCompatOverride(id, normalized);
+            notifyCompatibilityUpdated(id, normalized);
+            updated[id] = normalized;
+        }
+    }
+    return updated;
 }
 
 export function applyExternalCompatibilityUpdate(

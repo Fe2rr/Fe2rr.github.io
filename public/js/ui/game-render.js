@@ -55,13 +55,20 @@ import {
     setStoredUserDevice,
     parseDeviceDisplayParts,
     groupIdenticalCompatReports,
-} from "../lib/compatibility-api.js?v=15";
+    reconcileMissingCompatForAccount,
+    subscribeCompatibilityUpdates,
+} from "../lib/compatibility-api.js?v=16";
+import { getCommunitySummaryTimestamp } from "../lib/community-summary.js?v=3";
+import {
+    reconcileMissingRatingsForAccount,
+    subscribeRatingUpdates,
+} from "../lib/ratings.js?v=7";
 import {
     getSavedDeviceProfiles,
     subscribeDeviceProfiles,
     getAccountActivity,
     subscribeAccountActivity,
-} from "../lib/account-sync.js?v=14";
+} from "../lib/account-sync.js?v=15";
 
 
 let ratingPopoverEventsInitialized = false;
@@ -679,6 +686,21 @@ function createPortRating(
     });
 
     rateButton.addEventListener("click", toggleRatingPopover);
+
+    let ratingWasConnected = false;
+    const unsubRatingUpdates = subscribeRatingUpdates((updatedPortId, updatedRating) => {
+        if (container.isConnected) {
+            ratingWasConnected = true;
+        } else if (ratingWasConnected) {
+            unsubRatingUpdates();
+            return;
+        }
+        if (!updatedPortId || !updatedRating || !sharedIds.includes(updatedPortId)) return;
+        if (ratings && typeof ratings === "object") {
+            ratings[updatedPortId] = updatedRating;
+        }
+        updateRatingDisplay(resolveDisplayRating(ratings), false);
+    });
 
     container.appendChild(trigger);
     return container;
@@ -1812,6 +1834,21 @@ function createPortCompatibility(
     bar.append(mainGroup, actionsGroup);
     container.append(bar);
 
+    let compatWasConnected = false;
+    const unsubCompatUpdates = subscribeCompatibilityUpdates((updatedPortId, updatedSummary) => {
+        if (container.isConnected) {
+            compatWasConnected = true;
+        } else if (compatWasConnected) {
+            unsubCompatUpdates();
+            return;
+        }
+        if (!updatedPortId || updatedPortId !== port.portId || !updatedSummary) return;
+        if (compatibility && typeof compatibility === "object") {
+            compatibility[port.portId] = updatedSummary;
+        }
+        renderCompatibilitySummary(updatedSummary);
+    });
+
     renderCompatibilitySummary(summary);
     return container;
 }
@@ -2937,9 +2974,15 @@ function displayPortCard(
         // Let the whole card finish mounting before applying the initial state.
         await Promise.resolve();
         const accountActivity = getAccountActivity();
-        const hasAccountRating = accountActivity.ratings.some(
+        const snapshotTime = getCommunitySummaryTimestamp();
+        const matchedAccountRatings = accountActivity.ratings.filter(
             (item) => sharedRatingIdSet.has(String(item.port_id || "").trim()) && Number(item.stars) >= 1
         );
+        const hasAccountRating = matchedAccountRatings.length > 0;
+        const matchedAccountReports = accountActivity.reports.filter(
+            (item) => item.port_id === port.portId
+        );
+        const hasAccountReport = matchedAccountReports.length > 0;
         card.dispatchEvent(new CustomEvent("napl:personal-activity", {
             detail: {
                 type: "rating",
@@ -2949,9 +2992,32 @@ function displayPortCard(
         card.dispatchEvent(new CustomEvent("napl:personal-activity", {
             detail: {
                 type: "report",
-                active: accountActivity.reports.some((item) => item.port_id === port.portId),
+                active: hasAccountReport,
             },
         }));
+        if (hasAccountRating) {
+            const staleRatingIds = matchedAccountRatings
+                .filter((item) => {
+                    const id = String(item.port_id || "").trim();
+                    const votes = Number(ratings?.[id]?.votes) || 0;
+                    const updatedMs = Date.parse(item?.updated_at || "") || 0;
+                    return votes === 0 || (snapshotTime > 0 && updatedMs > snapshotTime);
+                })
+                .map((item) => String(item.port_id).trim());
+            if (staleRatingIds.length > 0) {
+                reconcileMissingRatingsForAccount(staleRatingIds).catch(() => {});
+            }
+        }
+        if (hasAccountReport) {
+            const currentTotal = normalizeCompatSummary(compatibility?.[port.portId]).total;
+            const hasNewerReport = matchedAccountReports.some((item) => {
+                const updatedMs = Date.parse(item?.updated_at || "") || 0;
+                return snapshotTime > 0 && updatedMs > snapshotTime;
+            });
+            if (currentTotal === 0 || hasNewerReport) {
+                reconcileMissingCompatForAccount([port.portId]).catch(() => {});
+            }
+        }
         if (ratingActions?.getMyVote) {
             try {
                 let hasLocalVote = false;

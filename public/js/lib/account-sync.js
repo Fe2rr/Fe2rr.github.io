@@ -36,11 +36,11 @@ import {
 import {
     applyExternalCompatibilityUpdate,
     getStoredUserDevice,
-} from "./compatibility-api.js?v=15";
+} from "./compatibility-api.js?v=16";
 import {
     applyExternalRatingUpdate,
     getStoredRatingToken,
-} from "./ratings.js?v=6";
+} from "./ratings.js?v=7";
 
 const LINKED_TOKEN_PREFIX = "napl_legacy_linked_v2:";
 const ACCOUNT_SEEDED_PREFIX = "napl_account_seeded_v1:";

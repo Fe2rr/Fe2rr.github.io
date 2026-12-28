@@ -37,6 +37,13 @@ function hasCommunitySummaryData(data) {
     return ratingsPorts.length > 0 || compatKeys.length > 0 || hasPopularity;
 }
 
+export function getCommunitySummaryTimestamp() {
+    const raw = cachedSummary?.generatedAt;
+    if (!raw) return 0;
+    const ms = Date.parse(raw);
+    return Number.isFinite(ms) ? ms : 0;
+}
+
 export async function loadCommunitySummary(forceRefresh = false) {
     if (
         !forceRefresh &&

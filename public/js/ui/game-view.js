@@ -4,11 +4,19 @@
 
 import { createSlug } from "../lib/helpers.js";
 import { registerGameVisit } from "../lib/popularity.js";
-import { loadPortRatings, createRatingActions } from "../lib/ratings.js?v=6";
+import { getCommunitySummaryTimestamp } from "../lib/community-summary.js?v=3";
+import { getAccountActivity } from "../lib/account-sync.js?v=15";
+import {
+    loadPortRatings,
+    createRatingActions,
+    reconcileMissingRatingsForAccount,
+} from "../lib/ratings.js?v=7";
 import {
     loadGameCompatibility,
     createCompatibilityActions,
-} from "../lib/compatibility-api.js?v=15";
+    normalizeCompatSummary,
+    reconcileMissingCompatForAccount,
+} from "../lib/compatibility-api.js?v=16";
 import { renderGameDetailSkeletons } from "./loading.js";
 import {
     isMultiGameApp,
@@ -18,7 +26,7 @@ import {
     buildVirtualMultiGameAppGame,
     getLinkedPortIdsForApp,
 } from "./multi-game-apps.js?v=20";
-import { displayGame } from "./game-render.js?v=63";
+import { displayGame } from "./game-render.js?v=64";
 
 export function createGameViewController() {
     const gameHeader = document.getElementById("game-header");
@@ -144,10 +152,55 @@ export function createGameViewController() {
                 ? Array.from(new Set([...portIds, ...linkedPortIds, ...compatTargetIds].filter(Boolean)))
                 : [];
 
-            const [ratings, compatibility] = await Promise.all([
+            let [ratings, compatibility] = await Promise.all([
                 loadPortRatings(),
                 loadGameCompatibility(compatTargetIds),
             ]);
+
+            // If the signed-in user already has a rating or report newer than (or
+            // missing from) the static snapshot, refresh those live entries once so
+            // Rated/Reported buttons never sit next to empty counts.
+            const accountActivity = getAccountActivity();
+            const snapshotTime = getCommunitySummaryTimestamp();
+            const ratingCandidateIds = new Set([...portIds, ...appRatingPortIds]);
+            const compatCandidateIds = new Set(compatTargetIds);
+
+            const staleRatingIds = accountActivity.ratings
+                .filter((item) => {
+                    const id = String(item?.port_id || "").trim();
+                    if (!id || !ratingCandidateIds.has(id) || Number(item?.stars) < 1) {
+                        return false;
+                    }
+                    const currentVotes = Number(ratings?.[id]?.votes) || 0;
+                    const updatedMs = Date.parse(item?.updated_at || "") || 0;
+                    return currentVotes === 0 || (snapshotTime > 0 && updatedMs > snapshotTime);
+                })
+                .map((item) => String(item.port_id).trim());
+
+            const staleCompatIds = accountActivity.reports
+                .filter((item) => {
+                    const id = String(item?.port_id || "").trim();
+                    if (!id || !compatCandidateIds.has(id)) return false;
+                    const currentTotal = normalizeCompatSummary(compatibility?.[id]).total;
+                    const updatedMs = Date.parse(item?.updated_at || "") || 0;
+                    return currentTotal === 0 || (snapshotTime > 0 && updatedMs > snapshotTime);
+                })
+                .map((item) => String(item.port_id).trim());
+
+            if (staleRatingIds.length > 0 || staleCompatIds.length > 0) {
+                const [freshRatings, freshCompat] = await Promise.all([
+                    staleRatingIds.length > 0
+                        ? reconcileMissingRatingsForAccount(staleRatingIds)
+                        : Promise.resolve(null),
+                    staleCompatIds.length > 0
+                        ? reconcileMissingCompatForAccount(staleCompatIds)
+                        : Promise.resolve(null),
+                ]);
+                if (freshRatings) ratings = freshRatings;
+                if (freshCompat && Object.keys(freshCompat).length > 0) {
+                    compatibility = { ...compatibility, ...freshCompat };
+                }
+            }
 
             // Keep the game-detail placeholders visible long enough to be perceived,
             // even when cached API responses resolve almost immediately.

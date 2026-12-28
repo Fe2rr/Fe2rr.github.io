@@ -26,7 +26,7 @@ import {
     updateActivityRating,
     updateActivityReport,
     updateDeviceProfile,
-} from "../lib/account-sync.js?v=14";
+} from "../lib/account-sync.js?v=15";
 import { loadCatalog } from "../lib/data.js";
 import {
     COMPAT_INPUT_METHODS,
@@ -40,7 +40,7 @@ import {
     sanitizeCompatResolutionTyping,
     searchDevices,
     setStoredUserDevice,
-} from "../lib/compatibility-api.js?v=15";
+} from "../lib/compatibility-api.js?v=16";
 import { getFavoriteCount } from "../lib/favorites.js?v=2";
 import {
     isMultiGameApp,
