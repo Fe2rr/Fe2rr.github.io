@@ -1631,6 +1631,49 @@ function buildCatalogGamesNameLookup() {
   return { exactGamesByName, strippedGamesByName };
 }
 
+function getCatalogGamePlatformKeys(candidate) {
+  const norm = (val) => normalizeMultiAppKey(val).replace(/\s+/g, " ").trim();
+  const keys = new Set();
+  if (candidate?.platform) {
+    const k = norm(candidate.platform);
+    if (k) keys.add(k);
+  }
+  for (const extra of Array.isArray(candidate?.platforms) ? candidate.platforms : []) {
+    const k = norm(extra);
+    if (k) keys.add(k);
+  }
+  return keys;
+}
+
+function findCatalogGameByNameAndPlatform(name, { platformHint = "", subtitle = "", appGame = null, watcher = null } = {}) {
+  const games = state?.catalog?.games || [];
+  const exactKey = normalizeWatcherNameKey(name, false);
+  const strippedKey = normalizeWatcherNameKey(name, true);
+  if (!exactKey && !strippedKey) return null;
+
+  const targetPlatform = resolveDefaultPlatformForMultiApp(appGame, watcher, platformHint, subtitle);
+  const normTargetPlatform = normalizeMultiAppKey(targetPlatform).replace(/\s+/g, " ").trim();
+  if (!normTargetPlatform) return null;
+
+  const exactMatches = [];
+  const strippedMatches = [];
+  for (const candidate of games) {
+    if (!candidate || isMultiGameAppEntry(candidate)) continue;
+    const cExact = normalizeWatcherNameKey(candidate.name, false);
+    const cStripped = normalizeWatcherNameKey(candidate.name, true);
+    if (exactKey && cExact === exactKey) {
+      exactMatches.push(candidate);
+    } else if (strippedKey && cStripped === strippedKey) {
+      strippedMatches.push(candidate);
+    }
+  }
+
+  const byPlatform = (list) =>
+    list.find((candidate) => getCatalogGamePlatformKeys(candidate).has(normTargetPlatform)) || null;
+
+  return byPlatform(exactMatches) || byPlatform(strippedMatches) || null;
+}
+
 function getPendingDetectedForMultiApp(appGame, { visibleRows = null } = {}) {
   const matchedWatchers = findWatchersForMultiApp(appGame);
   if (!matchedWatchers.length) return [];
@@ -1766,15 +1809,16 @@ function renderMultiAppCompatRowActionsHtml({
   activePicker = null,
   isBusy = false,
 }) {
-  const isPortPickerOpen = Boolean(activePicker && activePicker.rowId === rowId && activePicker.mode === "add-port");
   const isLinkPickerOpen = Boolean(activePicker && activePicker.rowId === rowId && activePicker.mode === "link-existing");
   const commonData = `data-row-id="${esc(rowId)}" data-entry-name="${esc(name)}" data-entry-subtitle="${esc(subtitle)}" data-entry-platform="${esc(platform)}" data-linked-slug="${esc(linkedSlug)}" data-watcher-id="${esc(watcherId)}" data-item-key="${esc(itemKey)}"`;
-  const addPortBtn = existingGame
-    ? `<button type="button" class="button small watcher-add-btn" data-compat-add-port ${commonData} title="Agregar port a «${esc(existingGame.name)}»" ${isBusy ? "disabled" : ""}>Agregar port</button>`
-    : `<button type="button" class="button small watcher-add-btn${isPortPickerOpen ? " is-active" : ""}" data-compat-open-picker="add-port" ${commonData} title="Elegir un juego existente para agregar este port" aria-expanded="${isPortPickerOpen ? "true" : "false"}" ${isBusy ? "disabled" : ""}>Agregar port</button>`;
-  const addGameBtn = `<button type="button" class="button small secondary" data-compat-add-game ${commonData} title="Crear un juego nuevo en el catálogo con este port" ${isBusy ? "disabled" : ""}>Agregar juego</button>`;
-  const linkExistingBtn = `<button type="button" class="button small secondary multi-app-compat-link-btn${isLinkPickerOpen ? " is-active" : ""}" data-compat-open-picker="link-existing" ${commonData} title="Vincular a un juego existente cuando el nombre no coincide" aria-expanded="${isLinkPickerOpen ? "true" : "false"}" ${isBusy ? "disabled" : ""}>Vincular existente</button>`;
-  return `${addPortBtn}${addGameBtn}${linkExistingBtn}`;
+  if (existingGame) {
+    const addPortBtn = `<button type="button" class="button small watcher-add-btn" data-compat-add-port ${commonData} title="Agregar port a «${esc(existingGame.name)}» (${esc(existingGame.platform || "")}) y abrir su ficha" ${isBusy ? "disabled" : ""}>Agregar port</button>`;
+    const createGameBtn = `<button type="button" class="button small secondary" data-compat-add-game ${commonData} title="Crear un juego nuevo en el catálogo con este port y abrir su ficha" ${isBusy ? "disabled" : ""}>Crear juego</button>`;
+    return `${addPortBtn}${createGameBtn}`;
+  }
+  const createGameBtn = `<button type="button" class="button small watcher-add-btn" data-compat-add-game ${commonData} title="Crear un juego nuevo en el catálogo con este port y abrir su ficha" ${isBusy ? "disabled" : ""}>Crear juego</button>`;
+  const linkExistingBtn = `<button type="button" class="button small secondary multi-app-compat-link-btn${isLinkPickerOpen ? " is-active" : ""}" data-compat-open-picker="link-existing" ${commonData} title="Vincular a un juego existente en el catálogo y abrir su ficha" aria-expanded="${isLinkPickerOpen ? "true" : "false"}" ${isBusy ? "disabled" : ""}>Vincular existente</button>`;
+  return `${createGameBtn}${linkExistingBtn}`;
 }
 
 function addGameOrPortFromMultiApp(
@@ -1788,7 +1832,6 @@ function addGameOrPortFromMultiApp(
   const strippedKey = normalizeWatcherNameKey(cleanName, true);
   const cleanTargetSlug = String(targetSlug || "").trim();
   const watcher = watcherId ? watchersState.watchers.find((w) => w.id === watcherId) || null : null;
-  const { exactGamesByName, strippedGamesByName } = buildCatalogGamesNameLookup();
 
   let existingGame = null;
   if (cleanTargetSlug) {
@@ -1800,10 +1843,12 @@ function addGameOrPortFromMultiApp(
       return;
     }
   } else if (mode !== "add-game") {
-    existingGame =
-      (exactKey && exactGamesByName.get(exactKey)) ||
-      (strippedKey && strippedGamesByName.get(strippedKey)) ||
-      null;
+    existingGame = findCatalogGameByNameAndPlatform(cleanName, {
+      platformHint,
+      subtitle,
+      appGame,
+      watcher,
+    });
   }
 
   if (mode === "add-port" && !existingGame) {
@@ -1976,6 +2021,57 @@ function linkMultiAppCompatEntryToExistingGame(appGame, { name, gameSlug, watche
   notice("«" + cleanName + "» vinculado a «" + targetGame.name + "». No se creó un port nuevo.", "success");
 }
 
+function appendEntriesToMultiAppCompatList(appGame, entries, { allowPromote = false, preserveAutoLinked = false } = {}) {
+  if (!appGame || !Array.isArray(entries) || entries.length === 0) return 0;
+  if (appGame._isAutoMultiApp && !allowPromote) return 0;
+
+  const existingList = normalizeCompatibleGamesList(appGame.compatibleGames);
+  const existingKeys = new Set(existingList.map((entry) => normalizeWatcherNameKey(entry.name, false)).filter(Boolean));
+  const seedList = [];
+
+  if (preserveAutoLinked && existingList.length === 0 && !String(appGame.compatibleGamesUrl || "").trim()) {
+    const associated = findAssociatedPortsForMultiApp(appGame, getBaselineKeysForApp(appGame));
+    for (const { game: g } of associated.entries) {
+      const gName = String(g?.name || "").trim();
+      const gKey = normalizeWatcherNameKey(gName, false);
+      if (!gName || !gKey || existingKeys.has(gKey)) continue;
+      existingKeys.add(gKey);
+      seedList.push({
+        name: gName,
+        subtitle: "",
+        version: "",
+        platform: String(g.platform || "").trim(),
+        gameSlug: String(g.slug || "").trim(),
+      });
+    }
+  }
+
+  const additions = [];
+  for (const item of entries) {
+    const name = String(item?.name || "").trim();
+    const key = normalizeWatcherNameKey(name, false);
+    if (!name || !key || existingKeys.has(key)) continue;
+    existingKeys.add(key);
+    additions.push({
+      name,
+      subtitle: String(item?.subtitle || "").trim(),
+      version: String(item?.since || item?.version || "").trim(),
+      platform: String(item?.platformHint || item?.platform || "").trim(),
+      gameSlug: "",
+    });
+  }
+
+  if (!additions.length) return 0;
+
+  if (appGame._isAutoMultiApp) promoteVirtualMultiApp(appGame);
+  appGame.compatibleGames = normalizeCompatibleGamesList([
+    ...existingList,
+    ...seedList,
+    ...additions,
+  ]);
+  return additions.length;
+}
+
 function renderMultiAppCompatEditor() {
   const host = $("multi-app-compat-editor");
   if (!host) return;
@@ -2005,8 +2101,6 @@ function renderMultiAppCompatEditor() {
       if (!linkedGameByStripped.has(sk)) linkedGameByStripped.set(sk, g);
     }
   }
-  const { exactGamesByName, strippedGamesByName } = buildCatalogGamesNameLookup();
-
   const pendingDetected = getPendingDetectedForMultiApp(game);
   const detectedByNameKey = new Map();
   for (const row of pendingDetected) {
@@ -2061,10 +2155,19 @@ function renderMultiAppCompatEditor() {
     ? `<div class="multi-app-compat-detected">
         <div class="multi-app-compat-detected-head">
           <strong>Nuevos detectados · ${detectedOnlyRows.length}</strong>
-          ${detectedOnlyRows.length > 1 ? `<button type="button" class="link-button danger-link" data-compat-clear-detected>Descartar todos</button>` : ""}
+          <div class="multi-app-compat-detected-actions">
+            ${detectedOnlyRows.length > 1 ? `<button type="button" class="link-button" data-compat-add-all-detected-to-list>Agregar todos a la lista</button>` : ""}
+            ${detectedOnlyRows.length > 1 ? `<button type="button" class="link-button danger-link" data-compat-clear-detected>Descartar todos</button>` : ""}
+          </div>
         </div>
         <div class="multi-app-compat-list">
-          ${visibleDetectedOnly.map(({ watcher, item, existingGame }) => {
+          ${visibleDetectedOnly.map(({ watcher, item }) => {
+            const existingGame = findCatalogGameByNameAndPlatform(item.name, {
+              platformHint: item.platformHint || "",
+              subtitle: item.subtitle || "",
+              appGame: game,
+              watcher,
+            });
             const rowId = `detected:${watcher.id}:${item.key}`;
             const isPickerOpen = Boolean(activePicker && activePicker.rowId === rowId);
             const statusBadge = existingGame
@@ -2080,6 +2183,7 @@ function renderMultiAppCompatEditor() {
                   ${meta ? `<small>${esc(meta)}</small>` : ""}
                 </div>
                 <div class="multi-app-compat-row-actions">
+                  <button type="button" class="button small secondary" data-compat-add-to-list data-entry-name="${esc(item.name)}" data-entry-subtitle="${esc(item.subtitle || "")}" data-entry-version="${esc(item.since || "")}" data-entry-platform="${esc(item.platformHint || "")}" title="Agregar «${esc(item.name)}» a la lista general sin vincular todavía" ${isBusy ? "disabled" : ""}>Agregar a la lista</button>
                   ${renderMultiAppCompatRowActionsHtml({
                     rowId,
                     name: item.name,
@@ -2124,10 +2228,15 @@ function renderMultiAppCompatEditor() {
             const coverThumbHtml = coverSrc
               ? `<img class="multi-app-compat-cover" src="${esc(coverSrc)}" alt="" loading="lazy" decoding="async">`
               : "";
+            const detectedMatch = key ? detectedByNameKey.get(key) || null : null;
             const existingGame = isLinked
               ? null
-              : ((key && exactGamesByName.get(key)) || (strippedKey && strippedGamesByName.get(strippedKey)) || null);
-            const detectedMatch = key ? detectedByNameKey.get(key) || null : null;
+              : findCatalogGameByNameAndPlatform(item.name, {
+                  platformHint: item.platform || detectedMatch?.item?.platformHint || "",
+                  subtitle: item.subtitle || detectedMatch?.item?.subtitle || "",
+                  appGame: game,
+                  watcher: detectedMatch?.watcher || findWatchersForMultiApp(game)[0] || null,
+                });
             const isPickerOpen = Boolean(!isLinked && activePicker && activePicker.rowId === rowId);
             const meta = [item.version, item.subtitle, item.platform].filter(Boolean).join(" · ");
             const statusBadges = `${detectedMatch?.item?.since ? `<span class="watcher-since-badge">v${esc(detectedMatch.item.since)}</span>` : ""}${!isLinked && detectedMatch ? `<span class="watcher-badge ${existingGame ? "is-existing" : ""}">${existingGame ? "Falta port" : "Nuevo"}</span>` : ""}`;
@@ -3159,7 +3268,7 @@ async function checkWatcherForNewEntries(watcher, { seedOnly = false, includeCat
     watcher.initialPendingScanned = true;
     watcher.lastCheckedAt = nowIso;
     watcher.lastError = "";
-    return { totalRemote: remoteEntries.length, addedNewCount: 0, changed: true };
+    return { totalRemote: remoteEntries.length, addedNewCount: 0, newlyDetected: [], changed: true };
   }
 
   const scanAllMissing = Boolean(includeCatalogMissing) || seenSet.size === 0;
@@ -3225,6 +3334,7 @@ async function checkWatcherForNewEntries(watcher, { seedOnly = false, includeCat
   return {
     totalRemote: remoteEntries.length,
     addedNewCount,
+    newlyDetected,
     changed: seenChanged || addedNewCount > 0 || keptDetected.length !== prevLen,
   };
 }
@@ -3243,6 +3353,7 @@ async function checkAllWatchers({ watcherId = "", silent = false, skipIds = null
   if (activeSyncFilter === "updates" && state) renderGameList();
 
   let totalAdded = 0;
+  let addedToListsCount = 0;
   let anyChanged = false;
   let firstError = "";
 
@@ -3256,6 +3367,21 @@ async function checkAllWatchers({ watcherId = "", silent = false, skipIds = null
         });
         totalAdded += res.addedNewCount;
         if (res.changed) anyChanged = true;
+        if (state?.catalog?.games && Array.isArray(res.newlyDetected) && res.newlyDetected.length > 0) {
+          const matchingApps = state.catalog.games.filter(
+            (g) =>
+              g &&
+              isMultiGameAppEntry(g) &&
+              normalizeCompatibleGamesList(g.compatibleGames).length > 0 &&
+              doesWatcherMatchMultiApp(watcher, g)
+          );
+          for (const app of matchingApps) {
+            addedToListsCount += appendEntriesToMultiAppCompatList(app, res.newlyDetected, {
+              allowPromote: false,
+              preserveAutoLinked: false,
+            });
+          }
+        }
       } catch (error) {
         watcher.lastError = error?.message || "No se pudo revisar este proyecto.";
         if (!firstError) firstError = watcher.lastError;
@@ -3269,6 +3395,10 @@ async function checkAllWatchers({ watcherId = "", silent = false, skipIds = null
   } else {
     writeWatchersLocalCache(watchersState.watchers, watchersState.dismissedDefaults);
   }
+  if (addedToListsCount > 0) {
+    catalogListCache = null;
+    updatePublishUi();
+  }
   if (state) {
     renderGameList();
     if (isMultiGameAppEntry(currentGame())) renderMultiAppCompatEditor();
@@ -3277,6 +3407,11 @@ async function checkAllWatchers({ watcherId = "", silent = false, skipIds = null
   if (!silent) {
     if (firstError && totalAdded === 0) {
       notice(firstError, "error");
+    } else if (addedToListsCount > 0) {
+      notice(
+        `Se ${addedToListsCount === 1 ? "agregó" : "agregaron"} ${addedToListsCount} ${addedToListsCount === 1 ? "juego nuevo" : "juegos nuevos"} a la lista general (pendiente de publicar).`,
+        "success"
+      );
     } else if (totalAdded > 0) {
       notice(`Se ${totalAdded === 1 ? "detectó" : "detectaron"} ${totalAdded} ${totalAdded === 1 ? "juego pendiente" : "juegos pendientes"}.`, "success");
     } else {
@@ -6947,6 +7082,46 @@ $("multi-app-compat-editor")?.addEventListener("click", (event) => {
     return;
   }
 
+  const addToListBtn = event.target.closest("[data-compat-add-to-list]");
+  if (addToListBtn) {
+    const added = appendEntriesToMultiAppCompatList(
+      game,
+      [{
+        name: addToListBtn.dataset.entryName || "",
+        subtitle: addToListBtn.dataset.entrySubtitle || "",
+        since: addToListBtn.dataset.entryVersion || "",
+        platformHint: addToListBtn.dataset.entryPlatform || "",
+      }],
+      { allowPromote: true, preserveAutoLinked: true }
+    );
+    if (added > 0) {
+      catalogListCache = null;
+      renderMultiAppCompatEditor();
+      renderGameList();
+      updatePublishUi();
+      notice(`«${addToListBtn.dataset.entryName || "Juego"}» agregado a la lista general (pendiente de publicar).`, "success");
+    }
+    return;
+  }
+
+  const addAllDetectedBtn = event.target.closest("[data-compat-add-all-detected-to-list]");
+  if (addAllDetectedBtn) {
+    const pendingRows = getPendingDetectedForMultiApp(game);
+    const added = appendEntriesToMultiAppCompatList(
+      game,
+      pendingRows.map(({ item }) => item),
+      { allowPromote: true, preserveAutoLinked: true }
+    );
+    if (added > 0) {
+      catalogListCache = null;
+      renderMultiAppCompatEditor();
+      renderGameList();
+      updatePublishUi();
+      notice(`Se ${added === 1 ? "agregó" : "agregaron"} ${added} ${added === 1 ? "juego" : "juegos"} a la lista general (pendiente de publicar).`, "success");
+    }
+    return;
+  }
+
   const removeBtn = event.target.closest("[data-remove-app-compat]");
   if (removeBtn) {
     const targetKey = removeBtn.dataset.removeAppCompat;
@@ -6956,10 +7131,20 @@ $("multi-app-compat-editor")?.addEventListener("click", (event) => {
         (item) => normalizeWatcherNameKey(typeof item === "string" ? item : item?.name, false) !== targetKey
       )
     );
+    let watcherChanged = false;
+    for (const w of findWatchersForMultiApp(game)) {
+      const before = (w.detectedItems || []).length;
+      w.detectedItems = (w.detectedItems || []).filter(
+        (d) => (d.nameKey || normalizeWatcherNameKey(d.name, false)) !== targetKey
+      );
+      if (w.detectedItems.length !== before) watcherChanged = true;
+    }
+    if (watcherChanged) void enqueueWatchersSave();
     if (multiAppCompatActivePicker?.rowId === `compat:${targetKey}`) {
       multiAppCompatActivePicker = null;
     }
     renderMultiAppCompatEditor();
+    renderGameList();
     updatePublishUi();
     return;
   }

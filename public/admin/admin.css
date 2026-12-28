@@ -3086,6 +3086,13 @@ button {
   font-variant-numeric: tabular-nums;
 }
 
+.multi-app-compat-detected-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
 .multi-app-compat-row-actions {
   display: inline-flex;
   align-items: center;
