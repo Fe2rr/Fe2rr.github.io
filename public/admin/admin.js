@@ -29,7 +29,7 @@ import {
   unlockGithubVaultWithPassword,
   updateCommunityLinkReportStatus,
   waitForDispatchedWorkflow,
-} from "../js/lib/github-admin.js?v=5";
+} from "../js/lib/github-admin.js?v=6";
 import {
   normalizeGithubSlug,
   parseGithubRepo,
@@ -5563,10 +5563,10 @@ function renderCommunityDashboard(data) {
   renderCommunityActiveTab();
 
   if (!data.hasSummaryFile && !data.hasReportsFile) {
-    $("community-status").textContent = "Todavía no hay archivos comunitarios en Fe2rr/NAPL-Data. Usá «Actualizar desde GitHub Actions» para generarlos.";
+    $("community-status").textContent = "Todavía no hay datos comunitarios disponibles en Supabase.";
     return;
   }
-  const parts = ["Fe2rr/NAPL-Data"];
+  const parts = ["Supabase"];
   if (data.generatedAt) parts.push("Actualizado: " + formatCommunityTimestamp(data.generatedAt));
   if (data.reportsUpdatedAt) parts.push("Historial: " + formatCommunityTimestamp(data.reportsUpdatedAt));
   if (!data.hasReportsFile) parts.push("Sin historial de reportes aún");
@@ -5576,7 +5576,7 @@ function renderCommunityDashboard(data) {
 async function loadCommunity() {
   if (communityLoading) return;
   communityLoading = true;
-  $("community-status").textContent = "Consultando archivos JSON en GitHub…";
+  $("community-status").textContent = "Consultando reportes y datos comunitarios en Supabase…";
   renderCommunityActiveTab();
   try {
     const data = await fetchCommunityAdminDashboard({ pat: getStoredGithubPat() || pat });
@@ -7170,7 +7170,7 @@ $("community-data").addEventListener("click", async (event) => {
     confirmResolveBtn.disabled = true;
     confirmResolveBtn.textContent = "Cerrando…";
     if (inputEl) inputEl.disabled = true;
-    $("community-status").textContent = "Guardando estado del reporte en GitHub…";
+    $("community-status").textContent = "Guardando estado del reporte en Supabase…";
     try {
       const token = getStoredGithubPat() || pat;
       const result = await updateCommunityLinkReportStatus(reportKey, "resolved", {
@@ -7251,7 +7251,7 @@ $("community-data").addEventListener("click", async (event) => {
   }
   button.disabled = true;
   button.textContent = "Guardando…";
-  $("community-status").textContent = "Guardando estado del reporte en GitHub…";
+  $("community-status").textContent = "Guardando estado del reporte en Supabase…";
   try {
     const result = await updateCommunityLinkReportStatus(reportKey, nextStatus, {
       pat: getStoredGithubPat() || pat,
