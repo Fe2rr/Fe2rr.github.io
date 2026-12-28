@@ -10,8 +10,8 @@ import {
     REPORT_LINK_API_URL,
     USER_DEVICE_STORAGE_KEY,
 } from "./config.js?v=2";
-import { getRatingToken, getStoredRatingToken } from "./ratings.js?v=5";
-import { loadCommunitySummary } from "./community-summary.js";
+import { getRatingToken, getStoredRatingToken } from "./ratings.js?v=6";
+import { loadCommunitySummary } from "./community-summary.js?v=2";
 import { getAccessToken } from "./auth.js?v=6";
 
 let devicesCache = null;
@@ -731,7 +731,7 @@ async function searchSnapshotCompatibility({ deviceId, soc, query, limit }) {
 
     const snapshotValues = Object.values(compatibility);
     const hasReportDetails =
-        snapshotValues.length === 0 ||
+        snapshotValues.length > 0 &&
         snapshotValues.some((item) => Array.isArray(item?.reports));
     if (!hasReportDetails) {
         return null;
@@ -1308,8 +1308,8 @@ export async function loadGameCompatibility(portIds, fresh = false) {
             hasReportDetails =
                 compatibility &&
                 typeof compatibility === "object" &&
-                (snapshotValues.length === 0 ||
-                    snapshotValues.some((item) => Array.isArray(item?.reports)));
+                snapshotValues.length > 0 &&
+                snapshotValues.some((item) => Array.isArray(item?.reports));
         } catch (error) {
             console.warn("NAPL: could not load static compatibility snapshot.", error);
         }
@@ -1421,7 +1421,6 @@ export async function loadAllCompatibilitySummaries(forceRefresh = false) {
     const request = (async () => {
         try {
             const snapshot = await loadCommunitySummary(forceRefresh);
-            allCompatSnapshotTime = parseSnapshotTimestamp(snapshot);
             const rawCompat = snapshot?.compatibility;
             const normalized = {};
 
@@ -1433,8 +1432,12 @@ export async function loadAllCompatibilitySummaries(forceRefresh = false) {
                 }
             }
 
-            allCompatCache = normalized;
-            return normalized;
+            if (Object.keys(normalized).length > 0) {
+                allCompatSnapshotTime = parseSnapshotTimestamp(snapshot);
+                allCompatCache = normalized;
+                return normalized;
+            }
+            return allCompatCache || {};
         } catch (error) {
             console.warn(
                 "NAPL: could not load static compatibility summaries.",

@@ -21,7 +21,7 @@ import {
     getStoredUserDevice,
     getMyCompatReportsList,
     getPopularHardwarePresets,
-} from "../lib/compatibility-api.js?v=14";
+} from "../lib/compatibility-api.js?v=15";
 import { createPlatformIcon } from "./platform-icons.js";
 import {
     isMultiGameApp,

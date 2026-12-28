@@ -11,7 +11,7 @@ import {
     RATINGS_READ_API_URL,
     RATING_TOKEN_STORAGE_KEY,
 } from "./config.js?v=2";
-import { loadCommunitySummary } from "./community-summary.js";
+import { loadCommunitySummary } from "./community-summary.js?v=2";
 import { getAccessToken } from "./auth.js?v=6";
 
 const MY_VOTES_STORAGE_KEY = "napl_my_votes_v1";
@@ -23,6 +23,7 @@ let ratingTokenMemory = "";
 let myVotesCache = null;
 let myVotesPromise = null;
 let ratingsCache = null;
+let ratingsCacheComplete = false;
 
 function normalizeRatingEntry(port) {
     const avg = Number(port?.avg);
@@ -376,19 +377,24 @@ async function loadMyVotes(portId) {
 }
 
 export async function loadPortRatings(fresh = false) {
-    if (!fresh && ratingsCache) return ratingsCache;
+    if (!fresh && ratingsCacheComplete && ratingsCache) return ratingsCache;
 
     // Static GitHub snapshot first: passive game page loads make zero Supabase
     // calls and zero database egress. Local overrides keep recent votes instant.
     if (!fresh) {
         try {
             const summary = await loadCommunitySummary();
-            if (summary?.ratings && Array.isArray(summary.ratings.ports)) {
+            if (
+                summary?.ratings &&
+                Array.isArray(summary.ratings.ports) &&
+                summary.ratings.ports.length > 0
+            ) {
                 const overrides = readRatingOverrides(parseSnapshotTimestamp(summary));
                 ratingsCache = {
                     ...normalizeRatingsPayload(summary.ratings),
                     ...overrides,
                 };
+                ratingsCacheComplete = true;
                 return ratingsCache;
             }
         } catch (error) {
@@ -414,13 +420,13 @@ export async function loadPortRatings(fresh = false) {
             ...normalizeRatingsPayload(payload),
             ...overrides,
         };
+        ratingsCacheComplete = payload.ports.length > 0;
         return ratingsCache;
     } catch (error) {
         console.warn("NAPL: live ratings unavailable; using cached values.", error);
     }
 
-    ratingsCache = { ...(ratingsCache || {}), ...overrides };
-    return ratingsCache;
+    return { ...(ratingsCache || {}), ...overrides };
 }
 
 export function createRatingActions() {

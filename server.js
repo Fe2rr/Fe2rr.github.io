@@ -21,6 +21,7 @@ const PORT = Number(process.env.PORT || 3000) || 3000;
 const HOST = process.env.HOST || "0.0.0.0";
 const PUBLIC_DIR = path.join(__dirname, "public");
 const LOCAL_CATALOG_CACHE = path.join(__dirname, ".local", "catalog-seed.json");
+const LOCAL_SUMMARY_CACHE = path.join(__dirname, ".local", "community-summary-seed.json");
 const UPSTREAM_SITE_ORIGIN = "https://fe2rr.github.io";
 
 const MIME_TYPES = {
@@ -298,6 +299,21 @@ async function serveCatalogJson(req, res) {
   }
 }
 
+function isPopulatedCommunitySummary(data) {
+  if (!data || typeof data !== "object") return false;
+  const ratingsCount = Array.isArray(data.ratings?.ports) ? data.ratings.ports.length : 0;
+  const compatCount =
+    data.compatibility && typeof data.compatibility === "object" && !Array.isArray(data.compatibility)
+      ? Object.keys(data.compatibility).length
+      : 0;
+  const pop = data.popularity || {};
+  const popCount =
+    (Array.isArray(pop.week) ? pop.week.length : 0) +
+    (Array.isArray(pop.month) ? pop.month.length : 0) +
+    (Array.isArray(pop.alltime) ? pop.alltime.length : 0);
+  return ratingsCount > 0 || compatCount > 0 || popCount > 0;
+}
+
 async function serveCommunitySummaryJson(req, res) {
   const localPath = path.join(PUBLIC_DIR, "assets", "data", "community-summary.json");
   const localEntry = await readStaticEntry(localPath, MIME_TYPES[".json"]);
@@ -328,6 +344,10 @@ async function serveCommunitySummaryJson(req, res) {
 
   try {
     const { buf } = await fetchUpstreamBuffer("/assets/data/community-summary.json", true);
+    const parsed = JSON.parse(buf.toString("utf8"));
+    if (!isPopulatedCommunitySummary(parsed)) {
+      throw new Error("Upstream returned an empty community summary.");
+    }
     const entry = {
       body: buf,
       etag: computeWeakEtag(buf),
@@ -336,6 +356,12 @@ async function serveCommunitySummaryJson(req, res) {
       fetchedAt: Date.now(),
     };
     remoteJsonCache.set("/assets/data/community-summary.json", entry);
+    fs.promises
+      .mkdir(path.dirname(LOCAL_SUMMARY_CACHE), { recursive: true })
+      .then(() => fs.promises.writeFile(LOCAL_SUMMARY_CACHE, buf))
+      .catch(() => {
+        // Ignore cache disk write errors
+      });
     return sendBuffer(
       req,
       res,
@@ -345,7 +371,7 @@ async function serveCommunitySummaryJson(req, res) {
       "public, max-age=60, must-revalidate",
       { cacheEntry: entry }
     );
-  } catch {
+  } catch (err) {
     if (cached) {
       return sendBuffer(
         req,
@@ -357,16 +383,22 @@ async function serveCommunitySummaryJson(req, res) {
         { cacheEntry: cached }
       );
     }
-    const empty = Buffer.from(
-      JSON.stringify({
-        version: 1,
-        generatedAt: new Date().toISOString(),
-        ratings: { ports: [], global_avg: 0 },
-        popularity: { week: [], month: [], alltime: [] },
-        compatibility: {},
-      })
+    const seedEntry = await readStaticEntry(LOCAL_SUMMARY_CACHE, MIME_TYPES[".json"]);
+    if (seedEntry) {
+      return sendBuffer(
+        req,
+        res,
+        200,
+        seedEntry.body,
+        MIME_TYPES[".json"],
+        "public, max-age=10",
+        { cacheEntry: seedEntry }
+      );
+    }
+    const errBuf = Buffer.from(
+      JSON.stringify({ error: err?.message || "Community summary unavailable" })
     );
-    return sendBuffer(req, res, 200, empty, MIME_TYPES[".json"], "no-store");
+    return sendBuffer(req, res, 502, errBuf, MIME_TYPES[".json"], "no-store");
   }
 }
 

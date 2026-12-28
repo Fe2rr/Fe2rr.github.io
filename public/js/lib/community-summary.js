@@ -18,6 +18,25 @@ function resolveSummaryUrl() {
     ).toString();
 }
 
+function hasCommunitySummaryData(data) {
+    if (!data || typeof data !== "object") return false;
+    const ratingsPorts = Array.isArray(data.ratings?.ports)
+        ? data.ratings.ports
+        : [];
+    const compatKeys =
+        data.compatibility &&
+        typeof data.compatibility === "object" &&
+        !Array.isArray(data.compatibility)
+            ? Object.keys(data.compatibility)
+            : [];
+    const pop = data.popularity || {};
+    const hasPopularity =
+        (Array.isArray(pop.week) && pop.week.length > 0) ||
+        (Array.isArray(pop.month) && pop.month.length > 0) ||
+        (Array.isArray(pop.alltime) && pop.alltime.length > 0);
+    return ratingsPorts.length > 0 || compatKeys.length > 0 || hasPopularity;
+}
+
 export async function loadCommunitySummary(forceRefresh = false) {
     if (
         !forceRefresh &&
@@ -37,16 +56,17 @@ export async function loadCommunitySummary(forceRefresh = false) {
                 method: "GET",
                 cache: forceRefresh ? "no-store" : "default",
             });
-            if (!response.ok) return null;
+            if (!response.ok) return cachedSummary;
 
             const data = await response.json();
             if (
                 !data ||
                 typeof data !== "object" ||
                 !data.ratings ||
-                !data.popularity
+                !data.popularity ||
+                !hasCommunitySummaryData(data)
             ) {
-                return null;
+                return cachedSummary;
             }
 
             cachedSummary = data;

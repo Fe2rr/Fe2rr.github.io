@@ -4,11 +4,11 @@
 
 import { createSlug } from "../lib/helpers.js";
 import { registerGameVisit } from "../lib/popularity.js";
-import { loadPortRatings, createRatingActions } from "../lib/ratings.js?v=5";
+import { loadPortRatings, createRatingActions } from "../lib/ratings.js?v=6";
 import {
     loadGameCompatibility,
     createCompatibilityActions,
-} from "../lib/compatibility-api.js?v=14";
+} from "../lib/compatibility-api.js?v=15";
 import { renderGameDetailSkeletons } from "./loading.js";
 import {
     isMultiGameApp,
@@ -18,7 +18,7 @@ import {
     buildVirtualMultiGameAppGame,
     getLinkedPortIdsForApp,
 } from "./multi-game-apps.js?v=20";
-import { displayGame } from "./game-render.js?v=62";
+import { displayGame } from "./game-render.js?v=63";
 
 export function createGameViewController() {
     const gameHeader = document.getElementById("game-header");

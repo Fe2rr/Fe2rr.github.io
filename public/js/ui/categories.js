@@ -27,11 +27,11 @@ import {
     getPopularVisits,
     ensureAllTimePopular,
 } from "../lib/popularity.js";
-import { loadPortRatings, subscribeRatingUpdates } from "../lib/ratings.js?v=5";
+import { loadPortRatings, subscribeRatingUpdates } from "../lib/ratings.js?v=6";
 import {
     loadAllCompatibilitySummaries,
     subscribeCompatibilityUpdates,
-} from "../lib/compatibility-api.js?v=14";
+} from "../lib/compatibility-api.js?v=15";
 import {
     createHomeGameCard,
     getRepresentativePort,
@@ -39,7 +39,7 @@ import {
     getGameCompatibilityAggregate,
     updateHomeCardRating,
     updateHomeCardCompat,
-} from "./game-card.js?v=22";
+} from "./game-card.js?v=23";
 import { createPlatformIcon } from "./platform-icons.js";
 import {
     isDualScreen,
@@ -1410,11 +1410,19 @@ export function createCategoryController(state, options = {}) {
         if (!portRatingsPromise) {
             portRatingsPromise = loadPortRatings()
                 .then((ratings) => {
-                    portRatingsMap = ratings || {};
-                    patchRenderedCardRatings();
-                    return portRatingsMap;
+                    const next = ratings && typeof ratings === "object" ? ratings : {};
+                    if (Object.keys(next).length > 0) {
+                        portRatingsMap = next;
+                        patchRenderedCardRatings();
+                        return portRatingsMap;
+                    }
+                    portRatingsPromise = null;
+                    return {};
                 })
-                .catch(() => null);
+                .catch(() => {
+                    portRatingsPromise = null;
+                    return null;
+                });
         }
         return portRatingsPromise;
     }
@@ -1424,11 +1432,19 @@ export function createCategoryController(state, options = {}) {
         if (!portCompatPromise) {
             portCompatPromise = loadAllCompatibilitySummaries()
                 .then((compat) => {
-                    portCompatMap = compat || {};
-                    patchRenderedCardCompat();
-                    return portCompatMap;
+                    const next = compat && typeof compat === "object" ? compat : {};
+                    if (Object.keys(next).length > 0) {
+                        portCompatMap = next;
+                        patchRenderedCardCompat();
+                        return portCompatMap;
+                    }
+                    portCompatPromise = null;
+                    return {};
                 })
-                .catch(() => null);
+                .catch(() => {
+                    portCompatPromise = null;
+                    return null;
+                });
         }
         return portCompatPromise;
     }

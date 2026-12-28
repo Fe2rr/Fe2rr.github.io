@@ -4868,8 +4868,14 @@ async function publishCatalog({ forcePublic = false } = {}) {
       $("save-hint").textContent = "Alertas de sync actualizadas en GitHub.";
       notice("Errores de sync actualizados en GitHub.", "success");
     } else {
-      try {
-        deployRun = await dispatchWorkflow("deploy-pages.yml", {});
+      if (saved.deploymentDispatchError) {
+        $("save-hint").textContent = "Publicado en GitHub, pero falló iniciar el workflow de Pages.";
+        notice(
+          `El catálogo se guardó en GitHub, pero no se pudo iniciar GitHub Pages: ${saved.deploymentDispatchError}`,
+          "error"
+        );
+      } else {
+        deployRun = saved.deploymentDispatch;
         const activeCompatCount =
           activeGame && isMultiGameAppEntry(activeGame)
             ? normalizeCompatibleGamesList(activeGame.compatibleGames).length
@@ -4881,12 +4887,6 @@ async function publishCatalog({ forcePublic = false } = {}) {
             ? `Publicado en GitHub con ${totalUploadedCovers} portada(s) guardada(s)${compatSuffix}. Publicación en Pages iniciada…`
             : `Publicado en GitHub${compatSuffix}. Publicación en GitHub Pages iniciada…`,
           "success"
-        );
-      } catch (deployError) {
-        $("save-hint").textContent = "Publicado en GitHub, pero falló iniciar el workflow de Pages.";
-        notice(
-          `El catálogo se guardó en GitHub, pero no se pudo iniciar GitHub Pages: ${deployError?.message || "error al despachar workflow"}`,
-          "error"
         );
       }
     }

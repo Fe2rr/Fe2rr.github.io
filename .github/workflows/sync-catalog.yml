@@ -82,6 +82,11 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add private/catalog-state.json public/assets/data/catalog.json public/assets/covers
+          if ! git diff --cached --quiet -- public/assets/data/catalog.json public/assets/covers; then
+            echo "public_changed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "public_changed=false" >> "$GITHUB_OUTPUT"
+          fi
           if ! git diff --cached --quiet; then
             git commit -m "NAPL: sync catalog and static WebP covers"
             git pull --rebase origin main
@@ -93,7 +98,7 @@ jobs:
           fi
 
       - name: Trigger GitHub Pages redeploy when public assets changed
-        if: steps.commit_data.outputs.changed == 'true'
+        if: steps.commit_data.outputs.public_changed == 'true'
         continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
