@@ -9,6 +9,9 @@ import {
   inspectLaunchboxUrl,
   inspectSteamApp,
   inspectItchPage,
+  inspectMyAbandonwareUrl,
+  inspectDedomilUrl,
+  inspectJavagamesUrl,
   inspectPortSource,
   importRemoteCoverImage,
   fetchWatcherSourceText,
@@ -615,6 +618,12 @@ async function handleLookupMetadata(req, res) {
       data = await inspectSteamApp(url, env);
     } else if (mode === "itch") {
       data = await inspectItchPage(url);
+    } else if (mode === "myabandonware") {
+      data = await inspectMyAbandonwareUrl(url);
+    } else if (mode === "dedomil") {
+      data = await inspectDedomilUrl(url);
+    } else if (mode === "javagames") {
+      data = await inspectJavagamesUrl(url);
     } else if (mode === "cover_import") {
       data = await importRemoteCoverImage(url);
     } else if (mode === "watcher_source") {

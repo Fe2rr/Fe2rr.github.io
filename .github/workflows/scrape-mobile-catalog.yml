@@ -1,0 +1,68 @@
+name: NAPL mobile catalog scraper (dry-run)
+
+on:
+  workflow_dispatch:
+    inputs:
+      sources:
+        description: "Comma-separated sources (launchbox,myabandonware,dedomil,javagames)"
+        required: false
+        default: "launchbox,myabandonware,dedomil,javagames"
+      platforms:
+        description: "Comma-separated platforms (android,ios,j2me)"
+        required: false
+        default: "android,ios,j2me"
+      pages:
+        description: "Pages per source/platform"
+        required: false
+        default: "1"
+      limit:
+        description: "Max items per source"
+        required: false
+        default: "20"
+      query:
+        description: "Optional title search query"
+        required: false
+        default: ""
+  # Enable scheduled runs only after reviewing dry-run output:
+  # schedule:
+  #   - cron: "37 5 * * 1"
+
+permissions:
+  contents: read
+
+jobs:
+  scrape:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Configure Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Run mobile scrapers (safe dry-run, no deploy)
+        env:
+          SOURCES: ${{ github.event.inputs.sources || 'launchbox,myabandonware,dedomil,javagames' }}
+          PLATFORMS: ${{ github.event.inputs.platforms || 'android,ios,j2me' }}
+          PAGES: ${{ github.event.inputs.pages || '1' }}
+          LIMIT: ${{ github.event.inputs.limit || '20' }}
+          QUERY: ${{ github.event.inputs.query || '' }}
+        run: |
+          node scripts/mobile-scrapers/run.mjs \
+            --sources="$SOURCES" \
+            --platforms="$PLATFORMS" \
+            --pages="$PAGES" \
+            --limit="$LIMIT" \
+            --query="$QUERY" \
+            --base-catalog="https://fe2rr.github.io/assets/data/catalog.json" \
+            --out="artifacts/mobile-candidates.json"
+
+      - name: Upload verified NAPL-compatible candidate JSON
+        uses: actions/upload-artifact@v4
+        with:
+          name: mobile-candidates
+          path: artifacts/mobile-candidates.json
+          retention-days: 14

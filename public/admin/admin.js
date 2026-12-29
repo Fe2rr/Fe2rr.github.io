@@ -4116,7 +4116,10 @@ function detectMetadataSource(rawUrl) {
   if (host === "store.steampowered.com" || host === "steamcommunity.com") return "steam";
   if (host === "launchbox-app.com" || host.endsWith(".launchbox-app.com")) return "launchbox";
   if (host === "itch.io" || host.endsWith(".itch.io")) return "itch";
-  throw new Error("No reconozco el sitio. Usá un enlace de Steam, LaunchBox o itch.io.");
+  if (host === "myabandonware.com" || host.endsWith(".myabandonware.com")) return "myabandonware";
+  if (host === "dedomil.net" || host.endsWith(".dedomil.net")) return "dedomil";
+  if (host === "javagames.cc" || host.endsWith(".javagames.cc")) return "javagames";
+  throw new Error("No reconozco el sitio. Usá un enlace de Steam, LaunchBox, itch.io, My Abandonware, Dedomil o JavaGames.cc.");
 }
 function getPortRepoStatusMeta(port) {
   if (port?.down) {

@@ -471,6 +471,309 @@ async function inspectItchPage(rawUrl: string) {
   };
 }
 
+const SCRAPE_BROWSER_UA =
+  "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36";
+
+function cleanScrapedText(value: unknown) {
+  return decodeHtmlEntities(
+    String(value || "")
+      .replace(/<[^>]+>/g, " ")
+      .replace(/\s+/g, " ")
+  ).trim();
+}
+
+function extractScrapedYear(value: unknown) {
+  const match = String(value || "").match(/\b(19\d{2}|20\d{2})\b/);
+  return match ? match[1] : "";
+}
+
+function resolveScrapedUrl(raw: unknown, baseUrl: string) {
+  const value = String(raw || "").trim();
+  if (!value) return "";
+  try {
+    return new URL(value, baseUrl).toString();
+  } catch {
+    return "";
+  }
+}
+
+async function inspectMyAbandonwareUrl(rawUrl: string) {
+  let target: URL;
+  try {
+    target = new URL(String(rawUrl || "").trim());
+  } catch {
+    throw new ClientInputError("URL de My Abandonware inválida.");
+  }
+  const host = target.hostname.toLowerCase();
+  if (
+    (target.protocol !== "https:" && target.protocol !== "http:") ||
+    !(host === "myabandonware.com" || host === "www.myabandonware.com")
+  ) {
+    throw new ClientInputError("Solo se permiten páginas de myabandonware.com.");
+  }
+  if (!/^\/game\/[^/?#]+/i.test(target.pathname)) {
+    throw new ClientInputError("Usá el enlace directo a la ficha de un juego en My Abandonware (/game/...).");
+  }
+
+  const response = await fetchWithTimeout(target.toString(), {
+    headers: {
+      "User-Agent": SCRAPE_BROWSER_UA,
+      Accept: "text/html,application/xhtml+xml",
+    },
+  });
+  if (!response.ok) {
+    throw new Error(`My Abandonware respondió HTTP ${response.status}.`);
+  }
+  const html = await response.text();
+  const ldBlocks = [
+    ...html.matchAll(/<script[^>]*type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi),
+  ];
+  let videoGame: Record<string, unknown> | null = null;
+  for (const block of ldBlocks) {
+    try {
+      const parsed = JSON.parse(block[1]);
+      if (parsed && parsed["@type"] === "VideoGame") {
+        videoGame = parsed;
+        break;
+      }
+    } catch {
+      // Ignore malformed JSON-LD blocks
+    }
+  }
+
+  const readMeta = (attrName: string, attrValue: string) => {
+    const escaped = attrValue.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const re1 = new RegExp(`<meta[^>]+${attrName}=["']${escaped}["'][^>]+content=["']([^"']+)["']`, "i");
+    const re2 = new RegExp(`<meta[^>]+content=["']([^"']+)["'][^>]+${attrName}=["']${escaped}["']`, "i");
+    const match = html.match(re1) || html.match(re2);
+    return match ? decodeHtmlEntities(match[1]).trim() : "";
+  };
+
+  const name =
+    cleanScrapedText(videoGame?.name) ||
+    cleanScrapedText(readMeta("property", "og:title")).replace(/\s*-\s*My Abandonware.*$/i, "") ||
+    cleanScrapedText(html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1] || "").replace(
+      /\s*\(.*?\)\s*-\s*My Abandonware.*$/i,
+      ""
+    );
+
+  if (!name) {
+    throw new ClientInputError("No se pudo obtener el título desde My Abandonware.");
+  }
+
+  const rawGenre = Array.isArray(videoGame?.genre)
+    ? videoGame.genre.filter(Boolean).slice(0, 2).join(", ")
+    : String(videoGame?.genre || "");
+  const extractEntityName = (entity: unknown): string => {
+    if (!entity) return "";
+    if (typeof entity === "string") return entity;
+    if (Array.isArray(entity)) return extractEntityName(entity[0]);
+    if (typeof entity === "object" && "name" in entity) {
+      return String((entity as { name?: unknown }).name || "");
+    }
+    return "";
+  };
+  const developer = cleanScrapedText(
+    extractEntityName(videoGame?.author) || extractEntityName(videoGame?.publisher)
+  );
+  const rawImage = videoGame?.image;
+  const rawCover =
+    (typeof rawImage === "string"
+      ? rawImage
+      : rawImage && typeof rawImage === "object" && "url" in rawImage
+      ? (rawImage as { url?: unknown }).url
+      : "") || readMeta("property", "og:image");
+  const description = cleanScrapedText(
+    videoGame?.description || readMeta("name", "description") || readMeta("property", "og:description")
+  );
+
+  return {
+    name,
+    year: extractScrapedYear(videoGame?.datePublished),
+    genre: cleanScrapedText(rawGenre),
+    description,
+    coverUrl: resolveScrapedUrl(rawCover, target.toString()),
+    developer,
+  };
+}
+
+async function inspectDedomilUrl(rawUrl: string) {
+  let target: URL;
+  try {
+    target = new URL(String(rawUrl || "").trim());
+  } catch {
+    throw new ClientInputError("URL de Dedomil inválida.");
+  }
+  const host = target.hostname.toLowerCase();
+  if (
+    (target.protocol !== "https:" && target.protocol !== "http:") ||
+    !(host === "dedomil.net" || host === "www.dedomil.net")
+  ) {
+    throw new ClientInputError("Solo se permiten páginas de dedomil.net.");
+  }
+  const idMatch = target.pathname.match(/^\/games\/(\d+)(?:\/(screens|screen\/\d+))?\/?$/i);
+  if (!idMatch) {
+    throw new ClientInputError("Usá el enlace a un juego de Dedomil (/games/<id>/screens o /games/<id>/screen/<n>).");
+  }
+  const gameId = idMatch[1];
+  const subPath = (idMatch[2] || "").toLowerCase();
+  const baseOrigin = "http://dedomil.net";
+
+  let detailHtml = "";
+  if (subPath.startsWith("screen/")) {
+    const res = await fetchWithTimeout(`${baseOrigin}/games/${gameId}/${subPath}`, {
+      headers: { "User-Agent": SCRAPE_BROWSER_UA, Accept: "text/html,application/xhtml+xml" },
+    });
+    if (!res.ok) throw new Error(`Dedomil respondió HTTP ${res.status}.`);
+    detailHtml = await res.text();
+  } else {
+    const screensRes = await fetchWithTimeout(`${baseOrigin}/games/${gameId}/screens`, {
+      headers: { "User-Agent": SCRAPE_BROWSER_UA, Accept: "text/html,application/xhtml+xml" },
+    });
+    if (!screensRes.ok) throw new Error(`Dedomil respondió HTTP ${screensRes.status}.`);
+    const screensHtml = await screensRes.text();
+    const subMatch = screensHtml.match(new RegExp(`href=["'](/games/${gameId}/screen/\\d+)["']`, "i"));
+    if (subMatch) {
+      const detailRes = await fetchWithTimeout(`${baseOrigin}${subMatch[1]}`, {
+        headers: { "User-Agent": SCRAPE_BROWSER_UA, Accept: "text/html,application/xhtml+xml" },
+      });
+      if (!detailRes.ok) throw new Error(`Dedomil respondió HTTP ${detailRes.status}.`);
+      detailHtml = await detailRes.text();
+    } else {
+      detailHtml = screensHtml;
+    }
+  }
+
+  const text = cleanScrapedText(
+    detailHtml
+      .replace(/<script[\s\S]*?<\/script>/gi, " ")
+      .replace(/<style[\s\S]*?<\/style>/gi, " ")
+  );
+  const titleMatch = detailHtml.match(
+    /<title[^>]*>Download\s+(.+?)\s+(?:\d+x\d+\s+)?Java Game/i
+  );
+  const fallbackTitle = detailHtml.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1] || "";
+  const name = cleanScrapedText(titleMatch?.[1] || fallbackTitle);
+  if (!name) {
+    throw new ClientInputError("No se pudo obtener el título desde Dedomil.");
+  }
+
+  const developer = cleanScrapedText(
+    (text.match(/Vendor\s*:\s*([^]+?)\s+(?:Description|Added|Downloads)\s*:/i) || [])[1] || ""
+  );
+  const addedRaw = (text.match(/Added\s*:\s*(\d{2}\.\d{2}\.\d{4})/i) || [])[1] || "";
+  const description = cleanScrapedText(
+    (text.match(
+      /Description\s*:\s*([\s\S]+?)(?:supplied by\b|The game's characteristics\b|Nokia\b|JAD\s*\|)/i
+    ) || [])[1] || ""
+  );
+  const screenMatch = detailHtml.match(/<img[^>]+src=["'](\/hry_scr\/[^"']+)["']/i);
+  const coverUrl = screenMatch ? `${baseOrigin}${screenMatch[1]}` : "";
+
+  return {
+    name,
+    year: extractScrapedYear(addedRaw),
+    genre: "",
+    description,
+    coverUrl,
+    developer,
+  };
+}
+
+async function inspectJavagamesUrl(rawUrl: string) {
+  let target: URL;
+  try {
+    target = new URL(String(rawUrl || "").trim());
+  } catch {
+    throw new ClientInputError("URL de JavaGames.cc inválida.");
+  }
+  const host = target.hostname.toLowerCase();
+  if (
+    (target.protocol !== "https:" && target.protocol !== "http:") ||
+    !(host === "javagames.cc" || host === "www.javagames.cc")
+  ) {
+    throw new ClientInputError("Solo se permiten páginas de javagames.cc.");
+  }
+  const playMatch = target.pathname.match(/^\/play\/(\d+)\/?$/i);
+  if (!playMatch) {
+    throw new ClientInputError("Usá el enlace directo a un juego de JavaGames.cc (/play/<id>).");
+  }
+  const playPath = `/play/${playMatch[1]}`;
+  const playUrl = `https://javagames.cc${playPath}`;
+
+  const response = await fetchWithTimeout(playUrl, {
+    headers: { "User-Agent": SCRAPE_BROWSER_UA, Accept: "text/html,application/xhtml+xml" },
+  });
+  if (!response.ok) {
+    throw new Error(`JavaGames.cc respondió HTTP ${response.status}.`);
+  }
+  const html = await response.text();
+  const titleMatch = html.match(/<title[^>]*>\s*Play\s+(.+?)\s+online\s*<\/title>/i);
+  const h1Match = html.match(/<h1[^>]*>([\s\S]*?)<\/h1>/i);
+  const h1Text = cleanScrapedText(h1Match?.[1] || "");
+  const name = cleanScrapedText(
+    titleMatch?.[1] || (/^starting midlet/i.test(h1Text) ? "" : h1Text)
+  );
+  if (!name) {
+    throw new ClientInputError("No se pudo obtener el título desde JavaGames.cc.");
+  }
+
+  let coverUrl = "";
+  let genre = "";
+  const firstChar = name.trim()[0]?.toLowerCase() || "";
+  const letterParam = /^[a-z0-9]$/.test(firstChar) ? firstChar : "";
+  const cardRe =
+    /<a\s+href=["'](\/play\/\d+)["'][^>]*>[\s\S]*?background-image:\s*url\(["']?([^"')]+)["']?\)[\s\S]*?<p[^>]*>([^<]+)<\/p>\s*<p[^>]*>([^<]*)<\/p>\s*<\/div>\s*<\/a>/gi;
+
+  const findCardInPage = async (page: number) => {
+    const listUrl = `https://javagames.cc/p/${page}?g=&t=${encodeURIComponent(letterParam)}`;
+    const res = await fetchWithTimeout(listUrl, {
+      headers: { "User-Agent": SCRAPE_BROWSER_UA, Accept: "text/html" },
+    });
+    if (!res.ok) return { empty: true, match: null };
+    const listHtml = await res.text();
+    let count = 0;
+    for (const m of listHtml.matchAll(cardRe)) {
+      count += 1;
+      if (m[1].toLowerCase() === playPath.toLowerCase()) {
+        return {
+          empty: false,
+          match: {
+            name: cleanScrapedText(m[3]),
+            genre: cleanScrapedText(m[4]),
+            coverUrl: resolveScrapedUrl(m[2], "https://javagames.cc"),
+          },
+        };
+      }
+    }
+    return { empty: count === 0, match: null };
+  };
+
+  for (let page = 1; page <= 12; page += 3) {
+    const batch = await Promise.all(
+      [page, page + 1, page + 2]
+        .filter((p) => p <= 12)
+        .map((p) => findCardInPage(p).catch(() => ({ empty: true, match: null })))
+    );
+    const hit = batch.find((entry) => entry.match)?.match;
+    if (hit) {
+      coverUrl = hit.coverUrl;
+      genre = hit.genre;
+      break;
+    }
+    if (batch.some((entry) => entry.empty)) break;
+  }
+
+  return {
+    name,
+    year: "",
+    genre,
+    description: "",
+    coverUrl,
+    developer: "",
+  };
+}
+
 function parsePlayStorePackage(rawUrl: string) {
   const value = String(rawUrl || "").trim();
   if (!value) return null;
@@ -1137,6 +1440,12 @@ Deno.serve(async (request) => {
       data = await inspectSteamApp(url);
     } else if (mode === "itch") {
       data = await inspectItchPage(url);
+    } else if (mode === "myabandonware") {
+      data = await inspectMyAbandonwareUrl(url);
+    } else if (mode === "dedomil") {
+      data = await inspectDedomilUrl(url);
+    } else if (mode === "javagames") {
+      data = await inspectJavagamesUrl(url);
     } else if (mode === "cover_import") {
       data = await importRemoteCoverImage(url);
     } else if (mode === "watcher_source") {

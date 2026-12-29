@@ -4,6 +4,9 @@ import {
   inspectLaunchboxUrl,
   inspectSteamApp,
   inspectItchPage,
+  inspectMyAbandonwareUrl,
+  inspectDedomilUrl,
+  inspectJavagamesUrl,
   inspectPortSource,
   fetchWatcherSourceText,
 } from "../lib/catalog-core.mjs";
@@ -115,6 +118,12 @@ try {
     data = await inspectSteamApp(url, env);
   } else if (mode === "itch") {
     data = await inspectItchPage(url);
+  } else if (mode === "myabandonware") {
+    data = await inspectMyAbandonwareUrl(url);
+  } else if (mode === "dedomil") {
+    data = await inspectDedomilUrl(url);
+  } else if (mode === "javagames") {
+    data = await inspectJavagamesUrl(url);
   } else if (mode === "port_source" || mode === "source") {
     data = await inspectPortSource(url, env);
   } else if (mode === "watcher_source") {
